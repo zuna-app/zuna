@@ -205,3 +205,15 @@ func TestTokensFromTheRustClientRedeem(t *testing.T) {
 		}
 	}
 }
+
+func TestTheIdentityIsNeverEvaluated(t *testing.T) {
+	secret, public, err := NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, blinded := blind(t, public, [][]byte{bytes.Repeat([]byte{7}, InputLen)}, []oprf.Blind{group.Ristretto255.RandomScalar(rand.Reader)})
+	identity, _ := group.Ristretto255.Identity().MarshalBinaryCompress()
+	if _, _, err := Evaluate(secret, [][]byte{blinded[0], identity}); err != ErrInvalid {
+		t.Fatalf("the identity was evaluated: %v", err)
+	}
+}

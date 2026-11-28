@@ -250,7 +250,11 @@ export function openVaultCore(accountKey: Uint8Array, sealed: Uint8Array, genera
   return coreFromJson(JSON.parse(fromUtf8(wasm.aeadOpen(subkey(accountKey, "vault-core"), sealed, coreLabel(generation, userId)))));
 }
 
-const vaultItemLabel = (id: string, generation: number) => label(generation > 0 ? `zuna/vault-item/v2|${generation}|${id}` : `zuna/vault-item/${id}`);
+const vaultItemLabel = (id: string, generation: number) => {
+  // A first-generation item named as a later one's label is written would share its label.
+  if (generation === 0 && id.startsWith("v2|")) throw new Error("a vault item's ID can't start as a later generation's label");
+  return label(generation > 0 ? `zuna/vault-item/v2|${generation}|${id}` : `zuna/vault-item/${id}`);
+};
 
 export const sealVaultItem = (accountKey: Uint8Array, id: string, data: Uint8Array, generation = 0) =>
   wasm.aeadSeal(subkey(accountKey, "vault-item"), data, vaultItemLabel(id, generation));

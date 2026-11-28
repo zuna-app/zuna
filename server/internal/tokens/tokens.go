@@ -99,7 +99,8 @@ func (k *Key) Evaluate(blinded [][]byte) (evaluated [][]byte, proof []byte, err 
 	elements := make([]oprf.Blinded, len(blinded))
 	for i, raw := range blinded {
 		element := group.Ristretto255.NewElement()
-		if len(raw) != ElementLen || element.UnmarshalBinary(raw) != nil {
+		// The identity would come back as itself, which RFC 9497 (3.3.1) has refused.
+		if len(raw) != ElementLen || element.UnmarshalBinary(raw) != nil || element.IsIdentity() {
 			return nil, nil, ErrInvalid
 		}
 		elements[i] = element
