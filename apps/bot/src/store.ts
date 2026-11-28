@@ -29,6 +29,9 @@ export interface StoredFile {
   size: number;
 }
 
+/** How long an update waits to be taken, as Telegram keeps one no longer than a day. */
+export const UPDATE_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 export class BotStore {
   private db: InstanceType<typeof DatabaseSync>;
   private readonly userIdToNum = new Map<string, number>();
@@ -57,6 +60,7 @@ export class BotStore {
   private readonly stmtUpdatesLast: Statement;
   private readonly stmtUpdatesConfirm: Statement;
   private readonly stmtUpdatesCount: Statement;
+  private readonly stmtUpdatesExpire: Statement;
   private readonly stmtFileSet: Statement;
   private readonly stmtFileGet: Statement;
 
@@ -77,9 +81,14 @@ export class BotStore {
         told INTEGER NOT NULL DEFAULT 0,
         UNIQUE (group_id, id)
       );
-      CREATE TABLE IF NOT EXISTS updates (n INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS updates (n INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, ref TEXT NOT NULL);
     `);
+    // A folder from before updates had a time counts those waiting as kept from now.
+    if (!(this.db.prepare("PRAGMA table_info(updates)").all() as { name: string }[]).some((column) => column.name === "at")) {
+      this.db.exec(`ALTER TABLE updates ADD COLUMN at INTEGER NOT NULL DEFAULT ${Date.now()}`);
+    }
+    this.db.exec("CREATE INDEX IF NOT EXISTS updates_at ON updates(at)");
     this.stmtMetaGet = this.db.prepare("SELECT v FROM meta WHERE k = ?");
     this.stmtMetaSet = this.db.prepare("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v");
     this.stmtMetaDelete = this.db.prepare("DELETE FROM meta WHERE k = ?");
@@ -96,11 +105,12 @@ export class BotStore {
     this.stmtMsgByNum = this.db.prepare("SELECT n, group_id, id, edited_at FROM messages WHERE n = ?");
     this.stmtMsgTold = this.db.prepare("SELECT told, edited_at FROM messages WHERE group_id = ? AND id = ?");
     this.stmtMsgSetTold = this.db.prepare("INSERT INTO messages(group_id, id, edited_at, told) VALUES(?, ?, ?, 1) ON CONFLICT(group_id, id) DO UPDATE SET told = 1, edited_at = excluded.edited_at");
-    this.stmtUpdatePush = this.db.prepare("INSERT INTO updates(body) VALUES(?)");
+    this.stmtUpdatePush = this.db.prepare("INSERT INTO updates(body, at) VALUES(?, ?)");
     this.stmtUpdatesFrom = this.db.prepare("SELECT n, body FROM updates WHERE n >= ? ORDER BY n LIMIT ?");
     this.stmtUpdatesLast = this.db.prepare("SELECT n, body FROM updates ORDER BY n DESC LIMIT ?");
     this.stmtUpdatesConfirm = this.db.prepare("DELETE FROM updates WHERE n < ?");
     this.stmtUpdatesCount = this.db.prepare("SELECT COUNT(*) AS n FROM updates");
+    this.stmtUpdatesExpire = this.db.prepare("DELETE FROM updates WHERE at < ?");
     this.stmtFileSet = this.db.prepare("INSERT INTO files(id, ref) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET ref = excluded.ref");
     this.stmtFileGet = this.db.prepare("SELECT ref FROM files WHERE id = ?");
   }
@@ -215,19 +225,27 @@ export class BotStore {
 
   // --- Updates ---
 
-  /** Keeps an update until it's taken, and gives it the next number. */
+  /** Lets go of the updates nobody took for a day, as Telegram does, so the folder doesn't grow forever. */
+  private expire(): void {
+    this.stmtUpdatesExpire.run(Date.now() - UPDATE_LIFETIME_MS);
+  }
+
+  /** Keeps an update until it's taken, for a day at most, and gives it the next number. */
   pushUpdate(body: Record<string, unknown>): number {
-    return Number(this.stmtUpdatePush.run(JSON.stringify(body)).lastInsertRowid);
+    this.expire();
+    return Number(this.stmtUpdatePush.run(JSON.stringify(body), Date.now()).lastInsertRowid);
   }
 
   /** The updates from a number on, oldest first. */
   updates(from: number, limit: number): Record<string, unknown>[] {
+    this.expire();
     const rows = this.stmtUpdatesFrom.all(from, limit) as { n: number; body: string }[];
     return rows.map((row) => ({ update_id: Number(row.n), ...(JSON.parse(row.body) as Record<string, unknown>) }));
   }
 
   /** The last updates there are, oldest first, for a negative offset. */
   lastUpdates(count: number): Record<string, unknown>[] {
+    this.expire();
     const rows = this.stmtUpdatesLast.all(count) as { n: number; body: string }[];
     return rows.reverse().map((row) => ({ update_id: Number(row.n), ...(JSON.parse(row.body) as Record<string, unknown>) }));
   }
@@ -242,6 +260,7 @@ export class BotStore {
   }
 
   pendingUpdates(): number {
+    this.expire();
     return Number((this.stmtUpdatesCount.get() as { n: number }).n);
   }
 

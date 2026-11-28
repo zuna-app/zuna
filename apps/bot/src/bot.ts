@@ -105,6 +105,7 @@ export class Bot {
   static async open(dataDir: string): Promise<Bot> {
     loadCrypto();
     if (!Bot.isSetUp(dataDir)) throw new Error(`There's no bot in ${dataDir} yet. Set one up first: zuna-bot init "<setup link>"`);
+    dataFolder(dataDir);
     const bot = new Bot(dataDir);
     bot.client = new ZunaClient({
       db: bot.db,

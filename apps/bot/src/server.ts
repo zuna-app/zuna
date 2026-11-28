@@ -112,7 +112,15 @@ export function serve(bot: Bot, options: { host?: string; port?: number } = {}):
         if (file) {
           const found = await bot.download(file);
           if (!found) throw new ApiFailure(404, "Not Found: file not found");
-          response.writeHead(200, { "Content-Type": found.file.mime || "application/octet-stream", "Content-Length": found.blob.size });
+          // A file is whatever someone in a chat sent, so a browser that opens its address is told to
+          // save it, never to run it as a page in this origin, whose addresses hold the token.
+          response.writeHead(200, {
+            "Content-Type": found.file.mime || "application/octet-stream",
+            "Content-Length": found.blob.size,
+            "Content-Disposition": "attachment",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+          });
           // Ends, and lets go of the file, when the bot's code hangs up halfway too.
           await pipeline(Readable.fromWeb(found.blob.stream() as Parameters<typeof Readable.fromWeb>[0]), response);
           return;

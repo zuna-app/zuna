@@ -8,7 +8,7 @@ A bot is a member of the chats it's in, with keys of its own, like a person. Tha
 
 - **A bot reads everything said in a chat it's in,** from when it was added. It gets nothing from before, even in a group that shares its history. The app says so each time someone adds one, and a bot shows a badge wherever its name does.
 - **Whichever machine runs a bot can read that bot's chats.** That includes the chat server's own machine, if you run the bot there: the server still can't read anything, but the bot beside it can. Run a bot where you'd be content to have its chats read.
-- **Whoever can read a bot's data folder is the bot.** There's no keychain on a server, so its keys are files only its user can read. Keep the folder to the account that runs `zuna-bot`.
+- **Whoever can read a bot's data folder is the bot.** There's no keychain on a server, so its keys are files only its user can read: `zuna-bot` makes the folder and everything in it for that user alone, and holds a folder made with more to that as it starts. Keep the folder to the account that runs `zuna-bot`.
 
 The server reads nothing either way. What it does know about a bot: that it exists, that it's a bot, whose it is, which chats it's in and when it's active.
 
@@ -103,7 +103,7 @@ bot.start();
 
 [examples/simple-bot](../examples/simple-bot) is a bot like that to run, with commands and a button, and its README goes through setting it up step by step, against your own server or the local test server.
 
-Any language works the same way: calls go to `http://127.0.0.1:8081/bot<token>/<method>`, and a file `getFile` names is at `http://127.0.0.1:8081/file/bot<token>/<file_path>`, as Telegram's are. grammY is the library `zuna-bot`'s own tests run a bot with. Others should work where they let you set the API's address, and haven't been tried.
+Any language works the same way: calls go to `http://127.0.0.1:8081/bot<token>/<method>`, and a file `getFile` names is at `http://127.0.0.1:8081/file/bot<token>/<file_path>`, as Telegram's are, sent as a download a browser won't open as a page. grammY is the library `zuna-bot`'s own tests run a bot with. Others should work where they let you set the API's address, and haven't been tried.
 
 ### What's there
 
@@ -116,7 +116,7 @@ Any language works the same way: calls go to `http://127.0.0.1:8081/bot<token>/<
 | The bot itself | `setMyCommands`, `getMyCommands`, `deleteMyCommands`, `setMyName`, `getMyName`, `setMyDescription`, `getMyDescription`, `setMyShortDescription`, `getMyShortDescription` (the same text as the description), `leaveChat` |
 | Buttons | Inline keyboards with `callback_data` or `url`, and `answerCallbackQuery` |
 
-Updates are `message`, `edited_message`, `callback_query` and `my_chat_member`. They're kept on disk until your code takes them, in order, so it can restart without missing any, and so can `zuna-bot`: what's said while it's off waits on the server, as it does for any app. A message `zuna-bot` only catches up on more than a day after it was said isn't handed on, as Telegram lets go of updates after a day. `logOut` and `close` answer true and change nothing.
+Updates are `message`, `edited_message`, `callback_query` and `my_chat_member`. They're kept on disk until your code takes them, in order, for a day at most, as Telegram keeps them, so it can restart without missing any, and so can `zuna-bot`: what's said while it's off waits on the server, as it does for any app. A message `zuna-bot` only catches up on more than a day after it was said isn't handed on, as Telegram lets go of updates after a day. `logOut` and `close` answer true and change nothing.
 
 ### Where it differs from Telegram
 

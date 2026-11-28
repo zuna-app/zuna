@@ -2,10 +2,11 @@
 // disk, updates and webhooks, the HTTP API in front of a stand-in bot, the sizes of pictures, and
 // the core's databases as files.
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@zuna/core";
@@ -14,8 +15,10 @@ import { ParseError, fromTelegram, markupOf, parseMode, toTelegram } from "../sr
 import { DiskDbProvider, dataFolder, deviceKey, loadCrypto, writePrivate } from "../src/host";
 import { ApiFailure, flag, integer, required, strings, structured, text } from "../src/params";
 import { serve, type Served } from "../src/server";
-import { BotStore } from "../src/store";
+import { BotStore, UPDATE_LIFETIME_MS } from "../src/store";
 import { Updates } from "../src/updates";
+
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
 
 const folders: string[] = [];
 function folder(): string {
@@ -137,6 +140,38 @@ describe("what zuna-bot keeps", () => {
     store.rememberFile({ ...file, name: "b.txt" });
     expect(store.file("f1")?.name).toBe("b.txt");
     expect(store.file("f2")).toBeNull();
+  });
+
+  it("lets go of updates nobody took for a day, as Telegram does", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      store.pushUpdate({ n: 1 });
+      vi.setSystemTime(Date.now() + UPDATE_LIFETIME_MS - 1000);
+      store.pushUpdate({ n: 2 });
+      expect(store.pendingUpdates()).toBe(2);
+      vi.setSystemTime(Date.now() + 2000);
+      expect(store.updates(0, 10)).toEqual([{ update_id: 2, n: 2 }]);
+      vi.setSystemTime(Date.now() + UPDATE_LIFETIME_MS);
+      expect(store.lastUpdates(10)).toEqual([]);
+      expect(store.pushUpdate({ n: 3 })).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the updates a folder from before had waiting, from when it's opened", () => {
+    const path = join(folder(), "old.db");
+    const old = new DatabaseSync(path);
+    old.exec("CREATE TABLE updates (n INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL); INSERT INTO updates(body) VALUES('{\"n\":1}');");
+    old.close();
+    const opened = new BotStore(path);
+    try {
+      expect(opened.updates(0, 10)).toEqual([{ update_id: 1, n: 1 }]);
+      opened.pushUpdate({ n: 2 });
+      expect(opened.pendingUpdates()).toBe(2);
+    } finally {
+      opened.close();
+    }
   });
 });
 
@@ -381,6 +416,11 @@ describe("the HTTP API", () => {
     expect(await plain.text()).toBe("file body");
     const png = await fetch(`${root}/file/bot${token}/files/beef`);
     expect(png.headers.get("content-type")).toBe("image/png");
+    for (const response of [plain, png]) {
+      expect(response.headers.get("content-disposition")).toBe("attachment");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    }
     const missing = await fetch(`${root}/file/bot${token}/files/0000/x`);
     expect(await missing.json()).toEqual({ ok: false, error_code: 404, description: "Not Found: file not found" });
   });
@@ -615,6 +655,26 @@ describe("the core's databases as files", () => {
     if (process.platform !== "win32") expect(statSync(join(dir, "secret")).mode & 0o077).toBe(0);
     loadCrypto();
     loadCrypto();
+  });
+
+  it.skipIf(process.platform === "win32")("keeps the data folder and what's in it, and what's made in it later, to this user", async () => {
+    const dir = join(folder(), "data");
+    mkdirSync(dir, { mode: 0o755 });
+    chmodSync(dir, 0o755);
+    writeFileSync(join(dir, "bot.db"), "", { mode: 0o644 });
+    chmodSync(join(dir, "bot.db"), 0o644);
+    const before = process.umask();
+    try {
+      dataFolder(dir);
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(join(dir, "bot.db")).mode & 0o777).toBe(0o600);
+      const provider = new DiskDbProvider(dir);
+      await provider.open("later");
+      expect(statSync(join(dir, "later.db")).mode & 0o077).toBe(0);
+      await provider.remove("later");
+    } finally {
+      process.umask(before);
+    }
   });
 });
 

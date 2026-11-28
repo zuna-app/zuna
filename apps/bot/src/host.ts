@@ -10,7 +10,7 @@
 // through the same dispatcher. Only its webhook, which is its own code's, is reached directly.
 
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,9 +47,26 @@ export function writePrivate(path: string, data: string | Uint8Array): void {
   }
 }
 
-/** Makes the bot's data folder, for this user alone. */
+/**
+ * Makes the bot's data folder, for this user alone, and keeps it so: whatever this process
+ * makes from now on, the databases SQLite opens included, only its user can read, and what's
+ * there already is held to that too, as a folder made earlier may have been made with more.
+ */
 export function dataFolder(dir: string): string {
+  try {
+    process.umask(0o077);
+  } catch {
+    // Not in a worker thread, which can't change it, where the modes below still hold.
+  }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(dir, 0o700);
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile() || entry.isDirectory()) chmodSync(join(dir, entry.name), entry.isDirectory() ? 0o700 : 0o600);
+    }
+  } catch {
+    // A file system without modes, as on Windows, where the folder's own rights decide.
+  }
   return dir;
 }
 
