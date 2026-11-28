@@ -194,7 +194,8 @@ function fetchRemoteImage(address: string): Promise<string> {
     if (!response.ok) throw new Error(t("media.pictureUnavailable"));
     const blob = await response.blob();
     // Only pictures, whatever the address gives back.
-    if (!blob.type.startsWith("image/") || blob.type === "image/svg+xml") throw new Error(t("media.notAPicture"));
+    const type = blob.type.split(";")[0]!.trim().toLowerCase();
+    if (!type.startsWith("image/") || type === "image/svg+xml") throw new Error(t("media.notAPicture"));
     const url = URL.createObjectURL(blob);
     remoteReady.set(address, url);
     return url;
