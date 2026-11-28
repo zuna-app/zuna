@@ -174,6 +174,16 @@ func TestAllowedServersNarrowConnections(t *testing.T) {
 	if _, err := newHost(Config{Files: testFiles(), Servers: []string{"chat.example.com"}}); err == nil {
 		t.Error("a server without a scheme was accepted")
 	}
+	for _, cfg := range []Config{
+		{Servers: []string{"https://chat.example.com;script-src"}},
+		{Servers: []string{"https://chat.example.com"}, MediaServers: []string{"https://media.example.com,'unsafe-eval'"}},
+		{Servers: []string{"https://chat.example.com"}, MediaServers: []string{"media.example.com"}},
+	} {
+		cfg.Files = testFiles()
+		if _, err := newHost(cfg); err == nil {
+			t.Errorf("%v was accepted", append(cfg.Servers, cfg.MediaServers...))
+		}
+	}
 }
 
 func TestPreviewsAreOffUnlessAskedFor(t *testing.T) {

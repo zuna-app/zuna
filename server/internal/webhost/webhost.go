@@ -84,7 +84,7 @@ func New(cfg Config) (http.Handler, error) {
 }
 
 func newHost(cfg Config) (*host, error) {
-	for _, server := range cfg.Servers {
+	for _, server := range append(append([]string{}, cfg.Servers...), cfg.MediaServers...) {
 		if _, err := serverOrigin(server); err != nil {
 			return nil, err
 		}
@@ -125,13 +125,23 @@ func (h *host) handler() http.Handler {
 }
 
 // serverOrigin is a server address's scheme and host, which is what the content
-// security policy can name.
+// security policy can name. A host is a name, an address or a port and nothing more, as
+// anything else would be written into the policy as it is, and could end its directive.
 func serverOrigin(server string) (*url.URL, error) {
 	parsed, err := url.Parse(server)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || !plainHost(parsed.Host) {
 		return nil, fmt.Errorf("%q isn't a server address, such as https://chat.example.com", server)
 	}
 	return &url.URL{Scheme: parsed.Scheme, Host: parsed.Host}, nil
+}
+
+func plainHost(host string) bool {
+	for _, c := range host {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune(".-:[]", c)) {
+			return false
+		}
+	}
+	return true
 }
 
 // contentSecurityPolicy is the web app's, with connections narrowed to the allowed servers

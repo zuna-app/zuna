@@ -212,6 +212,9 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 			Handler:           manager.HTTPHandler(nil),
 			ErrorLog:          logs.HTTPErrors(),
 			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       time.Minute,
 		}
 		go func() { errs <- redirect.ListenAndServe() }()
 		go func() { errs <- httpServer.ListenAndServeTLS("", "") }()
