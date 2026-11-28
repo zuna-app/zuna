@@ -149,8 +149,7 @@ final class Notifications {
             do {
                 if !wanted {
                     try await session.setPush(nil)
-                } else if let handle = handles[serverId] {
-                    let (id, registration) = PushStore.registration(for: serverId)
+                } else if let handle = handles[serverId], let (id, registration) = PushStore.registration(for: serverId) {
                     try await session.setPush(PushSettings(relay: relay, handle: handle.handle, callHandle: handle.callHandle, key: registration.key, registration: id, sendMuted: !PushStore.canFilter))
                 }
                 unsupported.remove(serverId)

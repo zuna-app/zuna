@@ -1,11 +1,12 @@
 import CryptoKit
 import Foundation
+import Security
 import UserNotifications
 import ZunaModels
 
-/// What the app and its notification extension share about pushes, in the
-/// App Group: each server's registration, the notification settings and the
-/// badge count.
+/// What the app and its notification extension share about pushes: each
+/// server's registration, in the Keychain, and in the App Group the
+/// notification settings and the badge count.
 enum PushStore {
     /// One server's registration: the app's ID for it is what a push names,
     /// and the key is what the push is sealed with.
@@ -25,35 +26,84 @@ enum PushStore {
         UserDefaults(suiteName: SharedStorage.appGroup) ?? .standard
     }
 
-    /// Registrations by their ID.
+    /// Registrations by their ID, or none when they can't be read, as before the phone is first unlocked.
     static func registrations() -> [String: Registration] {
-        guard let data = defaults.data(forKey: "zuna-push-registrations") else { return [:] }
-        return (try? JSONDecoder().decode([String: Registration].self, from: data)) ?? [:]
+        (try? kept()) ?? [:]
     }
 
-    /// A server's registration, made the first time it's asked for.
-    static func registration(for serverId: String) -> (id: String, registration: Registration) {
-        var all = registrations()
+    /// A server's registration, made the first time it's asked for, or nil when the Keychain
+    /// can't be read or written: a server is never given a key this device didn't keep.
+    static func registration(for serverId: String) -> (id: String, registration: Registration)? {
+        guard var all = try? kept() else { return nil }
         if let existing = all.first(where: { $0.value.serverId == serverId }) {
             return (existing.key, existing.value)
         }
         let id = random(16).map { String(format: "%02x", $0) }.joined()
         let registration = Registration(serverId: serverId, key: random(32))
         all[id] = registration
-        save(all)
+        guard save(all) else { return nil }
         return (id, registration)
     }
 
     /// Drops the registrations of servers this device is no longer on.
     static func keep(servers: [String]) {
-        let all = registrations()
-        let kept = all.filter { servers.contains($0.value.serverId) }
-        if kept != all { save(kept) }
+        // Where they were kept before, a file of the App Group's.
+        defaults.removeObject(forKey: "zuna-push-registrations")
+        guard let all = try? kept() else { return }
+        let left = all.filter { servers.contains($0.value.serverId) }
+        if left != all { save(left) }
     }
 
-    private static func save(_ registrations: [String: Registration]) {
-        defaults.set(try? JSONEncoder().encode(registrations), forKey: "zuna-push-registrations")
+    /// The registrations are in the Keychain, in the group the app and its extensions share, and never in
+    /// the App Group's settings, a file whose every reader would have the keys pushes are sealed with. They're
+    /// readable from the first unlock since the phone started, as a push comes to a locked phone too, and
+    /// on this device alone: they aren't synced to iCloud Keychain, and a backup's copy opens nowhere else.
+    private static var item: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "chat.zuna.push-registrations",
+            kSecAttrAccount as String: "registrations",
+            kSecAttrAccessGroup as String: DeviceKeyStore.accessGroup,
+            kSecAttrSynchronizable as String: false,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
     }
+
+    private struct Unreadable: Error {}
+
+    /// What's kept: nothing when nothing was, and an error when the Keychain wouldn't say, which isn't
+    /// taken for nothing, as writing then would lose every server's key.
+    private static func kept() throws -> [String: Registration] {
+        var query = item
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess, let data = result as? Data else { throw Unreadable() }
+        return (try? JSONDecoder().decode([String: Registration].self, from: data)) ?? [:]
+    }
+
+    @discardableResult
+    private static func save(_ registrations: [String: Registration]) -> Bool {
+        guard let data = try? JSONEncoder().encode(registrations) else { return false }
+        // Changed in place, so the extension never finds none between an old list and a new one.
+        var status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var added = item
+            added[kSecValueData as String] = data
+            added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(added as CFDictionary, nil)
+        }
+        return status == errSecSuccess
+    }
+
+    #if DEBUG
+    /// For tests that start from a fresh install.
+    static func forgetRegistrations() {
+        SecItemDelete(item as CFDictionary)
+    }
+    #endif
 
     private static func random(_ count: Int) -> Data {
         Data(SymmetricKey(size: SymmetricKeySize(bitCount: count * 8)).withUnsafeBytes { Array($0) })
@@ -189,7 +239,7 @@ struct NotificationSettings: Codable, Equatable, Sendable {
     /// For tests that start from a fresh install.
     static func reset() {
         PushStore.defaults.removeObject(forKey: "zuna-notification-settings")
-        PushStore.defaults.removeObject(forKey: "zuna-push-registrations")
+        PushStore.forgetRegistrations()
         PushStore.defaults.removeObject(forKey: "zuna-badge")
         PushStore.defaults.removeObject(forKey: "zuna-relay-handles")
     }
