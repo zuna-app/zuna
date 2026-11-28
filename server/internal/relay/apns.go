@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -84,8 +85,9 @@ func NewAPNs(p8 []byte, keyID, teamID, topic string) (*APNs, error) {
 		return nil, fmt.Errorf("reading the APNs key: %w", err)
 	}
 	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("the APNs key isn't an elliptic-curve key")
+	// ES256 is P-256's alone, and a signature's halves are 32 bytes only on it.
+	if !ok || key.Curve != elliptic.P256() {
+		return nil, errors.New("the APNs key isn't a P-256 key")
 	}
 	headerJSON, _ := json.Marshal(struct {
 		Alg string `json:"alg"`

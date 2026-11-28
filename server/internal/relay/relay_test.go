@@ -893,3 +893,12 @@ func TestGuessingSpendsTheGuessersLimit(t *testing.T) {
 		t.Fatalf("another address pushing the phone got %d", status)
 	}
 }
+
+func TestAPNsKeyMustBeP256(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	p8 := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if _, err := relay.NewAPNs(p8, "KEY123", "TEAM456", "chat.zuna.mobile"); err == nil {
+		t.Fatal("a P-384 key was taken, whose signatures don't fit ES256")
+	}
+}
