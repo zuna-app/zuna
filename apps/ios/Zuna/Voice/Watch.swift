@@ -68,6 +68,8 @@ struct WatchPlayer: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.allowsPictureInPictureMediaPlayback = false
+        // iOS's own default, which opening the browser for a new window depends on.
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.add(WeakHandler(context.coordinator), name: "zuna")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
@@ -154,17 +156,19 @@ struct WatchPlayer: UIViewRepresentable {
             }
         }
 
-        /// The page itself, and YouTube's frames inside it. A link pressed in the player opens in the browser.
+        /// The page itself, and YouTube's frames inside it. A link pressed in the player opens in the browser,
+        /// and nothing a script goes to by itself does (`WatchPage.navigation`).
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url else { return decisionHandler(.cancel) }
-            if action.targetFrame?.isMainFrame == false {
-                return decisionHandler(.allow)
-            }
-            if url.host == watchPageOrigin.host, action.navigationType == .other {
-                return decisionHandler(.allow)
-            }
-            if ["http", "https"].contains(url.scheme) { UIApplication.shared.open(url) }
-            decisionHandler(.cancel)
+            // What pressed it, which WebKit says from iOS 18.4. Before that nothing is known to have, so a link
+            // that would take the whole page elsewhere opens nothing there; YouTube's own open a new window.
+            var button = false
+            if #available(iOS 18.4, *) { button = !action.buttonNumber.isEmpty }
+            let verdict = WatchPage.navigation(
+                to: action.request.url, inMainFrame: action.targetFrame?.isMainFrame, page: watchPageOrigin,
+                link: action.navigationType == .linkActivated, plain: action.navigationType == .other, button: button
+            )
+            if verdict == .browser, let url = action.request.url { UIApplication.shared.open(url) }
+            decisionHandler(verdict == .load ? .allow : .cancel)
         }
 
         /// Nothing downloads.
@@ -172,7 +176,8 @@ struct WatchPlayer: UIViewRepresentable {
             decisionHandler(response.canShowMIMEType ? .allow : .cancel)
         }
 
-        /// No new windows: what YouTube opens in one opens in the browser.
+        /// No new windows: what YouTube opens in one opens in the browser. WebKit asks for one only while
+        /// someone is pressing something, as scripts may open none by themselves (`javaScriptCanOpenWindowsAutomatically`).
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url, ["http", "https"].contains(url.scheme) { UIApplication.shared.open(url) }
             return nil

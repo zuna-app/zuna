@@ -264,6 +264,35 @@ final class BridgeTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(WatchPage.html()).contains(WatchPage.youtube))
     }
 
+    func testThePlayerOpensTheBrowserOnlyForALinkSomeonePressed() throws {
+        let page = try XCTUnwrap(URL(string: "https://chat.zuna.mobile"))
+        let elsewhere = URL(string: "https://example.com/seen")
+        func verdict(_ url: URL?, _ inMainFrame: Bool?, link: Bool = false, plain: Bool = false, button: Bool = false) -> WatchPage.Navigation {
+            WatchPage.navigation(to: url, inMainFrame: inMainFrame, page: page, link: link, plain: plain, button: button)
+        }
+        // The page itself, and whatever YouTube's frames load inside it, its own redirects and consent page too.
+        XCTAssertEqual(verdict(page, true, plain: true), .load)
+        XCTAssertEqual(verdict(elsewhere, false, plain: true), .load)
+        XCTAssertEqual(verdict(elsewhere, false, link: true, button: true), .load)
+        // A link pressed: for a new window, as "Watch on YouTube" is, or in the main frame by a touch.
+        XCTAssertEqual(verdict(elsewhere, nil, link: true, button: true), .browser)
+        XCTAssertEqual(verdict(elsewhere, nil, link: true), .browser)
+        XCTAssertEqual(verdict(elsewhere, true, link: true, button: true), .browser)
+        // A link a script clicked, which nothing pressed, takes the main frame nowhere.
+        XCTAssertEqual(verdict(elsewhere, true, link: true), .refuse)
+        // What a script sends the page to by itself, a form or a step back: refused, and the browser never hears of it.
+        XCTAssertEqual(verdict(elsewhere, true, plain: true), .refuse)
+        XCTAssertEqual(verdict(elsewhere, true, plain: true, button: true), .refuse)
+        XCTAssertEqual(verdict(elsewhere, nil, plain: true), .refuse)
+        XCTAssertEqual(verdict(elsewhere, true), .refuse)
+        XCTAssertEqual(verdict(elsewhere, nil, button: true), .refuse)
+        // The page's own address again by a link isn't the page loading, and no other kind of address opens anything.
+        XCTAssertEqual(verdict(page, true, link: true), .refuse)
+        XCTAssertEqual(verdict(URL(string: "tel:112"), true, link: true, button: true), .refuse)
+        XCTAssertEqual(verdict(URL(string: "tel:112"), nil, link: true, button: true), .refuse)
+        XCTAssertEqual(verdict(nil, true, link: true, button: true), .refuse)
+    }
+
     func testPicturesAreShrunkOntoWhiteAsJPEG() throws {
         let canvas = try XCTUnwrap(CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
