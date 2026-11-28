@@ -13,6 +13,15 @@ final class PinnedServersTests: XCTestCase {
         XCTAssertEqual(PinnedServers.pin(of: certificate), Self.pin)
     }
 
+    func testWhatTheAppFetchesFromAServerIsKeptInMemoryAlone() throws {
+        let configuration = PinnedServers().session.configuration
+        // The system's own cache and cookies are files in the app's container.
+        XCTAssertEqual(try XCTUnwrap(configuration.urlCache).diskCapacity, 0)
+        XCTAssertFalse(configuration.urlCache === URLCache.shared)
+        XCTAssertFalse(configuration.httpCookieStorage === HTTPCookieStorage.shared)
+        XCTAssertFalse(configuration.urlCredentialStorage === URLCredentialStorage.shared)
+    }
+
     func testOnlyAnAddressOverHTTPSCanHaveAPin() {
         let pinned = PinnedServers()
         XCTAssertTrue(pinned.add(url: "https://192.168.1.10", pin: Self.pin))
