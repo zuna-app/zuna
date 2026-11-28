@@ -149,12 +149,12 @@ pub fn open_index(bytes: &[u8], signature: &str, keys: &[Vec<u8>], seen: u64) ->
     Ok(index)
 }
 
-/// Whether a package is what the index said of it: its size, hash, signature, id, version, permissions and hosts.
-pub fn matches(expected: &Version, package: &Package) -> Result<(), String> {
-    matches_with(expected, package, &trust::keys())
+/// Whether a package is what the index said of it, as plugin `id`: its size, hash, signature, id, version, permissions and hosts.
+pub fn matches(id: &str, expected: &Version, package: &Package) -> Result<(), String> {
+    matches_with(id, expected, package, &trust::keys())
 }
 
-pub fn matches_with(expected: &Version, package: &Package, keys: &[Vec<u8>]) -> Result<(), String> {
+pub fn matches_with(id: &str, expected: &Version, package: &Package, keys: &[Vec<u8>]) -> Result<(), String> {
     let manifest: &Manifest = &package.manifest;
     if package.sha256.as_deref() != Some(expected.sha256.as_str()) {
         return Err(t("plugins.market.mismatch").into());
@@ -167,7 +167,7 @@ pub fn matches_with(expected: &Version, package: &Package, keys: &[Vec<u8>]) -> 
     let mut found = permissions.clone();
     said.sort();
     found.sort();
-    if manifest.version != expected.version || said != found || manifest.hosts != expected.hosts {
+    if manifest.id != id || manifest.version != expected.version || said != found || manifest.hosts != expected.hosts {
         return Err(t("plugins.market.differentAccess").into());
     }
     Ok(())
@@ -285,7 +285,7 @@ impl Plugins {
                     if bytes.len() as u64 != version.size || sha256_hex(&bytes) != version.sha256 {
                         return Err(t("plugins.market.mismatch").to_string());
                     }
-                    plugins.install_package(&bytes, Some(&version), !asked, cx)
+                    plugins.install_package(&bytes, Some((&id, &version)), !asked, cx)
                 });
                 match result {
                     Ok(uid) => {

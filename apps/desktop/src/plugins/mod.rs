@@ -613,20 +613,20 @@ impl Plugins {
     /// Installs a package, or a new version of one, as the dialogs agreed to: verified wherever
     /// it came from if it carries a good signature, unverified otherwise, and then only with the
     /// switch on. Returns its uid.
-    pub fn install(&mut self, bytes: &[u8], expected: Option<&market::Version>, cx: &mut Context<Self>) -> Result<String, String> {
+    pub fn install(&mut self, bytes: &[u8], expected: Option<(&str, &market::Version)>, cx: &mut Context<Self>) -> Result<String, String> {
         self.install_package(bytes, expected, false, cx)
     }
 
     /// Installs a package, as `install` does. An update the app made by itself (`automatic`) leaves
     /// a plugin its person turned off as it was.
-    pub(crate) fn install_package(&mut self, bytes: &[u8], expected: Option<&market::Version>, automatic: bool, cx: &mut Context<Self>) -> Result<String, String> {
+    pub(crate) fn install_package(&mut self, bytes: &[u8], expected: Option<(&str, &market::Version)>, automatic: bool, cx: &mut Context<Self>) -> Result<String, String> {
         if !self.usable() {
             return Err(t("plugins.noDeviceKey").into());
         }
         let package = Package::open(bytes)?;
         let verified = trust::verified(&package);
-        if let Some(expected) = expected {
-            market::matches(expected, &package)?;
+        if let Some((id, expected)) = expected {
+            market::matches(id, expected, &package)?;
             if !verified {
                 return Err(t("plugins.market.marketPackageUnsigned").into());
             }

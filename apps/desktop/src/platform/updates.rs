@@ -655,14 +655,18 @@ mod running {
             if response.status() == reqwest::StatusCode::NOT_FOUND {
                 return Ok(None);
             }
-            let response = response.error_for_status().map_err(problem)?;
-            response.bytes().await.map(Some).map_err(problem)
+            let mut response = response.error_for_status().map_err(problem)?;
+            // Read only as far as the limit, as a response without a length could be any size.
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(problem)? {
+                if bytes.len() + chunk.len() > limit {
+                    return Err(tr!("update.problem.tooMuch", url = url));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok(Some(bytes))
         })?;
-        match bytes {
-            Some(bytes) if bytes.len() > limit => Err(tr!("update.problem.tooMuch", url = url)),
-            Some(bytes) => Ok(Some(bytes.to_vec())),
-            None => Ok(None),
-        }
+        Ok(bytes)
     }
 
     /// The newest release this app's channel allows, with its manifest checked. On stable

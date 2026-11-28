@@ -239,17 +239,18 @@ fn a_package_must_be_what_the_index_says() {
     let package = Package::open(&bytes).unwrap();
     let index: Index = serde_json::from_slice(&index_bytes(1, &sha256_hex(&bytes))).unwrap();
     let expected: Version = index.plugins[0].versions[0].clone();
-    assert!(matches_with(&expected, &package, &keys).is_ok());
+    assert!(matches_with("hello", &expected, &package, &keys).is_ok());
     let mut other_hash = expected.clone();
     other_hash.sha256 = "00".into();
-    assert!(matches_with(&other_hash, &package, &keys).is_err());
+    assert!(matches_with("hello", &other_hash, &package, &keys).is_err());
     let mut more = expected.clone();
     more.permissions.push("network".into());
-    assert!(matches_with(&more, &package, &keys).is_err(), "permissions the index didn't name");
+    assert!(matches_with("hello", &more, &package, &keys).is_err(), "permissions the index didn't name");
     let mut version = expected.clone();
     version.version = "1.2.1".into();
-    assert!(matches_with(&version, &package, &keys).is_err());
-    assert!(matches_with(&expected, &package, &[]).is_err(), "unsigned by the keys");
+    assert!(matches_with("hello", &version, &package, &keys).is_err());
+    assert!(matches_with("hello", &expected, &package, &[]).is_err(), "unsigned by the keys");
+    assert!(matches_with("other", &expected, &package, &keys).is_err(), "another plugin's entry");
 }
 
 #[test]
