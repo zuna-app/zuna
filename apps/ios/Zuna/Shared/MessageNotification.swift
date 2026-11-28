@@ -54,10 +54,12 @@ enum MessageNotification {
         )
         // In a group the layout names the sender, so the text goes without it.
         if settings.preview == .full, preview.group != nil, let text = preview.text { base.body = text }
+        // The intent is what the system keeps, for its suggestions and Siri, so it says who and where and
+        // never what: the words a notification shows are its own body, which goes when it's cleared.
         let intent = INSendMessageIntent(
             recipients: preview.group == nil ? [me] : [me, person],
             outgoingMessageType: .outgoingMessageText,
-            content: base.body,
+            content: nil,
             speakableGroupName: preview.group.map { INSpeakableString(spokenPhrase: $0.name) },
             conversationIdentifier: base.threadIdentifier,
             serviceName: nil,
@@ -101,7 +103,8 @@ enum MessageNotification {
         let intent = INSendMessageIntent(
             recipients: [me],
             outgoingMessageType: .outgoingMessageText,
-            content: content.body,
+            // Without the message, as a server's: the system keeps what's donated.
+            content: nil,
             speakableGroupName: nil,
             conversationIdentifier: conversationKey.map { "\(TelegramPush.serverId)/\($0)" } ?? id,
             serviceName: nil,
