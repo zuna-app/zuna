@@ -2,8 +2,8 @@
 //! from packages/watch and nothing else, laid over the GPUI window where the stage's tile is,
 //! as the iPhone app holds it (apps/ios/Zuna/Voice/Watch.swift). It's loaded under
 //! `https://chat.zuna.desktop`, the Referer YouTube needs, keeps no data, frames YouTube's player
-//! alone under the page's content security policy, opens a link pressed in it in the browser,
-//! opens no window, and gets no camera or microphone. It draws over whatever GPUI draws inside
+//! alone under the page's content security policy, opens a link pressed in it in the browser
+//! and nothing a script goes to by itself, opens no window, and gets no camera or microphone. It draws over whatever GPUI draws inside
 //! its rectangle, so whoever holds it hides it while something of GPUI's is on top. With a proxy
 //! set (host/net.rs), everything it loads goes through it, and nothing while it can't be had.
 
@@ -61,6 +61,41 @@ unsafe fn through_proxy(store: &WKWebsiteDataStore, proxy: &crate::host::net::Pr
 /// The name the page posts its messages to (`window.webkit.messageHandlers.zuna`).
 const HANDLER: &str = "zuna";
 
+/// What becomes of somewhere the web view is sent.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// It loads in the web view.
+    Load,
+    /// It's refused there, and opens in the browser.
+    Browser,
+    /// It's refused, and nothing else.
+    Refuse,
+}
+
+/// The page loads in the main frame, by itself, and YouTube's frames inside it go where they will.
+/// Anywhere else the main frame or a new window is sent is refused, and opens in the browser only
+/// when it's a link someone pressed. What a script goes to by itself opens nothing: the browser is
+/// outside the app, and its proxy, so a frame could otherwise have it tell any site this
+/// computer's address, and that a video is on, with nobody having clicked anything.
+///
+/// A link a script clicks comes as a link too, so one that would take the main frame elsewhere
+/// counts only with the mouse button WebKit says pressed it (`button`), which a script's click
+/// has none of. A new window needs none: with scripts kept from opening windows by themselves,
+/// WebKit asks for one only while someone is pressing something.
+///
+/// `main_frame` is None for a new window, `own_host` whether it's the page's own address, and
+/// `web` whether it's one a browser opens.
+fn verdict(main_frame: Option<bool>, own_host: bool, web: bool, kind: WKNavigationType, button: bool) -> Verdict {
+    if main_frame == Some(false) {
+        return Verdict::Load;
+    }
+    if own_host && kind == WKNavigationType::Other {
+        return Verdict::Load;
+    }
+    let pressed = kind == WKNavigationType::LinkActivated && (main_frame.is_none() || button);
+    if web && pressed { Verdict::Browser } else { Verdict::Refuse }
+}
+
 struct Ivars {
     messages: UnboundedSender<String>,
     /// The page's own host, the one main-frame load allowed.
@@ -97,27 +132,27 @@ define_class!(
     }
 
     unsafe impl WKNavigationDelegate for Delegate {
-        // The page itself, and YouTube's frames inside it. A link pressed in the player opens in the browser.
+        // The page itself, and YouTube's frames inside it. A link pressed in the player opens in the
+        // browser, and nothing a script goes to by itself does (`verdict`).
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide(&self, _web: &WKWebView, action: &WKNavigationAction, decision: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>) {
             // SAFETY: WebKit's action, read on the main thread.
-            let (main_frame, url, kind) = unsafe { (action.targetFrame().map(|frame| frame.isMainFrame()), action.request().URL(), action.navigationType()) };
-            if main_frame == Some(false) {
-                return decision.call((WKNavigationActionPolicy::Allow,));
-            }
+            let (main_frame, url, kind, button) = unsafe { (action.targetFrame().map(|frame| frame.isMainFrame()), action.request().URL(), action.navigationType(), action.buttonNumber() != 0) };
             let host = url.as_ref().and_then(|url| url.host()).map(|host| host.to_string());
-            if host.as_deref() == Some(self.ivars().host.as_str()) && kind == WKNavigationType::Other {
-                return decision.call((WKNavigationActionPolicy::Allow,));
+            let own_host = host.as_deref() == Some(self.ivars().host.as_str());
+            let web = url.filter(|url| url.scheme().is_some_and(|scheme| scheme.to_string() == "https" || scheme.to_string() == "http"));
+            let verdict = verdict(main_frame, own_host, web.is_some(), kind, button);
+            if let (Verdict::Browser, Some(url)) = (&verdict, &web) {
+                NSWorkspace::sharedWorkspace().openURL(url);
             }
-            if let Some(url) = url.filter(|url| url.scheme().is_some_and(|scheme| scheme.to_string() == "https" || scheme.to_string() == "http")) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
-            }
-            decision.call((WKNavigationActionPolicy::Cancel,));
+            decision.call((if verdict == Verdict::Load { WKNavigationActionPolicy::Allow } else { WKNavigationActionPolicy::Cancel },));
         }
     }
 
     unsafe impl WKUIDelegate for Delegate {
-        // No new windows: what YouTube opens in one opens in the browser.
+        // No new windows: what YouTube opens in one opens in the browser. WebKit asks for one only
+        // while someone is pressing something, as scripts may open none by themselves
+        // (`javaScriptCanOpenWindowsAutomatically`, off below).
         #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn create(&self, _web: &WKWebView, _configuration: &WKWebViewConfiguration, action: &WKNavigationAction, _features: &WKWindowFeatures) -> *mut WKWebView {
             // SAFETY: WebKit's action, read on the main thread.
@@ -172,6 +207,8 @@ impl WatchView {
             }
             configuration.setWebsiteDataStore(&store);
             configuration.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::None);
+            // On by default on macOS: a script would open a window, and so the browser, whenever it liked.
+            configuration.preferences().setJavaScriptCanOpenWindowsAutomatically(false);
             configuration.userContentController().addScriptMessageHandler_name(ProtocolObject::from_ref(&*delegate), &NSString::from_str(HANDLER));
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), CGRect::new(CGPoint::new(0., 0.), CGSize::new(1., 1.)), &configuration);
             web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -251,5 +288,36 @@ impl Drop for WatchView {
             self.web.stopLoading();
             self.web.removeFromSuperview();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_browser_opens_only_for_a_link_someone_pressed() {
+        use WKNavigationType as Kind;
+        // The page itself, and whatever YouTube's frames load inside it, its own redirects and consent page too.
+        assert_eq!(verdict(Some(true), true, true, Kind::Other, false), Verdict::Load);
+        assert_eq!(verdict(Some(false), false, true, Kind::Other, false), Verdict::Load);
+        assert_eq!(verdict(Some(false), false, true, Kind::LinkActivated, true), Verdict::Load);
+        // A link pressed: for a new window, as "Watch on YouTube" is, or in the main frame with the mouse.
+        assert_eq!(verdict(None, false, true, Kind::LinkActivated, true), Verdict::Browser);
+        assert_eq!(verdict(None, false, true, Kind::LinkActivated, false), Verdict::Browser);
+        assert_eq!(verdict(Some(true), false, true, Kind::LinkActivated, true), Verdict::Browser);
+        // A link a script clicked, which no button pressed, takes the main frame nowhere.
+        assert_eq!(verdict(Some(true), false, true, Kind::LinkActivated, false), Verdict::Refuse);
+        // What a script sends the page to by itself, a form, a step back or a reload: refused, and the browser never hears of it.
+        for kind in [Kind::Other, Kind::FormSubmitted, Kind::BackForward, Kind::Reload, Kind::FormResubmitted] {
+            for button in [false, true] {
+                assert_eq!(verdict(Some(true), false, true, kind, button), Verdict::Refuse);
+                assert_eq!(verdict(None, false, true, kind, button), Verdict::Refuse);
+            }
+        }
+        // The page's own address again by a link isn't the page loading, and no other kind of address opens anything.
+        assert_eq!(verdict(Some(true), true, false, Kind::LinkActivated, true), Verdict::Refuse);
+        assert_eq!(verdict(Some(true), false, false, Kind::LinkActivated, true), Verdict::Refuse);
+        assert_eq!(verdict(None, false, false, Kind::LinkActivated, true), Verdict::Refuse);
     }
 }

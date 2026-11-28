@@ -356,6 +356,9 @@ fn setup(
         )?;
 
         // Nothing but the page in the main frame: a link pressed in the player opens in the browser.
+        // What a script goes to by itself is refused and opens nothing: the browser is outside the
+        // app, and its proxy, so a frame could otherwise have it tell any site this computer's
+        // address, and that a video is on, with nobody having clicked anything.
         let wanted = address.clone();
         webview.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
@@ -365,20 +368,30 @@ fn setup(
                 let uri = take_pwstr(uri);
                 if uri != wanted {
                     args.SetCancel(true)?;
-                    open_in_browser(&uri);
+                    let mut pressed = windows::core::BOOL(0);
+                    args.IsUserInitiated(&mut pressed)?;
+                    if pressed.as_bool() {
+                        open_in_browser(&uri);
+                    }
                 }
                 Ok(())
             })),
             &mut token,
         )?;
-        // No new windows: what YouTube opens in one opens in the browser.
+        // No new windows: what YouTube opens in one opens in the browser, when someone pressed
+        // something for it, and a window a script asks for by itself opens nowhere.
         webview.add_NewWindowRequested(
             &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
                 let Some(args) = args else { return Ok(()) };
-                let mut uri = PWSTR::null();
-                args.Uri(&mut uri)?;
-                open_in_browser(&take_pwstr(uri));
-                args.SetHandled(true)
+                args.SetHandled(true)?;
+                let mut pressed = windows::core::BOOL(0);
+                args.IsUserInitiated(&mut pressed)?;
+                if pressed.as_bool() {
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    open_in_browser(&take_pwstr(uri));
+                }
+                Ok(())
             })),
             &mut token,
         )?;
