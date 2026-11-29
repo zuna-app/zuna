@@ -40,6 +40,15 @@ impl Downloaded {
     }
 }
 
+/// A media file's name on disk: its cache ID hashed, as one of Telegram's (`tg:<n>:<id>`) has colons,
+/// which Windows refuses in a name, or takes for a stream of a file named `tg`.
+pub(super) fn media_file_name(id: &str, extension: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(id.as_bytes());
+    let hex: String = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{hex}.{extension}")
+}
+
 impl AppState {
     pub(super) fn store_picture(&mut self, key: String, result: Result<(Vec<u8>, String), String>, cx: &mut Context<Self>) {
         let picture = match result {
@@ -118,13 +127,16 @@ impl AppState {
         let extension = media_extension(&attachment.mime, &attachment.name);
         let server = server_id.to_string();
         self.call(Some(server_id), "downloadFile", vec![reference], cx, move |state, result, cx| {
-            let target = host::cache_dir().join("media").join(format!("{id}.{extension}"));
+            let target = host::cache_dir().join("media").join(media_file_name(&id, &extension));
             let written = result.map_err(|error| error.message).and_then(|value| {
                 std::fs::create_dir_all(target.parent().unwrap()).map_err(|error| error.to_string())?;
                 // Moved rather than copied, so there's one decrypted copy, under the name Media Foundation
                 // needs; but a Telegram file is copied, as it's the engine's, which keeps it.
                 checked_download(&server, value)?.save(&target, true)
             });
+            if let Err(error) = &written {
+                log::warn!("a media file couldn't be saved: {error}");
+            }
             let ready = written.is_ok();
             state.touch_media(&id);
             state.media_files.insert(id.clone(), if ready { MediaFile::Ready(target) } else { MediaFile::Failed });

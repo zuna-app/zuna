@@ -265,7 +265,7 @@ fn pictures_and_media_files_from_the_core(cx: &mut TestAppContext) {
     let app = open_on_server(cx, &World::new("media"));
     app.answer("downloadFile", |args| match args[0]["fileId"].as_str() {
         Some("good") => Ok(png()),
-        Some("sound") => Ok(crate::host::bytes(&wav())),
+        Some("sound") | Some("tg:123:AgADabc_x") => Ok(crate::host::bytes(&wav())),
         Some("empty") => Ok(json!({})),
         _ => Err(refused("That file is gone.")),
     });
@@ -310,6 +310,16 @@ fn pictures_and_media_files_from_the_core(cx: &mut TestAppContext) {
     assert!(matches!(app.state.update(cx, |state, cx| state.clip(SERVER, &sound, cx)), ClipState::Ready(_)));
     // Asked again, it's there.
     assert!(matches!(app.state.update(cx, |state, cx| state.media_file(SERVER, &sound, cx)), MediaFile::Ready(_)));
+
+    // One of Telegram's, whose ID has colons, which Windows refuses in a file's name.
+    let telegram = attachment("tg:123:AgADabc_x", "video/mp4", "clip.mp4");
+    app.state.update(cx, |state, cx| state.media_file(SERVER, &telegram, cx));
+    app.settle(cx, |state| !matches!(state.media_files.get(&telegram.cache_id()), Some(MediaFile::Loading) | None));
+    let Some(MediaFile::Ready(path)) = app.read(cx, |state| state.media_files.get(&telegram.cache_id()).cloned()) else { panic!("telegram's file wasn't saved") };
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert!(!name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*']), "{name} is a name windows refuses");
+    assert_eq!(path.extension().unwrap(), "mp4");
+    assert!(path.is_file());
 
     // One that won't come.
     let gone = attachment("missing", "video/mp4", "clip.mp4");
