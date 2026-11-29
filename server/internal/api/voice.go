@@ -218,17 +218,36 @@ func (v *voiceRooms) isMuted(userID string) bool {
 	return v.muted[userID]
 }
 
-// countIn is how many other people are in a channel.
-func (v *voiceRooms) countIn(channelID, exceptUser string) int {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+// full says whether a voice channel with a user limit has no seat for someone: as many other
+// people are in it as it takes, and they aren't an admin, who may come in past it. A token is
+// refused by it, and a device saying it's come in is held to it, so the two always agree.
+// Called with the lock held.
+func (v *voiceRooms) full(channelID string, limit int, userID string, admin bool) bool {
+	if limit <= 0 || admin {
+		return false
+	}
 	people := map[string]bool{}
 	for _, state := range v.states {
-		if state.ChannelID == channelID && state.UserID != exceptUser {
+		if state.ChannelID == channelID && state.UserID != userID {
 			people[state.UserID] = true
 		}
 	}
-	return len(people)
+	return len(people) >= limit
+}
+
+// seatFor says whether what a device says of itself in a voice channel may count it there: it's
+// in it already, there's a seat for it, or it was let into the room, by a token, a connection
+// through /livekit/ or LiveKit's word, so that a seat is never taken by saying so alone. Called
+// with the lock held.
+func (v *voiceRooms) seatFor(channelID string, limit int, userID, deviceID string, admin bool) bool {
+	if state := v.states[deviceID]; state != nil && state.ChannelID == channelID {
+		return true
+	}
+	if !v.full(channelID, limit, userID, admin) {
+		return true
+	}
+	pass := v.passes[roomPassKey{deviceID, channelID}]
+	return pass != nil && pass.userID == userID && (pass.open > 0 || time.Now().Before(pass.until))
 }
 
 func (v *voiceRooms) deviceIn(channelID, deviceID string) bool {
@@ -437,7 +456,10 @@ func (s *Server) handleVoiceToken(call bool) memberHandler {
 		if room == nil {
 			return
 		}
-		if room.UserLimit > 0 && member.Role != "admin" && s.voice.countIn(room.ID, sess.UserID) >= room.UserLimit {
+		s.voice.mu.Lock()
+		full := s.voice.full(room.ID, room.UserLimit, sess.UserID, member.Role == "admin")
+		s.voice.mu.Unlock()
+		if full {
 			writeError(w, http.StatusForbidden, "channel_full", "This voice channel is full.")
 			return
 		}
@@ -476,18 +498,20 @@ func (s *Server) updateVoice(ctx context.Context, c *conn, frame clientFrame) {
 	if !store.ValidID(frame.GroupID) {
 		return
 	}
-	if _, err := s.db.Membership(ctx, frame.GroupID, c.userID); err != nil {
+	member, err := s.db.Membership(ctx, frame.GroupID, c.userID)
+	if err != nil {
 		return
 	}
 	// A conversation that isn't a channel has calls, and a text channel has neither.
-	call, adminOnly := false, false
+	call, adminOnly, limit := false, false, 0
 	if channel, err := s.db.Channel(ctx, frame.GroupID); errors.Is(err, store.ErrNotFound) {
 		call = true
 	} else if err != nil || channel.Type != "voice" {
 		return
 	} else {
-		adminOnly = channel.AdminOnly
+		adminOnly, limit = channel.AdminOnly, channel.UserLimit
 	}
+	admin := member.Role == "admin"
 	var ring []string
 	if call && frame.Voice.Ring {
 		// A call rings people, never a bot.
@@ -499,6 +523,21 @@ func (s *Server) updateVoice(ctx context.Context, c *conn, frame clientFrame) {
 	}
 
 	s.voice.mu.Lock()
+	// A full channel takes in only a device that was let into its room: one that was refused a
+	// token, saying it's there, would take a seat from whoever's in it. One this server holds
+	// nothing for, as after a restart, is taken on LiveKit's word that it's in the room.
+	if !call && !s.voice.seatFor(frame.GroupID, limit, c.userID, c.deviceID, admin) {
+		s.voice.mu.Unlock()
+		if !s.voiceLimiter.Allow(c.userID) || !s.inLiveKitRoom(ctx, frame.GroupID, c.userID, c.deviceID) {
+			return
+		}
+		s.voice.pass(c.userID, c.deviceID, frame.GroupID)
+		s.voice.mu.Lock()
+		if !s.voice.seatFor(frame.GroupID, limit, c.userID, c.deviceID, admin) {
+			s.voice.mu.Unlock()
+			return
+		}
+	}
 	s.voice.stopTimer(c.deviceID)
 	previous := s.voice.states[c.deviceID]
 	// A move to another room counts as leaving the first.
@@ -727,6 +766,19 @@ func (s *Server) removeFromRoom(ctx context.Context, state *VoiceState) {
 	if err := s.callLiveKit(ctx, state.ChannelID, "RemoveParticipant", map[string]any{"room": state.ChannelID, "identity": identity}); err != nil {
 		slog.Debug("removing someone from a voice channel's room", "error", err)
 	}
+}
+
+// inLiveKitRoom says whether LiveKit has a device in a room now, which only a token from this
+// server lets it be.
+func (s *Server) inLiveKitRoom(ctx context.Context, room, userID, deviceID string) bool {
+	if !s.liveKitConfigured() {
+		return false
+	}
+	err := s.callLiveKit(ctx, room, "GetParticipant", map[string]any{"room": room, "identity": voiceIdentity(userID, deviceID)})
+	if err != nil {
+		slog.Debug("asking whether someone is in a room", "error", err)
+	}
+	return err == nil
 }
 
 // callLiveKit calls LiveKit's room service with a token good for one room.
