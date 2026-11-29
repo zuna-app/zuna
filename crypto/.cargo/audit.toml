@@ -13,4 +13,7 @@ ignore = [
   # --target all` prints nothing.
   "RUSTSEC-2026-0330",
   "RUSTSEC-2026-0331",
+  # curve25519-dalek 4.1.3: its AVX-512 backend, which only a nightly compiler picks there. Zuna
+  # builds with stable Rust, and the 5.x copy is at 5.1.0, which fixes it.
+  "RUSTSEC-2026-0620",
 ]
