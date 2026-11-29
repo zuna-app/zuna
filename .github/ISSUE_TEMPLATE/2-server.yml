@@ -1,0 +1,99 @@
+name: Server problem
+description: Installing, updating or running a server, its voice, web app or push relay.
+type: Bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [troubleshooting section](https://github.com/zuna-app/zuna/blob/main/docs/SELF_HOSTING.md#troubleshooting) of the self-hosting guide answers the most common problems. Issues are public, so leave out every secret: the server's keys, LiveKit's secret, database passwords and invite links. Your domain is yours to leave out too.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I read the troubleshooting section and searched the existing issues.
+          required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: What's wrong?
+      multiple: true
+      options:
+        - The chat server
+        - Installing or updating (install.sh, update.sh)
+        - Voice channels and calls (LiveKit)
+        - The web app (zuna-web)
+        - Phone notifications (the push relay)
+        - Certificates or the reverse proxy
+        - Backups, restoring or moving
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: how-installed
+    attributes:
+      label: How did you install it?
+      options:
+        - With the installer (zuna.chat/install.sh or deploy/install.sh)
+        - The binary, run by hand
+        - Built from source
+        - Another way
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Channel
+      description: Which the installer follows, its `--channel`.
+      options:
+        - Stable
+        - Nightly
+        - I don't know
+  - type: input
+    id: version
+    attributes:
+      label: Server's version
+      description: In the app's Settings, Connections, or Server settings, Overview.
+      placeholder: 0.4.1
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Debian 12 on amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: proxy
+    attributes:
+      label: In front of the server
+      multiple: true
+      options:
+        - Caddy
+        - nginx
+        - Apache
+        - Another reverse proxy
+        - Cloudflare
+        - Nothing, with a domain
+        - Nothing, without a domain
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - SQLite, the default
+        - PostgreSQL
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. If the installer failed, what it printed.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        `journalctl -u zuna -n 200 --no-pager`, or `zuna-livekit`, `zuna-web`, `zuna-push` or `zuna-update` in its place for those. Read them before you post them: they can name your domain and its people.
+      render: text

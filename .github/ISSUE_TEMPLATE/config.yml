@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/zuna-app/zuna/security/advisories/new
+    about: Privately, so it can be fixed before anyone else learns of it. Never in a public issue.
+  - name: Report someone breaking the Code of Conduct
+    url: https://github.com/zuna-app/zuna/blob/main/CODE_OF_CONDUCT.md#reporting
+    about: Write to contact@zuna.chat. The maintainers keep who sent a report to themselves.
+  - name: A plugin from the marketplace
+    url: https://github.com/zuna-app/plugins/issues
+    about: A verified plugin that misbehaves, or its listing. A problem with the plugin API itself is a bug report here.
+  - name: Troubleshooting a server
+    url: https://github.com/zuna-app/zuna/blob/main/docs/SELF_HOSTING.md#troubleshooting
+    about: The self-hosting guide answers the most common problems with setting up a server.

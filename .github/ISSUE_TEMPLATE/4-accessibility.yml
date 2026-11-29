@@ -1,0 +1,48 @@
+name: Accessibility barrier
+description: Something you can't do with a screen reader, a keyboard alone, magnification, larger text, more contrast or less motion.
+type: Bug
+labels: [accessibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Describe it in whatever way is easiest for you: a few words are enough, and we'll ask about the rest.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Desktop app on Windows
+        - Desktop app on Linux
+        - Desktop app on macOS
+        - Web app
+        - iPhone or iPad
+    validations:
+      required: true
+  - type: input
+    id: assistive
+    attributes:
+      label: What you use
+      description: A screen reader, a keyboard alone, a magnifier, larger text, high contrast, reduced motion, and the system.
+      placeholder: NVDA 2025.3 on Windows 11, VoiceOver on iOS 26, Orca on GNOME 49
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Zuna's version
+      description: In Settings, About.
+      placeholder: 0.4.1 nightly 1150
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What stops you?
+      description: Where in the app, and what happens there.
+      placeholder: The screen reader reads the send button as "button", with no name.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What would work for you?

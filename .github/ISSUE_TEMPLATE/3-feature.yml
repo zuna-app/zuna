@@ -1,0 +1,53 @@
+name: Feature request
+description: Something Zuna doesn't do yet.
+type: Feature
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Look at the [roadmap](https://github.com/zuna-app/zuna/blob/main/docs/ROADMAP.md) first: Android, for one, is planned.
+
+        Some things are left out on purpose, as each would tell someone what they shouldn't learn, or can't work with end-to-end encryption: GIF search, which would show a GIF service everyone's address and searches, scheduled messages, since a message is sealed for the moment it's sent, and federation or a central service, as each server stands alone.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem, or what you miss, more than how to solve it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Zuna to do?
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where?
+      multiple: true
+      options:
+        - Every app
+        - Desktop app
+        - Web app
+        - iPhone and iPad
+        - The server
+        - zuna-bot
+        - The plugin API
+  - type: textarea
+    id: privacy
+    attributes:
+      label: What would it show others?
+      description: Zuna's servers hold only ciphertext. Would this let the server, another person or a third party learn something new, such as who talks to whom, when, an address or a search? Leave it empty if you're not sure.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways to get there
+      description: How you manage now, or how another app does it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I'd like to help build it.

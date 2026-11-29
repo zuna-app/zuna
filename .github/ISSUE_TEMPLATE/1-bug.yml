@@ -1,0 +1,115 @@
+name: Bug report
+description: Something in one of the apps or zuna-bot doesn't work as it should.
+type: Bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Issues are public, so leave out passwords, recovery keys, invite links, the emoji from comparing them with someone, messages you wouldn't post, and a linked Telegram account's phone number or codes. Your server's address is yours to leave out too.
+
+        A security problem goes in a [private report](https://github.com/zuna-app/zuna/security/advisories/new) instead. A problem with running a server has a form of its own.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the existing issues and didn't find this one.
+          required: true
+        - label: This isn't a security vulnerability.
+          required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Desktop app on Windows
+        - Desktop app on Linux
+        - Desktop app on macOS
+        - Web app
+        - iPhone or iPad
+        - zuna-bot
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Zuna's version
+      description: In Settings, About. For zuna-bot, the release or commit you built it from.
+      placeholder: 0.4.1 nightly 1150
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: With your desktop on Linux, and the browser and its version for the web app.
+      placeholder: Windows 11 24H2, Fedora 43 with KDE Plasma 6.5, macOS 15.5, iOS 26.1, Firefox 146
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: Server's version
+      description: In Settings, Connections, or Settings, About in the web app.
+      placeholder: 0.4.1
+  - type: dropdown
+    id: area
+    attributes:
+      label: What part of Zuna?
+      multiple: true
+      options:
+        - Signing in, devices or recovery
+        - Messages and conversations
+        - Groups
+        - Channels
+        - Voice channels and calls
+        - Screen sharing
+        - Watching together
+        - Files, pictures, voice and video messages
+        - Notifications
+        - Search
+        - Bots
+        - Plugins
+        - Linked Telegram account
+        - Proxy
+        - Settings and appearance
+        - Installing and updating the app
+        - Something else
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps from opening the app, as few as you can.
+      placeholder: |
+        1. Open a group's details
+        2. Add someone
+        3. …
+  - type: dropdown
+    id: how-often
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+  - type: textarea
+    id: logs
+    attributes:
+      label: The app's log
+      description: |
+        On Linux, start Zuna from a terminal with `zuna`, and on macOS with `/Applications/Zuna.app/Contents/MacOS/zuna`, then copy what it prints around the problem. Read it before you post it: it can name your server and the people on it.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, a screen recording, or whether it began after an update.

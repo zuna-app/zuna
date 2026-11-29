@@ -1,0 +1,34 @@
+name: Documentation
+description: Something wrong, out of date, unclear or missing in the docs or on zuna.chat.
+type: Task
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Which page?
+      placeholder: docs/SELF_HOSTING.md, README.md, zuna.chat
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What's wrong?
+      options:
+        - It's wrong or out of date
+        - It's unclear
+        - Something's missing
+        - A typo or a broken link
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you find?
+      description: The sentence or section, and what's wrong with it.
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What would be better

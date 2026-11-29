@@ -1,0 +1,59 @@
+name: Translation
+description: A wrong or clumsy translation, text left in English, or a language Zuna doesn't have yet.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every language is one file in `packages/i18n/locales`, which every app reads. To fix it yourself, [TRANSLATING.md](https://github.com/zuna-app/zuna/blob/main/docs/TRANSLATING.md) says how.
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - German (Deutsch)
+        - Spanish (Español)
+        - French (Français)
+        - Japanese (日本語)
+        - Polish (Polski)
+        - Simplified Chinese (简体中文)
+        - English
+        - A language Zuna doesn't have yet
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What's wrong?
+      options:
+        - It's translated wrong, or reads clumsily
+        - It's in English
+        - It's cut off, or doesn't fit
+        - I'd like a new language
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where?
+      multiple: true
+      options:
+        - Desktop app
+        - Web app
+        - iPhone or iPad
+        - Notifications
+  - type: textarea
+    id: where
+    attributes:
+      label: Where is it?
+      description: The screen, and what you did to see it. A screenshot helps most. For a new language, which one.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What it says now
+  - type: textarea
+    id: better
+    attributes:
+      label: What it should say
