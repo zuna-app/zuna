@@ -1404,6 +1404,7 @@
   "onboarding.deviceKey.unsealLinux": "The system's keyring couldn't unseal this device's key.",
   "onboarding.deviceKey.unsealMac": "The keychain couldn't unseal this device's key.",
   "onboarding.deviceKey.unsealWindows": "Windows couldn't unseal this device's key.",
+  "onboarding.deviceLock.unreadable": "This device's password lock couldn't be read.",
   "onboarding.errors.generic": "Something went wrong. Please try again.",
   "onboarding.errors.unreachable": "Couldn't reach that server. Check the address and your connection.",
   "onboarding.invite.create": "Agree and create account",

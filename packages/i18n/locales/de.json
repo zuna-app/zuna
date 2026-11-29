@@ -1404,6 +1404,7 @@
   "onboarding.deviceKey.unsealLinux": "Der Systemschlüsselbund konnte den Geräteschlüssel nicht entsperren.",
   "onboarding.deviceKey.unsealMac": "Der Schlüsselbund konnte den Geräteschlüssel nicht entsperren.",
   "onboarding.deviceKey.unsealWindows": "Windows konnte den Geräteschlüssel nicht entsperren.",
+  "onboarding.deviceLock.unreadable": "Die Passwortsperre dieses Geräts konnte nicht gelesen werden.",
   "onboarding.errors.generic": "Etwas ist schiefgelaufen. Versuch es erneut.",
   "onboarding.errors.unreachable": "Server nicht erreichbar. Prüfe die Adresse und deine Verbindung.",
   "onboarding.invite.create": "Zustimmen und Konto erstellen",

@@ -20,6 +20,8 @@ pub const DEVICE_KEY: Kind = Kind { label: "Zuna device key", attribute: "device
 /// The password of the proxy everything goes through (host/net.rs), which can't wait for an
 /// account, as the proxy is needed before there is one.
 pub const PROXY_PASSWORD: Kind = Kind { label: "Zuna proxy password", attribute: "proxy-password" };
+/// The lock a password of the device's own keeps the device key under (device_lock.rs).
+pub const DEVICE_LOCK: Kind = Kind { label: "Zuna device lock", attribute: "device-lock" };
 
 pub struct DeviceKey {
     pub key: Vec<u8>,
@@ -41,7 +43,7 @@ pub fn load(dir: &Path) -> std::io::Result<DeviceKey> {
         // Kept plain because the system wouldn't seal it then, as when the app started with
         // the login before the Secret Service did: the same key is sealed once it will be,
         // and the plain copy goes.
-        if let Some(sealed) = protect(DEVICE_KEY, &key) {
+        if let Some(sealed) = system_protect(DEVICE_KEY, &key) {
             write_new(&sealed_path, &sealed)?;
             std::fs::remove_file(&plain_path).ok();
             return Ok(DeviceKey { key, protected: true });
@@ -49,7 +51,7 @@ pub fn load(dir: &Path) -> std::io::Result<DeviceKey> {
         return Ok(DeviceKey { key, protected: false });
     }
     let key = zuna_crypto::primitives::random_bytes(32).map_err(std::io::Error::other)?;
-    match protect(DEVICE_KEY, &key) {
+    match system_protect(DEVICE_KEY, &key) {
         Some(sealed) => {
             write_new(&sealed_path, &sealed)?;
             Ok(DeviceKey { key, protected: true })
@@ -62,15 +64,30 @@ pub fn load(dir: &Path) -> std::io::Result<DeviceKey> {
 }
 
 /// Seals a secret as the device key is, as `<name>.sealed` in `dir`, or where the system won't
-/// seal it, keeps it as it is in `<name>.bin`, for this person alone. Whatever was kept under
-/// that name before goes, from the system too.
-pub fn seal(dir: &Path, name: &str, kind: Kind, secret: &[u8]) -> std::io::Result<()> {
-    forget(dir, name, kind);
+/// seal it, keeps it as it is in `<name>.bin`, for this person alone, and says which. Whatever was
+/// kept under that name before goes, from the system too, once the new one is written, so a crash
+/// between leaves the old one rather than neither.
+pub fn seal(dir: &Path, name: &str, kind: Kind, secret: &[u8]) -> std::io::Result<bool> {
     std::fs::create_dir_all(dir)?;
-    match protect(kind, secret) {
-        Some(sealed) => write_new(&dir.join(format!("{name}.sealed")), &sealed),
-        None => write_new(&dir.join(format!("{name}.bin")), secret),
+    let sealed_path = dir.join(format!("{name}.sealed"));
+    let plain_path = dir.join(format!("{name}.bin"));
+    let old = std::fs::read(&sealed_path).ok();
+    let protected = match system_protect(kind, secret) {
+        Some(sealed) => {
+            write_new(&sealed_path, &sealed)?;
+            std::fs::remove_file(&plain_path).ok();
+            true
+        }
+        None => {
+            write_new(&plain_path, secret)?;
+            std::fs::remove_file(&sealed_path).ok();
+            false
+        }
+    };
+    if let Some(old) = old {
+        remove(kind, &old);
     }
+    Ok(protected)
 }
 
 /// A secret `seal` kept, if there is one and the system will unseal it.
@@ -89,6 +106,27 @@ pub fn forget(dir: &Path, name: &str, kind: Kind) {
     }
     std::fs::remove_file(sealed_path).ok();
     std::fs::remove_file(dir.join(format!("{name}.bin"))).ok();
+}
+
+#[cfg(test)]
+thread_local! {
+    static PLAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keeps what this test's thread seals plain, as where the system has nothing to seal it with, so
+/// that tests never write to the keyring of whoever runs them.
+#[cfg(test)]
+pub fn keep_plain_in_tests() {
+    PLAIN.with(|plain| plain.set(true));
+}
+
+/// The system's seal, but in a test that asked for none.
+fn system_protect(kind: Kind, data: &[u8]) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    if PLAIN.with(std::cell::Cell::get) {
+        return None;
+    }
+    protect(kind, data)
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -140,8 +178,8 @@ unsafe fn take_blob(blob: windows::Win32::Security::Cryptography::CRYPT_INTEGER_
     }
 }
 
-/// Why the device key couldn't be read.
-fn unseal_failed() -> &'static str {
+/// Why the device key, or its lock, couldn't be read.
+pub fn unseal_failed() -> &'static str {
     #[cfg(windows)]
     return crate::i18n::t("onboarding.deviceKey.unsealWindows");
     #[cfg(target_os = "macos")]

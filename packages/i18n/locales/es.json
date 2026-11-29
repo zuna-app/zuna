@@ -1404,6 +1404,7 @@
   "onboarding.deviceKey.unsealLinux": "El llavero del sistema no pudo desbloquear la clave de este dispositivo.",
   "onboarding.deviceKey.unsealMac": "El llavero no pudo desbloquear la clave de este dispositivo.",
   "onboarding.deviceKey.unsealWindows": "Windows no pudo desbloquear la clave de este dispositivo.",
+  "onboarding.deviceLock.unreadable": "No se pudo leer el bloqueo con contraseña de este dispositivo.",
   "onboarding.errors.generic": "Algo salió mal. Vuelve a intentarlo.",
   "onboarding.errors.unreachable": "No se pudo acceder al servidor. Revisa la dirección y tu conexión.",
   "onboarding.invite.create": "Aceptar y crear cuenta",

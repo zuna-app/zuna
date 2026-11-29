@@ -585,3 +585,102 @@ fn the_device_key_is_sealed_by_the_system() {
     std::fs::write(broken.join("device-key.sealed"), b"not sealed by anyone").unwrap();
     assert!(device_key::load(&broken).is_err());
 }
+
+/// The device's password, held to the vector the web's is held to too
+/// (`crypto/src/testdata/device-password.json`). `UPDATE_DEVICE_PASSWORD_VECTOR=1` writes it again.
+#[test]
+fn a_device_password_opens_its_vector() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crypto/src/testdata/device-password.json");
+    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let unhex = |text: &Value| -> Vec<u8> {
+        let text = text.as_str().unwrap();
+        (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
+    };
+    if std::env::var_os("UPDATE_DEVICE_PASSWORD_VECTOR").is_some() {
+        // A password NFKC changes, as the same one typed on another system can come in another form.
+        let password = "Cafe\u{301} \u{fb01}le \u{2460}";
+        let device_key = zuna_crypto::primitives::random_bytes(32).unwrap();
+        let lock = device_lock::make(password, &device_key).unwrap();
+        let sealing = device_lock::sealing_key(password, &lock.salt, lock.memory, lock.iterations).unwrap();
+        let vector = json!({
+            "password": password,
+            "normalized": "Caf\u{e9} file 1",
+            "salt": hex(&lock.salt),
+            "memory": lock.memory,
+            "iterations": lock.iterations,
+            "sealingKey": hex(&sealing),
+            "deviceKey": hex(&device_key),
+            "sealed": hex(&lock.sealed),
+            "lock": serde_json::to_value(&lock).unwrap(),
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&vector).unwrap() + "\n").unwrap();
+    }
+    let vector: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let password = vector["password"].as_str().unwrap();
+    let salt = unhex(&vector["salt"]);
+    let (memory, iterations) = (vector["memory"].as_u64().unwrap() as u32, vector["iterations"].as_u64().unwrap() as u32);
+    assert_eq!((memory, iterations), (device_lock::MEMORY, device_lock::ITERATIONS), "an account's password's cost");
+    assert_eq!(device_lock::sealing_key(password, &salt, memory, iterations).unwrap(), unhex(&vector["sealingKey"]));
+    let lock: device_lock::Lock = serde_json::from_value(vector["lock"].clone()).unwrap();
+    assert_eq!((lock.salt.clone(), lock.sealed.clone()), (salt, unhex(&vector["sealed"])), "the lock as it's written");
+    assert_eq!(device_lock::open(&lock, password).unwrap(), unhex(&vector["deviceKey"]));
+    assert_eq!(device_lock::open(&lock, vector["normalized"].as_str().unwrap()).unwrap(), unhex(&vector["deviceKey"]), "the same password in another form");
+    assert_eq!(device_lock::open(&lock, "Cafe file 1"), Err(device_lock::Refusal::WrongPassword));
+}
+
+#[test]
+fn a_device_password_locks_and_unlocks_the_device_key() {
+    device_key::keep_plain_in_tests();
+    let dir = temp("device-lock");
+    assert_eq!(device_lock::load(&dir).unwrap(), None, "no lock, until one is set");
+    let key = device_key::load(&dir).unwrap().key;
+    assert!(dir.join("device-key.bin").exists());
+
+    // Locked, the key is kept nowhere else.
+    device_lock::set(&dir, "first password", &key).unwrap();
+    assert!(!dir.join("device-key.bin").exists() && !dir.join("device-key.sealed").exists());
+    let lock = device_lock::load(&dir).unwrap().expect("the lock");
+    assert_eq!(device_lock::open(&lock, "first password").unwrap(), key);
+    assert_eq!(device_lock::open(&lock, "second password"), Err(device_lock::Refusal::WrongPassword));
+
+    // A new password seals the same key, with a salt of its own, and the old one opens nothing.
+    device_lock::set(&dir, "second password", &key).unwrap();
+    let changed = device_lock::load(&dir).unwrap().expect("the lock");
+    assert_ne!(changed.salt, lock.salt);
+    assert_eq!(device_lock::open(&changed, "second password").unwrap(), key);
+    assert_eq!(device_lock::open(&changed, "first password"), Err(device_lock::Refusal::WrongPassword));
+
+    // A crash between writing the lock and removing the key leaves both: the lock stays, the key goes.
+    std::fs::write(dir.join("device-key.bin"), &key).unwrap();
+    assert!(device_lock::load(&dir).unwrap().is_some());
+    assert!(!dir.join("device-key.bin").exists());
+
+    // Turned off, the key is kept as before, and the same one comes back.
+    assert!(!device_lock::remove(&dir, &key).unwrap(), "kept plain, as in this test the system seals nothing");
+    assert!(!device_lock::present(&dir));
+    assert_eq!(device_lock::load(&dir).unwrap(), None);
+    assert_eq!(device_key::load(&dir).unwrap().key, key);
+
+    // A lock that isn't one is an error, never a new key in its place.
+    std::fs::write(dir.join("device-lock.bin"), b"not a lock").unwrap();
+    assert!(device_lock::load(&dir).is_err());
+}
+
+#[test]
+fn a_device_lock_that_asks_for_less_or_too_much_is_refused() {
+    let lock = device_lock::make("a password", &[7; 32]).unwrap();
+    assert_eq!(device_lock::open(&lock, "a password").unwrap(), vec![7; 32]);
+    let refused = |change: fn(&mut device_lock::Lock)| {
+        let mut changed = lock.clone();
+        change(&mut changed);
+        device_lock::open(&changed, "a password")
+    };
+    assert_eq!(refused(|lock| lock.memory = 16 << 10), Err(device_lock::Refusal::Unreadable), "too little memory");
+    assert_eq!(refused(|lock| lock.iterations = 1), Err(device_lock::Refusal::Unreadable), "too few passes");
+    assert_eq!(refused(|lock| lock.memory = 2 << 20), Err(device_lock::Refusal::Unreadable), "more memory than the core would take");
+    assert_eq!(refused(|lock| lock.iterations = 17), Err(device_lock::Refusal::Unreadable), "more passes than the core would take");
+    assert_eq!(refused(|lock| lock.version = 2), Err(device_lock::Refusal::Unreadable));
+    assert_eq!(refused(|lock| lock.salt.truncate(8)), Err(device_lock::Refusal::Unreadable));
+    // A lock made with settings in bounds, but other than the app's, is the one it is.
+    assert_eq!(refused(|lock| lock.iterations = 4), Err(device_lock::Refusal::WrongPassword));
+}

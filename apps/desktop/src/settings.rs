@@ -79,7 +79,7 @@ impl ProxySetting {
             crate::host::device_key::forget(&dir, PROXY_PASSWORD, crate::host::device_key::PROXY_PASSWORD);
             return Ok(());
         }
-        crate::host::device_key::seal(&dir, PROXY_PASSWORD, crate::host::device_key::PROXY_PASSWORD, password.as_bytes())
+        crate::host::device_key::seal(&dir, PROXY_PASSWORD, crate::host::device_key::PROXY_PASSWORD, password.as_bytes()).map(|_| ())
     }
 }
 

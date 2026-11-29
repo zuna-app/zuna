@@ -1342,6 +1342,7 @@
   "onboarding.deviceKey.unsealLinux": "システムのキーリングで端末の鍵のロックを解除できませんでした。",
   "onboarding.deviceKey.unsealMac": "キーチェーンで端末の鍵のロックを解除できませんでした。",
   "onboarding.deviceKey.unsealWindows": "Windows で端末の鍵のロックを解除できませんでした。",
+  "onboarding.deviceLock.unreadable": "このデバイスのパスワードロックを読み取れませんでした。",
   "onboarding.errors.generic": "問題が発生しました。もう一度お試しください。",
   "onboarding.errors.unreachable": "サーバーに接続できませんでした。アドレスと接続を確認してください。",
   "onboarding.invite.create": "同意してアカウントを作成",

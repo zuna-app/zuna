@@ -1404,6 +1404,7 @@
   "onboarding.deviceKey.unsealLinux": "Le trousseau système n’a pas pu déverrouiller la clé de l’appareil.",
   "onboarding.deviceKey.unsealMac": "Le trousseau n’a pas pu déverrouiller la clé de l’appareil.",
   "onboarding.deviceKey.unsealWindows": "Windows n’a pas pu déverrouiller la clé de l’appareil.",
+  "onboarding.deviceLock.unreadable": "Le verrouillage par mot de passe de cet appareil n'a pas pu être lu.",
   "onboarding.errors.generic": "Une erreur est survenue. Réessaie.",
   "onboarding.errors.unreachable": "Serveur inaccessible. Vérifie l’adresse et ta connexion.",
   "onboarding.invite.create": "Accepter et créer le compte",

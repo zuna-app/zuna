@@ -5,6 +5,7 @@
 mod crypto;
 mod db;
 pub mod device_key;
+pub mod device_lock;
 mod js;
 pub mod net;
 pub mod relay;

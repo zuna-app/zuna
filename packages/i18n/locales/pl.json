@@ -1526,6 +1526,7 @@
   "onboarding.deviceKey.unsealLinux": "Systemowy pęk kluczy nie mógł odblokować klucza urządzenia.",
   "onboarding.deviceKey.unsealMac": "Pęk kluczy nie mógł odblokować klucza urządzenia.",
   "onboarding.deviceKey.unsealWindows": "Windows nie mógł odblokować klucza urządzenia.",
+  "onboarding.deviceLock.unreadable": "Nie udało się odczytać blokady hasłem tego urządzenia.",
   "onboarding.errors.generic": "Coś poszło nie tak. Spróbuj ponownie.",
   "onboarding.errors.unreachable": "Nie udało się połączyć z serwerem. Sprawdź adres i połączenie.",
   "onboarding.invite.create": "Zaakceptuj i utwórz konto",
