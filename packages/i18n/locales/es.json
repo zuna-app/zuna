@@ -2475,6 +2475,7 @@
   "settings.sections.screen": "Compartir pantalla",
   "settings.sections.security": "Seguridad",
   "settings.sections.voice": "Voz y video",
+  "settings.security.browserKeyLocked": "Los datos locales de Zuna en este navegador están bloqueados con la contraseña de este dispositivo, que se pide cada vez que abres Zuna. Quien pueda ejecutar código en esta pestaña mientras Zuna está abierto aún puede leerlos.",
   "settings.security.browserKeyWarning": "El navegador no puede proteger los datos locales de Zuna con tu sesión del sistema. Quien copie el perfil del navegador puede leerlos. En un equipo compartido, cierra sesión al terminar o usa la app de escritorio.",
   "settings.security.changePassword": "Cambiar contraseña",
   "settings.security.confirmNewPassword": "Confirmar nueva contraseña",

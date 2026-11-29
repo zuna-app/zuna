@@ -14,6 +14,7 @@
     "./media": "./src/media.ts",
     "./validate": "./src/validate.ts",
     "./password": "./src/password.ts",
+    "./device-lock": "./src/device-lock.ts",
     "./sounds": "./src/sounds.ts",
     "./types": "./src/types.ts",
     "./voice": "./src/voice.ts",

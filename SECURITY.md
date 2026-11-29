@@ -36,7 +36,7 @@ It isn't told who sent each message, but it can often work that out from address
 - **To hide your IP address from servers,** set a SOCKS5 proxy in Settings, Proxy, in the desktop app or the iPhone app.
 - **If your password or recovery key may have been stolen,** change them, and remove any device you don't recognize in Settings.
 - **Paste invite links into the app** rather than opening them in a browser.
-- **To keep what's on a computer closed while Zuna isn't running,** turn on a device password when you add your first server, or later in Settings, Privacy on this device, in the desktop app. It's asked each time Zuna starts, and nothing can reset it: a forgotten one means erasing the device and signing in again. It doesn't help against a program running while Zuna is open.
+- **To keep what's on a computer closed while Zuna isn't running,** turn on a device password when you add your first server, or later in Settings, Privacy on this device, in the desktop app or the web app. It's asked each time Zuna starts, and nothing can reset it: a forgotten one means erasing the device and signing in again. It doesn't help against a program running while Zuna is open.
 
 ## Limits
 

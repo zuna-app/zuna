@@ -3,6 +3,7 @@ import { MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { Logo, Toasts } from "@/components/ui";
 import { Onboarding } from "@/features/onboarding/Onboarding";
+import { UnlockScreen } from "@/features/onboarding/DeviceLock";
 import { Shell } from "@/features/shell/Shell";
 import { Overlays } from "@/features/overlays/Overlays";
 import { NewDevicePrompt } from "@/features/overlays/NewDevice";
@@ -147,6 +148,7 @@ export function App() {
     <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
       <div className="app-root" key={language}>
         <div className="app-body">
+          {phase === "locked" && <UnlockScreen />}
           {phase === "booting" && <BootScreen />}
           {phase === "failed" && <BootFailure message={bootError ?? ""} />}
           {phase === "ready" && !hasServers && <Onboarding />}

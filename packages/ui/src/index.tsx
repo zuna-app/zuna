@@ -16,7 +16,9 @@ import { useVoice } from "./voice/store";
 import { t } from "./lib/i18n";
 
 export type { BootResult, NotificationRoute, NotificationsToClear, NotifyPayload, Platform } from "./platform";
-export { connectWorker, type DeviceInfo } from "./core/boot";
+export { askWorker, connectWorker, type DeviceInfo } from "./core/boot";
+export { DeviceLockedError, WrongDevicePasswordError } from "./platform";
+export { isDeviceLock, type DeviceLock } from "@zuna/core/device-lock";
 
 /** Shows the app in the page's #root, on whatever the host provides, until the returned function removes it. */
 export function startApp(host: Platform): () => void {

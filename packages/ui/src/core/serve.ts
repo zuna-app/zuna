@@ -4,16 +4,32 @@
 import { ZunaClient, type CoreEvent, type WebAdapter } from "@zuna/core";
 import { allowLocalLinks } from "@zuna/core/links";
 import { serveCore } from "@zuna/core/rpc";
+import { makeDeviceLock, openDeviceLock, WrongDevicePassword, type DeviceLock } from "@zuna/core/device-lock";
 import { initCrypto } from "@zuna/crypto";
 import wasmUrl from "@zuna/crypto/wasm?url";
 import { loadSqlite, openSqliteProvider } from "./sqlite";
 
 interface BootMessage {
   kind: "boot";
-  deviceKey: Uint8Array;
+  /** The device key, or the lock a password of the device's own keeps it under, and that password. */
+  deviceKey?: Uint8Array;
+  lock?: DeviceLock;
+  password?: string;
   deviceName: string;
   /** A development build's previews may reach this machine, for its test pages. */
   localLinks: boolean;
+}
+
+interface DeviceRequest {
+  kind: "device";
+  id: number;
+  lock?: DeviceLock;
+  current?: string;
+  password?: string;
+}
+
+function equal(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
 function base64(bytes: Uint8Array): string {
@@ -60,10 +76,33 @@ export function serveCoreWorker(fetchPage?: WebAdapter["fetch"]): void {
   sqlite.catch(() => undefined);
 
   const port = self as unknown as { postMessage(message: unknown): void; onmessage: ((event: MessageEvent) => void) | null };
+  // The device key, once booted: kept here alone, never handed back but to turn its password off.
+  let deviceKey: Uint8Array | null = null;
+  /** Locks the key under a new password, `current` being the one the lock has now, or hands it back to keep as before. */
+  const device = async (request: DeviceRequest) => {
+    try {
+      await crypto;
+      if (!deviceKey) throw new Error();
+      if (request.current !== undefined) {
+        const opened = openDeviceLock(request.lock!, request.current);
+        if (!equal(opened, deviceKey)) throw new Error();
+      }
+      if (request.password !== undefined) port.postMessage({ kind: "device_reply", id: request.id, lock: makeDeviceLock(request.password, deviceKey) });
+      else port.postMessage({ kind: "device_reply", id: request.id, key: deviceKey });
+    } catch (error) {
+      if (error instanceof WrongDevicePassword) port.postMessage({ kind: "device_reply", id: request.id, code: "wrong_password" });
+      // Words are the page's, which has the language chosen.
+      else port.postMessage({ kind: "device_reply", id: request.id, code: "unreadable" });
+    }
+  };
   const emit: (event: CoreEvent) => void = serveCore(port, () => clientReady);
   const serve = port.onmessage!;
   port.onmessage = async (event: MessageEvent) => {
     const data = event.data as BootMessage | { kind: string };
+    if (data.kind === "device") {
+      void device(data as DeviceRequest);
+      return;
+    }
     if (data.kind !== "boot") {
       void serve.call(port as never, event);
       return;
@@ -72,13 +111,26 @@ export function serveCoreWorker(fetchPage?: WebAdapter["fetch"]): void {
     allowLocalLinks(boot.localLinks);
     try {
       await crypto;
+      let key = boot.deviceKey;
+      if (boot.lock) {
+        try {
+          // Argon2id at an account's password's cost, here, off the page's thread.
+          key = openDeviceLock(boot.lock, boot.password ?? "");
+        } catch (error) {
+          if (!(error instanceof WrongDevicePassword)) throw error;
+          port.postMessage({ kind: "boot_failed", code: "wrong_password" });
+          return;
+        }
+      }
+      if (!key) throw new Error("There's no device key.");
+      deviceKey = key;
       const db = await openSqliteProvider(sqlite);
       const client = new ZunaClient({
         channels: true,
         calls: true,
         bots: true,
         db,
-        deviceKey: boot.deviceKey,
+        deviceKey: key,
         deviceName: boot.deviceName,
         onEvent: (coreEvent) => emit(coreEvent),
         web,

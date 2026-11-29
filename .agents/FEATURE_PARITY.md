@@ -14,7 +14,7 @@ For agents, not people. `CLAUDE.md` says how to keep this current. Keep it terse
 
 Things one platform should have and doesn't.
 
-- **Web: no password of the device's own (`docs/DEVICE_LOCK_PLAN.md`).** The native app has it: a switch in Settings' "Privacy on this device", the wizard's last step on the first server, and the unlock screen. The web would keep the lock in IndexedDB (`apps/web/src/device.ts`), make its keys in the worker (`packages/ui/src/core/serve.ts`), and show it in `features/overlays/Settings.tsx` and `features/onboarding`.
+- **Web: a password of the device's own isn't asked about when the browser's first server is added (`docs/DEVICE_LOCK_PLAN.md`).** The native app's wizard asks (`ui/onboarding/mod.rs`, `Step::DevicePassword`); the web's would in `features/onboarding/Onboarding.tsx`. Settings and the unlock screen are there.
 
 - **iOS: a picture from someone else isn't held to a decoded size by the app's own check.** The native app refuses one over 100 million pixels by its header and shows an animation whose frames would come to more than 256 MB as its first frame, since 2026-11-17 (`picture` in `apps/desktop/src/state/picture.rs`), as GPUI decodes every frame at once. The iPhone app scales pictures down through the system as it loads them (`Shared/AvatarView.swift`), which was read on Windows and not run, and not tried with a GIF of a hostile canvas or frame count. A check of the header and frame count would go there, before the system decodes. The web app leaves decoding to the browser, which isn't a gap. The core's limits on a profile picture's type and size are on every platform.
 
@@ -330,6 +330,7 @@ Where the web differs from the desktop, all in `apps/web/src/` unless written ou
 | Behavior | Code |
 |---|---|
 | Device key in IndexedDB, unprotected, with a warning in Security | `device.ts`, `platform.ts` |
+| A password of the device's own, as the native app's, with the password's layer alone: the lock in IndexedDB in place of the key, in one transaction; opened, made and checked in the worker (`askWorker`, `packages/ui/src/core/serve.ts`), the key kept nowhere but its memory; the unlock screen at every load, "Erase and sign in", and its switch, change and off under Privacy, "On this device", with Security's note in place of its warning. Its format is `packages/core/src/device-lock.ts`, held to `crypto/src/testdata/device-password.json` | `device.ts`, `platform.ts`, `packages/ui/src/features/onboarding/DeviceLock.tsx` |
 | One tab at a time: a Web Lock, and "Use here" over a BroadcastChannel | `tab.ts` |
 | Unread count in the tab's title | `platform.ts` |
 | The browser's notifications, asked for at the first click or key press, as Telegram Web's | `notifications.ts`, `packages/ui/src/App.tsx` |

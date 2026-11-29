@@ -2475,6 +2475,7 @@
   "settings.sections.screen": "Bildschirmfreigabe",
   "settings.sections.security": "Sicherheit",
   "settings.sections.voice": "Sprache und Video",
+  "settings.security.browserKeyLocked": "Zunas lokale Daten in diesem Browser sind mit dem Passwort dieses Geräts gesperrt, das bei jedem Öffnen von Zuna abgefragt wird. Wer Code in diesem Tab ausführen kann, während Zuna geöffnet ist, kann sie trotzdem lesen.",
   "settings.security.browserKeyWarning": "Browser können Zunas lokale Daten nicht mit deiner Systemanmeldung schützen. Wer das Browserprofil kopiert, kann die Daten lesen. Melde dich auf gemeinsam genutzten Computern danach ab oder nutze die Desktop-App.",
   "settings.security.changePassword": "Passwort ändern",
   "settings.security.confirmNewPassword": "Neues Passwort bestätigen",

@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DevicePasswordDialog, type DevicePasswordMode } from "@/features/onboarding/DeviceLock";
 import { createPortal } from "react-dom";
 import { platform } from "@/platform";
 import { Avatar, Confirm, ConfirmPasswordField, Field, Logo, PasswordField, Spinner, Switch, useAction, useReturnFocus } from "@/components/ui";
@@ -192,6 +193,8 @@ function PrivacySection() {
   const update = useApp((state) => state.updateSettings);
   const { run } = useAction();
   const [confirmingKeep, setConfirmingKeep] = useState(false);
+  const deviceLocked = useApp((state) => state.deviceLocked);
+  const [devicePassword, setDevicePassword] = useState<DevicePasswordMode | null>(null);
   const self = server?.self ? server.users[server.self.userId] : null;
   if (!server || !self) return null;
   const blocked = (server.prefs.blocked ?? []).flatMap((id) => server.users[id] ?? []).sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -236,6 +239,17 @@ function PrivacySection() {
       <SettingRow title={t("settings.privacy.playYouTube")} hint={t("settings.privacy.playYouTubeHint")}>
         <Switch on={settings.playYouTube} onChange={(value) => update({ playYouTube: value })} label={t("settings.privacy.playYouTube")} />
       </SettingRow>
+      <SettingRow title={t("settings.privacy.devicePassword")} hint={t("settings.privacy.devicePasswordHint")}>
+        <div className="row" style={{ gap: 10 }}>
+          {deviceLocked && (
+            <button className="btn btn-small" onClick={() => setDevicePassword("change")}>
+              {t("settings.devicePassword.change")}
+            </button>
+          )}
+          <Switch on={deviceLocked} onChange={(value) => setDevicePassword(value ? "on" : "off")} label={t("settings.privacy.devicePassword")} />
+        </div>
+      </SettingRow>
+      {devicePassword && <DevicePasswordDialog mode={devicePassword} onClose={() => setDevicePassword(null)} />}
       {confirmingKeep && (
         <KeepMetadataConfirm
           onCancel={() => setConfirmingKeep(false)}
@@ -406,14 +420,22 @@ function SecuritySection() {
   const { busy, run } = useAction();
   const self = server?.self ? server.users[server.self.userId] : undefined;
   const strength = usePasswordStrength(next, [server?.self?.username ?? "", self?.displayName ?? ""]);
+  const deviceLocked = useApp((state) => state.deviceLocked);
 
   return (
     <>
       <h1>{t("settings.sections.security")}</h1>
-      <div className="notice is-warn">
-        <Lock size={15} />
-        <span>{platform.keyWarning}</span>
-      </div>
+      {deviceLocked ? (
+        <div className="notice">
+          <Lock size={15} />
+          <span>{platform.lockedKeyNote}</span>
+        </div>
+      ) : (
+        <div className="notice is-warn">
+          <Lock size={15} />
+          <span>{platform.keyWarning}</span>
+        </div>
+      )}
       <SettingRow title={t("settings.security.securityKey")} hint={t("settings.security.securityKeyHint")}>
         <button className="btn btn-small" onClick={() => server?.self && setOverlay({ type: "verify", userId: server.self.userId })}>
           <KeyRound size={14} /> {t("settings.security.view")}

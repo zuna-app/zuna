@@ -19,7 +19,7 @@ import type {
   VoiceMember,
 } from "@zuna/core";
 import { create } from "zustand";
-import { platform } from "@/platform";
+import { DeviceLockedError, WrongDevicePasswordError, platform } from "@/platform";
 import { voiceHooks } from "@/voice/events";
 import { coreEvents } from "./events";
 import { listActions } from "./lists";
@@ -91,8 +91,11 @@ export type Overlay =
 export type Panel = { type: "info" } | { type: "search" } | { type: "pins" } | { type: "media"; kind: MediaKind | "groups" } | null;
 
 export interface AppState {
-  phase: "booting" | "ready" | "failed";
+  /** "locked" while a password of the device's own keeps its key, until it's typed. */
+  phase: "locked" | "booting" | "ready" | "failed";
   bootError: string | null;
+  /** Whether a password of the device's own keeps the device key. */
+  deviceLocked: boolean;
   core: CoreConnection | null;
   servers: Record<string, ServerState>;
   order: string[];
@@ -117,7 +120,11 @@ export interface AppState {
   selection: { listId: string; ids: string[] } | null;
   onboarding: { open: boolean };
 
-  boot(): Promise<void>;
+  /** Starts the core, with the device's own password while one keeps its key: why not, if that was wrong. */
+  boot(password?: string): Promise<string | undefined>;
+  /** A password of the device's own turned on or changed (`current` the one it has), or off. */
+  setDevicePassword(current: string | null, password: string): Promise<void>;
+  removeDevicePassword(current: string): Promise<void>;
   session(serverId?: string): RemoteSession;
   addServer(serverId: string): Promise<void>;
   removeServer(serverId: string): void;
@@ -283,6 +290,7 @@ export const useApp = create<AppState>((set, get) => {
   return {
     phase: "booting",
     bootError: null,
+    deviceLocked: false,
     core: null,
     servers: {},
     order: [],
@@ -305,12 +313,21 @@ export const useApp = create<AppState>((set, get) => {
     selection: null,
     onboarding: { open: false },
 
-    async boot() {
+    async boot(password) {
       try {
         const { tag, catalog } = await applyLanguage(get().settings.language);
         set({ language: tag });
-        const { core } = await platform.bootCore(handleEvent);
-        set({ core });
+        let core: CoreConnection;
+        try {
+          ({ core } = await platform.bootCore(handleEvent, password));
+        } catch (error) {
+          // Nothing is decrypted and nothing connects until the device's password is typed.
+          if (error instanceof DeviceLockedError) return void set({ phase: "locked", deviceLocked: true });
+          // A wrong one is said on the unlock screen, which stays.
+          if (error instanceof WrongDevicePasswordError) return (error as Error).message;
+          throw error;
+        }
+        set({ core, phase: "booting", deviceLocked: platform.deviceLocked() });
         // The core words its errors and notifications, and the server's messages, in the same language.
         await core.client.setLanguage(tag, catalog);
         const entries = await core.client.listServers();
@@ -327,9 +344,21 @@ export const useApp = create<AppState>((set, get) => {
         for (const entry of failed) get().toast(t("servers.couldntOpen", { name: entry.name }), "error");
         // What came in while the app was closed counts from the start, not from the next message.
         updateBadge();
+        return undefined;
       } catch (error) {
         set({ phase: "failed", bootError: (error as Error).message });
+        return undefined;
       }
+    },
+
+    async setDevicePassword(current, password) {
+      await platform.setDevicePassword(current, password);
+      set({ deviceLocked: true });
+    },
+
+    async removeDevicePassword(current) {
+      await platform.removeDevicePassword(current);
+      set({ deviceLocked: false });
     },
 
     session(serverId) {

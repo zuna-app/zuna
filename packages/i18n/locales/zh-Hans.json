@@ -2398,6 +2398,7 @@
   "settings.sections.screen": "屏幕共享",
   "settings.sections.security": "安全",
   "settings.sections.voice": "语音与视频",
+  "settings.security.browserKeyLocked": "此浏览器中 Zuna 的本地数据已用此设备的密码锁定，每次打开 Zuna 时都会询问该密码。在 Zuna 打开期间能在此标签页中运行代码的人仍然可以读取这些数据。",
   "settings.security.browserKeyWarning": "浏览器无法利用系统登录来保护 Zuna 的本地数据。任何复制了浏览器配置的人都能读取这些数据。在共用电脑上，请用完就退出登录，或使用桌面应用。",
   "settings.security.changePassword": "更改密码",
   "settings.security.confirmNewPassword": "确认新密码",

@@ -1,6 +1,6 @@
 # A device password, on the desktop and the web: plan
 
-This is the plan for whoever builds it, written on 2026-11-29 from a reading of the code, with nothing run. Steps 1 to 4 of "Order" are built, the native app's whole: what the code showed otherwise is corrected where it's said. Where it still says "check", it wasn't.
+This is the plan for whoever builds it, written on 2026-11-29 from a reading of the code, with nothing run. Steps 1 to 5 of "Order" are built, the native app's whole and the web's but its wizard: what the code showed otherwise is corrected where it's said. Where it still says "check", it wasn't.
 
 ## What it is
 
@@ -86,6 +86,8 @@ Both primitives are there already: `argon2id`, `hkdf_sha256` and `aead_seal` in 
 - **The wizard** (`packages/ui/src/features/onboarding`, where `recovery-key` is a step): the same last step as the native app's, on the browser's first server.
 - **Settings** (`features/overlays/Settings.tsx`, where `platform.keyWarning` shows): the same switch, change and turning off. The warning that the key is in the browser's storage changes while the lock is on, under a new key.
 - **Check:** whether anything of the web's needs the key before the screen, such as `apps/web/src/notifications.ts` and the one-tab rule in `tab.ts`.
+- **Where the format is:** `packages/core/src/device-lock.ts`, as `@zuna/core/device-lock`, which neither `ZunaClient` nor `ServerSession` uses, so the core is still given nothing but the key: there the core's own tests hold it to the vector, which `packages/ui` has no tests to do.
+- **Checked:** nothing of the web's reads the key before the screen: `notifications.ts` and `tab.ts` don't, and a tab only gets as far as the screen once it holds the one-tab lock. The password field is named with `autocomplete="current-password"` beside a hidden username, "Zuna device", so that a password manager files it apart from an account's; what any password manager makes of it hasn't been tried.
 - **Tests:** the format against the vector, and a step in `apps/web/test/web-check.mjs`, in each browser: set it in the wizard, reload, wrong, right, change, off, on again in Settings, erase.
 
 ## Text

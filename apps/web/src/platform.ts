@@ -1,9 +1,9 @@
 // The web app's side of the interface. Notifications are the browser's, and the
 // tab's title counts what's unread.
 
-import { connectWorker, type Platform } from "@zuna/ui";
+import { askWorker, connectWorker, DeviceLockedError, type DeviceLock, type Platform } from "@zuna/ui";
 import type { HostConfig } from "./config";
-import { deviceName, loadDeviceKey, removeUnreadableDatabase } from "./device";
+import { deviceName, eraseDevice, readDevice, removeUnreadableDatabase, storeKey, storeLock } from "./device";
 import { askToNotify, clearNotifications, notificationPermission, notify, onNotificationPermission, onOpenConversation } from "./notifications";
 import { t } from "@/lib/i18n";
 
@@ -42,18 +42,46 @@ export function webPlatform(config: HostConfig): Platform {
   // One that failed to load before anything listened is started again, rather than waited on for good.
   let failed = false;
   early.addEventListener("error", () => (failed = true));
+  // The lock a password of the device's own keeps the key under, while there is one.
+  let lock: DeviceLock | null = null;
+  const booted = () => {
+    if (!worker) throw new Error(t("common.coreStopped"));
+    return worker;
+  };
   return {
-    async bootCore(onEvent) {
-      const { key, created } = await loadDeviceKey();
-      if (created) await removeUnreadableDatabase();
-      // Booted before, stopped or failed, it starts again.
-      if (worker !== early || used || failed) worker = start();
+    async bootCore(onEvent, password) {
+      const stored = await readDevice();
+      lock = "lock" in stored ? stored.lock : null;
+      if (lock && password === undefined) throw new DeviceLockedError();
+      if ("key" in stored && stored.created) await removeUnreadableDatabase();
+      // Booted before, stopped or failed, as by a wrong password, it starts again.
+      if (worker !== early || used || failed) {
+        worker?.terminate();
+        worker = start();
+      }
       used = true;
-      const booted = await connectWorker(worker, { key, deviceName: deviceName(), localLinks: config.localLinks }, onEvent);
+      const device = "key" in stored ? { key: stored.key } : { lock: stored.lock, password };
+      const booted = await connectWorker(worker, { ...device, deviceName: deviceName(), localLinks: config.localLinks }, onEvent);
       // Asks the browser not to clear Zuna's data when the disk fills up. If it does
       // anyway, signing in again brings the history back from the vault.
       void navigator.storage.persist?.().catch(() => false);
       return booted;
+    },
+    deviceLocked: () => lock !== null,
+    async setDevicePassword(current, password) {
+      const reply = await askWorker(booted(), current === null ? { password } : { lock: lock ?? undefined, current, password });
+      await storeLock(reply.lock!);
+      lock = reply.lock!;
+    },
+    async removeDevicePassword(current) {
+      const reply = await askWorker(booted(), { lock: lock ?? undefined, current });
+      await storeKey(reply.key!);
+      lock = null;
+    },
+    async eraseDevice() {
+      stopCore();
+      await eraseDevice();
+      location.reload();
     },
     openExternal: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
     setUnreadCount(count) {
@@ -77,6 +105,9 @@ export function webPlatform(config: HostConfig): Platform {
     // Read each time Security shows it, in the language shown then.
     get keyWarning() {
       return t("settings.security.browserKeyWarning");
+    },
+    get lockedKeyNote() {
+      return t("settings.security.browserKeyLocked");
     },
     defaultServer: config.server ?? undefined,
     onUpdate(listener) {

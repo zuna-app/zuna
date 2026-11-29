@@ -662,6 +662,92 @@ async function runIn(name) {
     await second.screenshot({ path: prefix("06b-server-data") });
     await second.keyboard.press("Escape");
 
+    // A password of the device's own: on in Settings, asked at each load, changed, off, on again,
+    // and erased, which this profile can lose, as the next step starts from a fresh one.
+    const devicePassword = `quiet harbor ${process.pid} lanterns`;
+    const unlockScreen = () => second.getByRole("heading", { name: "Unlock Zuna" });
+    const deviceDialog = () => second.getByRole("dialog");
+    const openDevicePassword = async () => {
+      await second.getByLabel("Settings").click();
+      await second.getByText("Privacy", { exact: true }).first().click();
+      await second.getByRole("switch", { name: "Device password" }).waitFor({ timeout: 10_000 });
+    };
+    const reloadTo = async (what) => {
+      leaving.add(second);
+      await second.reload();
+      leaving.delete(second);
+      await what().waitFor({ timeout: 30_000 });
+    };
+    const chats = () => second.locator(".conv-row", { hasText: "Priya" });
+    await openDevicePassword();
+    await second.getByRole("switch", { name: "Device password" }).click();
+    await fill(deviceDialog().locator('input[name="new-device-password"]'), devicePassword);
+    await fill(deviceDialog().getByLabel("Confirm device password"), devicePassword);
+    await deviceDialog().getByRole("button", { name: "Turn on" }).click();
+    await second.getByText("Zuna will ask for this device's password as it starts.").waitFor({ timeout: 30_000 });
+    const stored = await second.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open("zuna", 1);
+      open.onsuccess = () => {
+        const store = open.result.transaction("device").objectStore("device");
+        const key = store.get("key");
+        const lock = store.get("lock");
+        lock.onsuccess = () => resolve({ key: key.result !== undefined, lock: lock.result ? { memory: lock.result.memory, iterations: lock.result.iterations, salt: lock.result.salt.length } : null });
+      };
+    }));
+    check("turning on a device password keeps the key only under its lock", !stored.key && stored.lock?.memory === 65536 && stored.lock.iterations === 3 && stored.lock.salt === 16, JSON.stringify(stored));
+    await second.getByText("Security", { exact: true }).first().click();
+    check("Security says the key is locked rather than warning", (await second.getByText("locked with this device's password").count()) === 1 && (await second.getByText("Browsers can't protect Zuna's local data").count()) === 0);
+    await second.keyboard.press("Escape");
+
+    await reloadTo(unlockScreen);
+    await second.screenshot({ path: prefix("06c-unlock") });
+    check("a reload asks for the device's password before anything opens", (await second.locator(".conv-row").count()) === 0);
+    await fill(second.getByLabel("Device password"), "not the one");
+    await second.getByRole("button", { name: "Unlock" }).click();
+    await second.getByText("That password isn't right.").waitFor({ timeout: 30_000 });
+    check("a wrong password is refused", (await unlockScreen().count()) === 1);
+    await fill(second.getByLabel("Device password"), devicePassword);
+    await second.getByRole("button", { name: "Unlock" }).click();
+    await chats().waitFor({ timeout: 30_000 });
+    check("the right one opens the chats", true);
+
+    const changed = `${devicePassword} again`;
+    await openDevicePassword();
+    await second.getByRole("button", { name: "Change password" }).click();
+    await fill(deviceDialog().getByLabel("Current device password"), "not the one");
+    await fill(deviceDialog().locator('input[name="new-device-password"]'), changed);
+    await fill(deviceDialog().getByLabel("Confirm device password"), changed);
+    await deviceDialog().getByRole("button", { name: "Change password" }).click();
+    await deviceDialog().getByText("That password isn't right.").waitFor({ timeout: 30_000 });
+    await fill(deviceDialog().getByLabel("Current device password"), devicePassword);
+    await deviceDialog().getByRole("button", { name: "Change password" }).click();
+    await second.getByText("The device password was changed.").waitFor({ timeout: 30_000 });
+    check("changing it takes the one it has", true);
+    await second.getByRole("switch", { name: "Device password" }).click();
+    await fill(deviceDialog().getByLabel("Current device password"), changed);
+    await deviceDialog().getByRole("button", { name: "Turn off" }).click();
+    await second.getByText("The device password is off.").waitFor({ timeout: 30_000 });
+    await second.keyboard.press("Escape");
+    await reloadTo(chats);
+    check("turned off, a reload asks nothing", (await unlockScreen().count()) === 0);
+
+    await openDevicePassword();
+    await second.getByRole("switch", { name: "Device password" }).click();
+    await fill(deviceDialog().locator('input[name="new-device-password"]'), changed);
+    await fill(deviceDialog().getByLabel("Confirm device password"), changed);
+    await deviceDialog().getByRole("button", { name: "Turn on" }).click();
+    await second.getByText("Zuna will ask for this device's password as it starts.").waitFor({ timeout: 30_000 });
+    await second.keyboard.press("Escape");
+    await reloadTo(unlockScreen);
+    await second.getByRole("button", { name: "Erase and sign in" }).click();
+    await second.getByText("Nothing can reset this device's password.", { exact: false }).waitFor({ timeout: 10_000 });
+    await second.screenshot({ path: prefix("06d-erase") });
+    leaving.add(second);
+    await second.getByRole("button", { name: "Erase and sign in" }).click();
+    await second.getByRole("button", { name: "Join with an invite" }).waitFor({ timeout: 30_000 });
+    leaving.delete(second);
+    check("erasing starts again as a new device", (await unlockScreen().count()) === 0);
+
     // A browser whose data was cleared signs in again, and the history comes back from the vault.
     // Playwright's WebKit profiles share the origin-private file system, so this one also
     // finds a database it has no key for, which it has to clear rather than fail on.

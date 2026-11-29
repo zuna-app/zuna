@@ -2627,6 +2627,7 @@
   "settings.sections.screen": "Udostępnianie ekranu",
   "settings.sections.security": "Bezpieczeństwo",
   "settings.sections.voice": "Głos i wideo",
+  "settings.security.browserKeyLocked": "Lokalne dane Zuny w tej przeglądarce są zablokowane hasłem tego urządzenia, o które pytamy przy każdym otwarciu Zuny. Każdy, kto może uruchomić kod w tej karcie, gdy Zuna jest otwarta, nadal może je odczytać.",
   "settings.security.browserKeyWarning": "Przeglądarka nie może chronić danych Zuny za pomocą logowania do systemu. Każdy, kto skopiuje profil przeglądarki, może je odczytać. Na wspólnym komputerze wyloguj się po użyciu lub użyj aplikacji komputerowej.",
   "settings.security.changePassword": "Zmień hasło",
   "settings.security.confirmNewPassword": "Potwierdź nowe hasło",

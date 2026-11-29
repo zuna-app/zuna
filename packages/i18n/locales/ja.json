@@ -2398,6 +2398,7 @@
   "settings.sections.screen": "画面共有",
   "settings.sections.security": "セキュリティ",
   "settings.sections.voice": "音声と動画",
+  "settings.security.browserKeyLocked": "このブラウザー内の Zuna のローカルデータは、Zuna を開くたびに求められるこのデバイスのパスワードでロックされています。Zuna を開いている間にこのタブでコードを実行できる人は、それでも読むことができます。",
   "settings.security.browserKeyWarning": "ブラウザーでは、システムへのログインを使って Zuna のローカルデータを保護できません。ブラウザープロファイルを複製した人はそのデータを読めます。共有端末では、使い終えたらログアウトするか、デスクトップアプリをお使いください。",
   "settings.security.changePassword": "パスワードを変更",
   "settings.security.confirmNewPassword": "新しいパスワードを確認",
