@@ -84,7 +84,35 @@ impl SettingsView {
             switch("play-youtube", play_youtube, cx).on_click(move |_, _, cx| state_y.update(cx, |state, cx| state.update_settings(|s| s.play_youtube = !play_youtube, cx))),
             &theme,
         ));
+        let locked = self.state.read(cx).device_locked;
+        parts.push(Self::row(
+            t("settings.privacy.devicePassword"),
+            Some(t("settings.privacy.devicePasswordHint")),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when(locked, |el| {
+                    el.child(button("change-device-password", ButtonKind::Default, ButtonSize::Small, false, cx).child(t("settings.devicePassword.change")).on_click(cx.listener(|view, _, window, cx| view.open_device_password(device_password::Mode::Change, window, cx))))
+                })
+                .child(switch("device-password", locked, cx).on_click(cx.listener(move |view, _, window, cx| {
+                    view.open_device_password(if locked { device_password::Mode::TurnOff } else { device_password::Mode::TurnOn }, window, cx)
+                }))),
+            &theme,
+        ));
         parts
+    }
+
+    /// The dialog that turns the device's password on or off, or changes it.
+    pub(super) fn open_device_password(&mut self, mode: device_password::Mode, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.state.clone();
+        let dialog = cx.new(|cx| device_password::DevicePassword::new(state, mode, window, cx));
+        self._subscriptions.push(cx.subscribe(&dialog, |view, _, _: &device_password::Closed, cx| {
+            view.device_password = None;
+            cx.notify();
+        }));
+        self.device_password = Some(dialog);
+        cx.notify();
     }
 
     pub(super) fn notifications(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -416,6 +444,84 @@ mod tests {
         assert!(app.drawn(cx, "proxy-check") && app.drawn(cx, "proxy-save"));
         app.click(cx, "proxy-check");
         assert!(app.read(cx, |state| matches!(state.overlay, Some(Overlay::Settings { .. }))), "checking stays in Settings");
+    }
+
+    /// The dialog for the device's password that Settings show, and its fields filled in, with
+    /// the password rated as strong, as the stand-in core rates nothing.
+    fn device_password(app: &Running, cx: &mut TestAppContext, current: &str, next: &str) -> gpui::Entity<super::device_password::DevicePassword> {
+        let dialog = app
+            .window
+            .update(cx, |root, _, cx| {
+                let (_, view) = root.settings.clone().expect("Settings are open");
+                view.downcast::<super::SettingsView>().ok().and_then(|view| view.read(cx).device_password.clone())
+            })
+            .unwrap()
+            .expect("the dialog is open");
+        cx.update(|cx| {
+            dialog.update(cx, |dialog, cx| {
+                dialog.current.update(cx, |input, cx| input.set_text(current, cx));
+                dialog.next.update(cx, |input, cx| input.set_text(next, cx));
+                dialog.confirm.update(cx, |input, cx| input.set_text(next, cx));
+            })
+        });
+        // After the stand-in's rating of what was typed, which is nothing.
+        app.run(cx);
+        cx.update(|cx| dialog.update(cx, |dialog, cx| {
+            dialog.strength = (4, "Strong".into());
+            cx.notify();
+        }));
+        app.run(cx);
+        dialog
+    }
+
+    #[gpui::test]
+    fn a_device_password_is_turned_on_changed_and_turned_off(cx: &mut TestAppContext) {
+        use crate::host::{device_key, device_lock};
+        let app = open(cx, "device-password-settings");
+        // A folder of its own, as other tests share the data folder.
+        let dir = crate::host::data_dir().join("device-password-settings");
+        std::fs::remove_dir_all(&dir).ok();
+        let key = vec![4; 32];
+        app.update(cx, |state, _| {
+            state.device_key = Some(key.clone());
+            state.device_dir = dir.clone();
+        });
+        section(&app, cx, "device-privacy");
+        assert!(!app.drawn(cx, "change-device-password"), "nothing to change while it's off");
+
+        // On: the key is kept only under the lock, which the password opens.
+        app.click(cx, "device-password");
+        device_password(&app, cx, "", "first device password");
+        app.click(cx, "device-password-confirm");
+        app.settle(cx, |state| state.device_locked);
+        assert!(!app.drawn(cx, "device-password-confirm"), "the dialog closes");
+        let lock = device_lock::load(&dir).unwrap().expect("a lock");
+        assert_eq!(device_lock::open(&lock, "first device password").unwrap(), key);
+        assert!(!dir.join("device-key.bin").exists() && !dir.join("device-key.sealed").exists());
+
+        // Changing it takes the one it has: a wrong one is refused.
+        app.click(cx, "change-device-password");
+        let dialog = device_password(&app, cx, "not it", "second device password");
+        app.click(cx, "device-password-confirm");
+        app.run(cx);
+        assert_eq!(cx.read(|cx| dialog.read(cx).error.clone()).as_deref(), Some("That password isn't right."));
+        device_password(&app, cx, "first device password", "second device password");
+        app.click(cx, "device-password-confirm");
+        app.run(cx);
+        assert!(!app.drawn(cx, "device-password-confirm"));
+        let lock = device_lock::load(&dir).unwrap().expect("a lock");
+        assert_eq!(device_lock::open(&lock, "second device password").unwrap(), key);
+        assert!(device_lock::open(&lock, "first device password").is_err());
+
+        // Off, with the password: the key is kept as before, and the lock goes.
+        app.click(cx, "device-password");
+        let dialog = device_password(&app, cx, "second device password", "");
+        assert_eq!(cx.read(|cx| dialog.read(cx).mode), super::device_password::Mode::TurnOff);
+        app.click(cx, "device-password-confirm");
+        app.settle(cx, |state| !state.device_locked);
+        assert!(!device_lock::present(&dir));
+        assert_eq!(device_key::load(&dir).unwrap().key, key);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[gpui::test]

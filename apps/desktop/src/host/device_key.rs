@@ -126,20 +126,22 @@ pub fn forget(dir: &Path, name: &str, kind: Kind) {
 
 #[cfg(test)]
 thread_local! {
-    static PLAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SYSTEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Keeps what this test's thread seals plain, as where the system has nothing to seal it with, so
-/// that tests never write to the keyring of whoever runs them.
+/// Has the system seal what this test's thread seals. Without it, tests keep everything plain, as
+/// where the system has nothing to seal it with, so that none writes to the keyring of whoever
+/// runs them.
 #[cfg(test)]
-pub fn keep_plain_in_tests() {
-    PLAIN.with(|plain| plain.set(true));
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn use_the_system_in_tests() {
+    SYSTEM.with(|system| system.set(true));
 }
 
-/// The system's seal, but in a test that asked for none.
+/// The system's seal, but in a test that didn't ask for it.
 fn system_protect(kind: Kind, data: &[u8]) -> Option<Vec<u8>> {
     #[cfg(test)]
-    if PLAIN.with(std::cell::Cell::get) {
+    if !SYSTEM.with(std::cell::Cell::get) {
         return None;
     }
     protect(kind, data)

@@ -7,7 +7,8 @@ impl SettingsView {
     pub(super) fn security(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx);
         let Some((server, me)) = self.me(cx) else { return Vec::new() };
-        let key_protected = self.state.read(cx).key_protected;
+        // A password of the device's own keeps the key, whatever the system does.
+        let key_protected = self.state.read(cx).key_protected || self.state.read(cx).device_locked;
         let verify_state = self.state.clone();
         let user_id = me.id.clone();
         let mut parts = vec![Self::heading(t("settings.sections.security"), &theme)];

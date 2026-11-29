@@ -437,6 +437,108 @@ try {
   check("Quit in the tray's menu quits", !!(await until(() => app.exitCode !== null, "the app to quit", 10_000).catch(() => null)));
   const again = spawnSync(appBinary, ["--core-check", "listServers"], { env: { ...session, ZUNA_DATA_DIR: appData }, encoding: "utf8", timeout: 60_000 });
   check("starting again reads the device key back from the Secret Service", again.status === 0 && again.stdout.includes("Linux Lab"), again.stderr.trim().split("\n").pop());
+
+  // --- A password of the device's own: on in Settings, asked as the app starts, changed, then erased ---
+  // What the Secret Service holds of Zuna's, and the item a sealed file in the app's folder names.
+  const secrets = () => {
+    const found = spawnSync("secret-tool", ["search", "--all", "application", "chat.zuna"], { env: session, encoding: "utf8", timeout: 10_000 });
+    return `${found.stdout}${found.stderr}`;
+  };
+  const itemOf = (name) => (existsSync(join(appData, `${name}.sealed`)) ? readFileSync(join(appData, `${name}.sealed`), "utf8").replace("secret-service:", "") : null);
+  // Started again, maximized, as the window opens at its own size.
+  const startAgain = async (name) => {
+    const started = start(appBinary, [], { ...session, ZUNA_DATA_DIR: appData, RUST_LOG: "warn,zuna::state=info" }, name);
+    const shown = await until(windowOf, "the app's window", 30_000);
+    await sleep(1500);
+    if (!shown.maximized) {
+      await drive({ do: "click", x: shown.x + 300, y: shown.y + Math.round((shown.client.y - shown.y) / 2), count: 2 });
+      await sleep(800);
+    }
+    return started;
+  };
+  const quitFromTray = async (running) => {
+    await drive({ do: "tray-menu", label: "Quit" });
+    return !!(await until(() => running.exitCode !== null, "the app to quit", 10_000).catch(() => null));
+  };
+  const devicePrivacy = async () => {
+    await drive({ do: "click", x: 31, y: 833 });
+    await sleep(800);
+    await drive({ do: "click", x: 119, y: 381 });
+    await sleep(800);
+  };
+  const keyItem = itemOf("device-key");
+  let running = await startAgain("app-locking");
+  await devicePrivacy();
+  const devicePassword = `Quiet harbor ${process.pid} lanterns`;
+  await drive({ do: "click", x: 1057, y: 530 });
+  await sleep(800);
+  await drive({ do: "type", text: devicePassword });
+  await drive({ do: "key", key: "tab" });
+  await drive({ do: "type", text: devicePassword });
+  await sleep(1000);
+  await shot("15-device-password");
+  await drive({ do: "key", key: "enter" });
+  await until(() => itemOf("device-lock") && !existsSync(join(appData, "device-key.sealed")), "the lock", 20_000).catch(() => null);
+  const lockItem = itemOf("device-lock");
+  check(
+    "turning on a device password keeps the key only under its lock, which the Secret Service holds",
+    !!lockItem && !!keyItem && !existsSync(join(appData, "device-key.sealed")) && !existsSync(join(appData, "device-key.bin")) && secrets().includes(lockItem) && !secrets().includes(keyItem),
+    `lock ${lockItem}, key ${keyItem}`,
+  );
+  await sleep(800);
+  await shot("16-device-password-on");
+  const lockedCheck = spawnSync(appBinary, ["--core-check", "listServers"], { env: { ...session, ZUNA_DATA_DIR: appData }, encoding: "utf8", timeout: 60_000 });
+  check("the core's checks say the device is locked, and read nothing", lockedCheck.status === 1 && lockedCheck.stderr.includes("locked with a password"), lockedCheck.stderr.trim().split("\n").pop());
+  check("quitting", await quitFromTray(running));
+
+  // Started again, it asks, refuses a wrong one, and opens with the right one.
+  running = await startAgain("app-locked");
+  await shot("17-unlock");
+  await drive({ do: "type", text: "not the password" });
+  await drive({ do: "key", key: "enter" });
+  check("a wrong device password is refused", !!(await until(() => running.output.includes("didn't open its lock"), "the refusal", 30_000).catch(() => null)));
+  await sleep(500);
+  await shot("18-unlock-wrong");
+  await drive({ do: "press", keys: ["ctrl", "a"] });
+  await drive({ do: "type", text: devicePassword });
+  await drive({ do: "key", key: "enter" });
+  check("the right one opens the app", !!(await until(() => running.output.includes("the device is unlocked"), "unlocking", 30_000).catch(() => null)));
+  await sleep(2500);
+  await shot("19-unlocked");
+
+  // Changed in Settings, with the one it has.
+  const changed = `${devicePassword} again`;
+  await devicePrivacy();
+  await drive({ do: "click", x: 965, y: 539 });
+  await sleep(800);
+  await drive({ do: "type", text: devicePassword });
+  await drive({ do: "key", key: "tab" });
+  await drive({ do: "type", text: changed });
+  await drive({ do: "key", key: "tab" });
+  await drive({ do: "type", text: changed });
+  await sleep(1000);
+  await shot("20-change");
+  await drive({ do: "key", key: "enter" });
+  await until(() => itemOf("device-lock") !== lockItem, "the new lock", 20_000).catch(() => null);
+  const changedItem = itemOf("device-lock");
+  check("changing it seals the key under a new lock, and the old one goes", !!changedItem && changedItem !== lockItem && secrets().includes(changedItem) && !secrets().includes(lockItem), `${lockItem} to ${changedItem}`);
+  check("quitting", await quitFromTray(running));
+
+  // Forgotten: erasing leaves the settings and starts as a new device.
+  running = await startAgain("app-erasing");
+  await shot("21-before-erase");
+  await drive({ do: "click", x: 699, y: 581 });
+  await sleep(800);
+  await shot("22-erase-question");
+  await drive({ do: "click", x: 790, y: 540 });
+  await sleep(3000);
+  await shot("23-erased");
+  const left = spawnSync("ls", ["-A", appData], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  check("erasing removes the lock, and keeps the settings", left.includes("settings.json") && !left.some((name) => name.startsWith("device-lock")) && !secrets().includes(changedItem), left.join(" "));
+  check("and starts again with a new key the Secret Service holds", !!itemOf("device-key") && itemOf("device-key") !== keyItem && secrets().includes(itemOf("device-key")));
+  check("quitting", await quitFromTray(running));
+  const erased = spawnSync(appBinary, ["--core-check", "listServers"], { env: { ...session, ZUNA_DATA_DIR: appData }, encoding: "utf8", timeout: 60_000 });
+  check("as a new device, with no server", erased.status === 0 && erased.stdout.trim() === "[]", erased.stdout.trim() || erased.stderr.trim().split("\n").pop());
   await finish();
 } catch (error) {
   await finish(error);

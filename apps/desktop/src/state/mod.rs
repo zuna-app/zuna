@@ -258,6 +258,17 @@ impl Phase {
     }
 }
 
+/// Whether `password` opens the lock kept in `dir`, for the key this device has.
+fn check_device_password(dir: &std::path::Path, password: &str, key: &[u8]) -> Result<(), String> {
+    use crate::host::device_lock::{self, Refusal};
+    let lock = device_lock::load(dir).map_err(|error| error.to_string())?.ok_or_else(|| crate::i18n::t("onboarding.deviceLock.unreadable").to_string())?;
+    match device_lock::open(&lock, password) {
+        Ok(opened) if opened == key => Ok(()),
+        Ok(_) | Err(Refusal::Unreadable) => Err(crate::i18n::t("onboarding.deviceLock.unreadable").to_string()),
+        Err(Refusal::WrongPassword) => Err(crate::i18n::t("onboarding.unlock.wrongPassword").to_string()),
+    }
+}
+
 /// A picture the interface shows, fetched or decrypted once and kept. One that failed is tried
 /// again once `PICTURE_RETRY` has passed, so a moment without the network doesn't last the run.
 #[derive(Clone)]
@@ -284,6 +295,8 @@ pub struct AppState {
     pub device_key: Option<Vec<u8>>,
     /// Whether a password of the device's own locks the device key.
     pub device_locked: bool,
+    /// Where the device key and its lock are kept: the data folder, or a test's own.
+    pub device_dir: std::path::PathBuf,
     pub servers: HashMap<String, ServerState>,
     pub order: Vec<String>,
     pub active_server: Option<String>,
@@ -446,6 +459,7 @@ impl AppState {
             key_protected: true,
             device_key: None,
             device_locked: false,
+            device_dir: crate::host::data_dir(),
             servers: HashMap::new(),
             order: Vec::new(),
             active_server: None,
@@ -566,10 +580,11 @@ impl AppState {
         let lock = lock.clone();
         let opening = cx.background_executor().spawn(async move { crate::host::device_lock::open(&lock, &password) });
         cx.spawn(async move |this, cx| {
-            let key = opening.await.map_err(|refusal| match refusal {
+            let key = opening.await.inspect_err(|_| log::warn!("the device's password didn't open its lock")).map_err(|refusal| match refusal {
                 crate::host::device_lock::Refusal::WrongPassword => crate::i18n::t("onboarding.unlock.wrongPassword").to_string(),
                 crate::host::device_lock::Refusal::Unreadable => crate::i18n::t("onboarding.deviceLock.unreadable").to_string(),
             })?;
+            log::info!("the device is unlocked");
             this.update(cx, |state, cx| state.boot_with(key, true, true, cx)).ok();
             Ok(())
         })
@@ -581,7 +596,7 @@ impl AppState {
         if !matches!(self.phase, Phase::Locked(_)) {
             return;
         }
-        let dir = crate::host::data_dir();
+        let dir = self.device_dir.clone();
         crate::host::device_lock::erase(&dir);
         match crate::host::device_key::load(&dir) {
             Ok(key) => self.boot_with(key.key, key.protected, false, cx),
@@ -590,6 +605,49 @@ impl AppState {
                 cx.notify();
             }
         }
+    }
+
+    /// Turns a password of the device's own on, or changes it, `current` being the password it
+    /// has now: the device key is then kept only under the lock. Why not, if it wasn't.
+    pub fn set_device_password(&mut self, current: Option<String>, password: String, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let Some(key) = self.device_key.clone() else { return Task::ready(Err(crate::i18n::t("common.somethingWrong").to_string())) };
+        let dir = self.device_dir.clone();
+        let work = cx.background_executor().spawn(async move {
+            if let Some(current) = current {
+                check_device_password(&dir, &current, &key)?;
+            }
+            crate::host::device_lock::set(&dir, &password, &key).map(|_| ()).map_err(|error| error.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            work.await?;
+            this.update(cx, |state, cx| {
+                state.device_locked = true;
+                cx.notify();
+            })
+            .ok();
+            Ok(())
+        })
+    }
+
+    /// Turns the password of the device's own off, with the password it has: the device key is
+    /// kept by the system again, as before it was on.
+    pub fn remove_device_password(&mut self, current: String, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let Some(key) = self.device_key.clone() else { return Task::ready(Err(crate::i18n::t("common.somethingWrong").to_string())) };
+        let dir = self.device_dir.clone();
+        let work = cx.background_executor().spawn(async move {
+            check_device_password(&dir, &current, &key)?;
+            crate::host::device_lock::remove(&dir, &key).map_err(|error| error.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let protected = work.await?;
+            this.update(cx, |state, cx| {
+                state.device_locked = false;
+                state.key_protected = protected;
+                cx.notify();
+            })
+            .ok();
+            Ok(())
+        })
     }
 
     /// Boots with a key read once the window was up: unlocked, or made after erasing.

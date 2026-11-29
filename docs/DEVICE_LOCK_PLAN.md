@@ -1,6 +1,6 @@
 # A device password, on the desktop and the web: plan
 
-Nothing here is built. This is the plan for whoever builds it, written on 2026-11-29 from a reading of the code, with nothing run. Where it says "check", it wasn't.
+This is the plan for whoever builds it, written on 2026-11-29 from a reading of the code, with nothing run. Steps 1 to 3 of "Order" are built, and the native app's Settings turn it on: what the code showed otherwise is corrected where it's said. Where it still says "check", it wasn't.
 
 ## What it is
 
@@ -57,7 +57,7 @@ Both primitives are there already: `argon2id`, `hkdf_sha256` and `aead_seal` in 
 
 ## The native app
 
-**The lock's file** (`apps/desktop/src/host/device_lock.rs`, new): the format above, with `load`, `set`, `unlock` and `remove`, kept through `device_key::seal(dir, "device-lock", DEVICE_LOCK, json)` with a new `Kind`. While a lock is there, there's no `device-key.sealed` and no `device-key.bin`, and the key's item is out of the Secret Service or keychain (`forget`). Turning the lock off writes the key back the old way first, then removes the lock. Write whichever is new before removing whichever is old, so a crash between leaves both and never neither; a start that finds both keeps the lock and removes the key.
+**The lock's file** (`apps/desktop/src/host/device_lock.rs`, new): the format above, with `load`, `set`, `unlock` and `remove`, kept through `device_key::seal(dir, "device-lock", DEVICE_LOCK, json)` with a new `Kind`. While a lock is there, there's no `device-key.sealed` and no `device-key.bin`, and the key's item is out of the Secret Service or keychain (`forget`). Turning the lock off writes the key back the old way first, then removes the lock. Write whichever is new before removing whichever is old, so a crash between leaves both and never neither; a start that finds both keeps the lock and removes the key. `device_key::seal` itself removed what it replaced before writing the new one, which changing the lock's password would have lost to a crash, so it writes first and removes after, for the proxy's password too. Tests keep everything plain, as where there's no system to seal with, unless one asks for the system (`use_the_system_in_tests`), so none writes to the keyring of whoever runs them.
 
 **Starting** (`apps/desktop/src/main.rs`):
 
@@ -75,7 +75,7 @@ Both primitives are there already: `argon2id`, `hkdf_sha256` and `aead_seal` in 
 
 **Settings** ("Privacy on this device", the section headed `settings.sections.devicePrivacy` in `ui/settings/preferences.rs`): a switch. Turning it on asks for the new password twice. On, it offers changing the password, which takes the current one and the new one twice, and turning it off takes the current one. The warning Security shows where the system wouldn't seal the key (`key_protected`, `ui/settings/security.rs`) doesn't show while the lock is on.
 
-**Tests:** `host/tests.rs` for the file (round trip, the vector, weakened settings refused, both files present), `ui/onboarding/tests.rs` for the step, `testing/screens.rs` for the locked phase and the setting, and `apps/desktop/test/linux-check.mjs`, which already checks the device key in the Secret Service: turn the lock on, start again, a wrong password refused, the right one opening the chat, nothing named `device-key` left in the Secret Service or on disk, change the password, then erase. The test control (`src/test_control.rs`) may need a way to type into the unlock screen. Windows and macOS can't be built on Linux: say so in each commit, and run `gh workflow run ci.yml -f jobs=desktop`.
+**Tests:** `host/tests.rs` for the file (round trip, the vector, weakened settings refused, both files present), `ui/onboarding/tests.rs` for the step, `testing/screens.rs` for the locked phase and the setting, and `apps/desktop/test/linux-check.mjs`, which already checks the device key in the Secret Service: turn the lock on, start again, a wrong password refused, the right one opening the chat, nothing named `device-key` left in the Secret Service or on disk, change the password, then erase. The check drives the window through KWin's fake input, not the test control, so it types into the unlock screen as a person would. Windows and macOS can't be built on Linux: say so in each commit, and run `gh workflow run ci.yml -f jobs=desktop`.
 
 ## The web app
 

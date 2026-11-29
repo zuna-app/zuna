@@ -566,6 +566,7 @@ fn a_copy_that_was_not_installed_keeps_its_data_apart() {
 #[cfg(windows)]
 #[test]
 fn the_device_key_is_sealed_by_the_system() {
+    device_key::use_the_system_in_tests();
     let dir = temp("device-key");
     let first = device_key::load(&dir).unwrap();
     assert!(first.protected);
@@ -630,7 +631,6 @@ fn a_device_password_opens_its_vector() {
 
 #[test]
 fn a_device_password_locks_and_unlocks_the_device_key() {
-    device_key::keep_plain_in_tests();
     let dir = temp("device-lock");
     assert_eq!(device_lock::load(&dir).unwrap(), None, "no lock, until one is set");
     let key = device_key::load(&dir).unwrap().key;
@@ -687,7 +687,6 @@ fn a_device_lock_that_asks_for_less_or_too_much_is_refused() {
 
 #[test]
 fn erasing_a_locked_device_keeps_only_its_settings() {
-    device_key::keep_plain_in_tests();
     let dir = temp("device-erase");
     device_lock::set(&dir, "forgotten", &[3; 32]).unwrap();
     for file in ["settings.json", "proxy-password.bin", "running.lock", "telegram-key.sealed", "plugins.db", "plugins.db-wal"] {
@@ -700,7 +699,9 @@ fn erasing_a_locked_device_keeps_only_its_settings() {
     device_lock::erase(&dir);
     let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
     left.sort();
-    assert_eq!(left, ["proxy-password.bin", "running.lock", "settings.json", "updates"]);
+    assert_eq!(left, ["cache", "db", "proxy-password.bin", "running.lock", "settings.json", "updates"]);
+    assert_eq!(std::fs::read_dir(dir.join("db")).unwrap().count(), 0, "the core's folders, made again empty");
+    assert!(dir.join("cache").join("files").is_dir());
     // And it starts again as a new device, with a key of its own and no lock.
     assert!(matches!(device_key::read(&dir).unwrap(), device_key::Stored::Key(key) if key.key != vec![3; 32]));
 }

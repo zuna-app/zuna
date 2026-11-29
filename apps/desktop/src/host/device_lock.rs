@@ -149,4 +149,7 @@ pub fn erase(dir: &Path) {
             log::warn!("{} wasn't erased: {error}", path.display());
         }
     }
+    // The core, started already, made its folders as it started, and opens what's in them as it boots.
+    std::fs::create_dir_all(dir.join("db")).ok();
+    std::fs::create_dir_all(super::cache_in(dir).join("files")).ok();
 }

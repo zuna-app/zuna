@@ -3,6 +3,7 @@
 
 mod plugins;
 mod connections;
+pub mod device_password;
 mod profile;
 mod preferences;
 mod proxy;
@@ -67,6 +68,8 @@ pub struct SettingsView {
     loading_data: bool,
     strength: (u8, String),
     confirming_keep: bool,
+    /// Turning a password of the device's own on or off, or changing it.
+    device_password: Option<Entity<device_password::DevicePassword>>,
     /// Asking before the Telegram account is unlinked.
     confirming_unlink: bool,
     /// Whether Telegram rings this device for calls, once it's been asked, and while it's being asked.
@@ -146,6 +149,7 @@ impl SettingsView {
             loading_data: false,
             strength: (0, String::new()),
             confirming_keep: false,
+            device_password: None,
             confirming_unlink: false,
             telegram_calls: None,
             asking_telegram_calls: false,
@@ -564,7 +568,10 @@ impl Render for SettingsView {
             .tab_scope(&self.focus)
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    if view.confirming_keep {
+                    if view.device_password.is_some() {
+                        view.device_password = None;
+                        cx.notify();
+                    } else if view.confirming_keep {
                         view.confirming_keep = false;
                         cx.notify();
                     } else {
@@ -585,6 +592,7 @@ impl Render for SettingsView {
                     .child(div().absolute().right(px(16.)).top(px(16.)).child(icon_button("close-settings", "x", 19., false, false, cx).on_click(cx.listener(|view, _, _, cx| view.close(cx))))),
             )
             .when(self.confirming_keep, |el| el.child(self.keep_metadata_confirm(cx)))
+            .when_some(self.device_password.clone(), |el, dialog| el.child(dialog))
             .when(self.confirming_unverified, |el| el.child(self.unverified_confirm(cx)))
             // A plugin's package dropped on the Plugins page proposes it, as "Install from a file…" does.
             .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, _, cx| {
