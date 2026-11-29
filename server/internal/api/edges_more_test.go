@@ -5,7 +5,6 @@ package api_test
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -29,10 +28,7 @@ func (k *keyed) rotationWith(devices map[string][]byte, removed []string, mutate
 		"key_commit": bytesOf(32, 6), "slots_hash": slotsHashOf(k.slots), "devices": list, "removed": removed, "signer": k.client.device,
 	}
 	mutate(fields)
-	payload, err := json.Marshal(fields)
-	if err != nil {
-		k.h.t.Fatal(err)
-	}
+	payload := appLink(k.h.t, fields)
 	return map[string]any{
 		"slots":               k.keptSlots(),
 		"expected_generation": generation - 1,

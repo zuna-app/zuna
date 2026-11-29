@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"zuna/server/internal/hybrid"
 	"zuna/server/internal/store"
@@ -85,21 +87,118 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request, sess *sto
 	writeJSON(w, http.StatusOK, state)
 }
 
+// linkPayload is what a link says, as readLink reads it.
 type linkPayload struct {
-	V        int    `json:"v"`
-	User     string `json:"user"`
-	Gen      int64  `json:"gen"`
-	Prev     []byte `json:"prev"`
-	Identity []byte `json:"identity"`
-	Hpke     []byte `json:"hpke"`
-	Devices  []struct {
-		ID  string `json:"id"`
-		Key []byte `json:"key"`
-	} `json:"devices"`
-	Removed   []string `json:"removed"`
-	Signer    string   `json:"signer"`
-	SlotsHash []byte   `json:"slots_hash"`
+	V         int64        `json:"v"`
+	User      string       `json:"user"`
+	Gen       int64        `json:"gen"`
+	Prev      []byte       `json:"prev"`
+	Identity  []byte       `json:"identity"`
+	Hpke      []byte       `json:"hpke"`
+	KeyCommit []byte       `json:"key_commit"`
+	SlotsHash []byte       `json:"slots_hash"`
+	Devices   []linkDevice `json:"devices"`
+	Removed   []string     `json:"removed"`
+	Signer    string       `json:"signer"`
 }
+
+type linkDevice struct {
+	ID  string `json:"id"`
+	Key []byte `json:"key"`
+}
+
+// readLink reads a link's payload only if it's exactly what an app writes, byte for byte:
+// what Go's decoder makes of it, written again as buildLink in packages/core/src/generations.ts
+// writes it. Go's decoder takes a key in any letters' case, the last of a key given twice,
+// and keys it doesn't know, where every app reads a link with JSON.parse and its exact keys,
+// so a payload the two could read differently would have this server check one link and
+// every app follow another, such as one naming slots the server doesn't keep. A payload in
+// the app's one form reads the same to both.
+func readLink(raw []byte) (linkPayload, bool) {
+	var payload linkPayload
+	if json.Unmarshal(raw, &payload) != nil {
+		return linkPayload{}, false
+	}
+	written, ok := payload.appForm()
+	if !ok || !bytes.Equal(written, raw) {
+		return linkPayload{}, false
+	}
+	return payload, true
+}
+
+// appForm writes a link's payload as buildLink does: JSON.stringify of an object with these
+// keys in this order, bytes in standard base64 with padding, devices sorted by ID, and
+// nothing between. Only text JSON.stringify writes as it is can be written here, so a link
+// whose text would need escaping, which no app's IDs do, isn't in its form.
+func (p linkPayload) appForm() ([]byte, bool) {
+	ok := true
+	out := make([]byte, 0, 4096)
+	text := func(s string) {
+		for i := 0; i < len(s); i++ {
+			if c := s[i]; c < 0x20 || c > 0x7e || c == '"' || c == '\\' {
+				ok = false
+			}
+		}
+		out = append(append(append(out, '"'), s...), '"')
+	}
+	data := func(b []byte) { out = append(base64.StdEncoding.AppendEncode(append(out, '"'), b), '"') }
+	// What JSON.stringify writes an integer as, which it can hold exactly.
+	number := func(n int64) {
+		if n > maxSafeInteger || n < -maxSafeInteger {
+			ok = false
+		}
+		out = strconv.AppendInt(out, n, 10)
+	}
+	key := func(name string) { out = append(append(append(out, ',', '"'), name...), '"', ':') }
+
+	out = append(out, `{"v":`...)
+	number(p.V)
+	key("user")
+	text(p.User)
+	key("gen")
+	number(p.Gen)
+	key("prev")
+	data(p.Prev)
+	key("identity")
+	data(p.Identity)
+	key("hpke")
+	data(p.Hpke)
+	key("key_commit")
+	data(p.KeyCommit)
+	key("slots_hash")
+	data(p.SlotsHash)
+	key("devices")
+	out = append(out, '[')
+	for i, device := range p.Devices {
+		// Sorted, each once. For text of ASCII alone, Go's order is JavaScript's.
+		if i > 0 {
+			ok = ok && p.Devices[i-1].ID < device.ID
+			out = append(out, ',')
+		}
+		out = append(out, `{"id":`...)
+		text(device.ID)
+		out = append(out, `,"key":`...)
+		data(device.Key)
+		out = append(out, '}')
+	}
+	out = append(out, ']')
+	key("removed")
+	out = append(out, '[')
+	for i, id := range p.Removed {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		text(id)
+	}
+	out = append(out, ']')
+	key("signer")
+	text(p.Signer)
+	out = append(out, '}')
+	return out, ok
+}
+
+// The largest integer JavaScript's numbers hold exactly, as Number.isSafeInteger takes them.
+const maxSafeInteger = 1<<53 - 1
 
 func rootLinkHash(userID string, root []byte) []byte {
 	sum := sha256.Sum256(append([]byte("zuna/identity-chain/v1/root|"+userID+"|"), root...))
@@ -115,7 +214,8 @@ func signedLink(public, payload, signature []byte) bool {
 // so this only stops a mistake from reaching every contact.
 func checkLink(payload linkPayload, link store.IdentityLink, userID, deviceID string, expected int64, head []byte, previous *store.IdentityLink) bool {
 	if payload.V != 1 || payload.User != userID || payload.Gen != expected+1 || payload.Signer != deviceID ||
-		!hybrid.IsPublic(payload.Identity, hybrid.Lasting) || len(payload.Hpke) != hpkePublicSize || link.Generation != payload.Gen {
+		!hybrid.IsPublic(payload.Identity, hybrid.Lasting) || len(payload.Hpke) != hpkePublicSize || len(payload.KeyCommit) != sha256.Size ||
+		link.Generation != payload.Gen {
 		return false
 	}
 	var prev []byte
@@ -177,8 +277,8 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, sess *stor
 		slotValid := slot.Kind == "password" || slot.Kind == "recovery"
 		valid = valid && slotValid && len(slot.SealedKey) > 0 && len(slot.SealedKey) <= maxDetailBytes
 	}
-	var payload linkPayload
-	if !valid || json.Unmarshal(body.Link.Payload, &payload) != nil {
+	payload, read := readLink(body.Link.Payload)
+	if !valid || !read {
 		writeError(w, http.StatusBadRequest, "bad_request", "That rotation isn't valid.")
 		return
 	}

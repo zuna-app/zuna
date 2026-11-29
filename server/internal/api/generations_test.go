@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"zuna/server/internal/api"
@@ -41,6 +43,81 @@ func slotsHashOf(slots map[string][2][]byte) []byte {
 		sum.Write(keys[1])
 	}
 	return sum.Sum(nil)
+}
+
+// The keys of a link's payload, in the order an app writes them (buildLink in packages/core/src/generations.ts).
+var linkKeys = []string{"v", "user", "gen", "prev", "identity", "hpke", "key_commit", "slots_hash", "devices", "removed", "signer"}
+
+// appLink writes a link's payload as an app does, which is the only form the server
+// takes: its keys in that order, then any others a test adds, devices sorted by ID as
+// {"id","key"}, no removed devices as [], and nothing between.
+func appLink(t *testing.T, fields map[string]any) []byte {
+	t.Helper()
+	out := []byte{'{'}
+	add := func(key string, value any) {
+		switch key {
+		case "devices":
+			if list, ok := value.([]map[string]any); ok {
+				sorted := slices.Clone(list)
+				slices.SortStableFunc(sorted, func(a, b map[string]any) int { return strings.Compare(a["id"].(string), b["id"].(string)) })
+				written := []json.RawMessage{}
+				for _, device := range sorted {
+					written = append(written, appObject(t, device, "id", "key"))
+				}
+				value = written
+			}
+		case "removed":
+			if list, ok := value.([]string); ok && list == nil {
+				value = []string{}
+			}
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(out, appJSON(t, key)...)
+		out = append(out, ':')
+		out = append(out, appJSON(t, value)...)
+	}
+	for _, key := range linkKeys {
+		if value, ok := fields[key]; ok {
+			add(key, value)
+		}
+	}
+	var others []string
+	for key := range fields {
+		if !slices.Contains(linkKeys, key) {
+			others = append(others, key)
+		}
+	}
+	slices.Sort(others)
+	for _, key := range others {
+		add(key, fields[key])
+	}
+	return append(out, '}')
+}
+
+// appObject writes an object with the keys given, in that order.
+func appObject(t *testing.T, fields map[string]any, keys ...string) json.RawMessage {
+	t.Helper()
+	out := []byte{'{'}
+	for i, key := range keys {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = append(out, appJSON(t, key)...)
+		out = append(out, ':')
+		out = append(out, appJSON(t, fields[key])...)
+	}
+	return append(out, '}')
+}
+
+func appJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 // wholeSlot is a new slot of a kind, as a device sends one along with the secret that opens it.
@@ -153,13 +230,10 @@ func (k *keyed) replacingSlots(devices map[string][]byte, removed []string, whol
 	for id, key := range devices {
 		list = append(list, map[string]any{"id": id, "key": key})
 	}
-	payload, err := json.Marshal(map[string]any{
+	payload := appLink(k.h.t, map[string]any{
 		"v": 1, "user": k.userID, "gen": generation, "prev": prev[:], "identity": publicOf(next), "hpke": hpkeShape(5),
 		"key_commit": bytesOf(32, 6), "slots_hash": slotsHashOf(slots), "devices": list, "removed": removed, "signer": k.client.device,
 	})
-	if err != nil {
-		k.h.t.Fatal(err)
-	}
 	return map[string]any{
 		"slots":               sent,
 		"expected_generation": generation - 1,
@@ -268,10 +342,7 @@ func TestRotationNamesEachDeviceOnce(t *testing.T) {
 	}
 	devices := payload["devices"].([]any)
 	payload["devices"] = append(devices, devices[0])
-	twice, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	twice := appLink(t, payload)
 	link["payload"], link["by_prev"], link["by_new"], link["by_device"] = twice, signed(owner.head, twice), signed(next, twice), signed(owner.device, twice)
 	if status, resp := h.do("POST", "/api/account/rotate", owner.token, body, nil); status != http.StatusBadRequest {
 		t.Fatalf("a link naming a device twice gave %d %v", status, resp)

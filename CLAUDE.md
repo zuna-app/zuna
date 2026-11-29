@@ -165,6 +165,7 @@ Rules the core depends on:
 | The envelope (`sealEnvelope`, `openEnvelope`, `frameSigned` in `crypto.ts`) | `previewPush` in `push.ts`, which opens messages without a session, and "Message content" in `docs/SECURITY_DETAILS.md` |
 | A crypto function | `mls.rs`, `wasm.rs`, `native.rs`, `apps/ios/core-bundle/src/crypto.ts`, `ZunaHost/CryptoBridge.swift` and `apps/desktop/src/host/crypto.rs` |
 | The hybrid signatures (`crypto/src/hybrid.rs`): their input, derivation or a kind's sizes | `server/internal/hybrid`, which the server checks with, the shared vectors in `crypto/src/testdata` (`UPDATE_HYBRID_VECTORS=1` natively in `crypto` and in `go test ./internal/hybrid`), the sizes in `packages/core/src/crypto.ts` and `validate.ts`, and the server's checks of keys' shapes |
+| A link's payload (`linkPayload` in `packages/core/src/generations.ts`): its keys, their order or how a value is written | `appForm` in `server/internal/api/generations.go`, which takes a link only as that writes it, byte for byte, `appLink` in its tests, and "The link's one form" in `docs/ACCOUNT_KEY_ROTATION.md` |
 | The MLS suite (`CIPHERSUITE` in `mls.rs`) | `mlsSuite` in `server/internal/api/mlsframe.go`, which refuses any other, and the tests' frames that name it |
 | `packages/core/src/types.ts` | `apps/ios/ZunaKit/Sources/ZunaModels/Models.swift` and `apps/desktop/src/models.rs` |
 | What the iOS core bundle asks of its host (`apps/ios/core-bundle/src/natives.d.ts`) | `ZunaHost` and `apps/desktop/src/host`, which give the same functions |
