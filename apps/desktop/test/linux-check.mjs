@@ -147,6 +147,10 @@ try {
   await drive({ do: "click", x: 700, y: 491 });
   await drive({ do: "type", text: "Linux Lab" });
   await drive({ do: "click", x: 700, y: 546 });
+  await sleep(1500);
+  // Last, on the device's first server, a password of its own, which waits for Settings here.
+  await shot("06b-device-password-step");
+  await drive({ do: "click", x: 700, y: 665 });
   await sleep(2500);
   await shot("07-ready");
 

@@ -407,6 +407,35 @@ impl Render for Onboarding {
                 self.input_field(7, &self.server_name.clone(), None, None, error, None, cx),
                 self.primary("save-name", t("common.continue"), true, cx),
             ],
+            Step::DevicePassword { server_id } => {
+                let password = self.password.read(cx).text().to_string();
+                let confirm = self.confirm.read(cx).text().to_string();
+                let enabled = password.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && confirm == password;
+                let confirm_error = if !confirm.is_empty() && !password.starts_with(&confirm) { Some(t("common.passwordsDontMatch").to_string()) } else { None };
+                let suffix = self.password_suffix(cx);
+                let busy = self.busy;
+                vec![
+                    self.header(Some("lock"), t("onboarding.devicePassword.title").into(), Some(t("onboarding.devicePassword.lead").into()), None, cx),
+                    div().flex().flex_col().child(self.input_field(3, &self.password.clone(), Some(t("settings.devicePassword.password")), None, None, Some(suffix), cx)).child(self.strength_meter(cx)).into_any_element(),
+                    self.input_field(4, &self.confirm.clone(), Some(t("settings.devicePassword.confirm")), None, confirm_error, None, cx),
+                    error_slot(error.clone(), &theme),
+                    self.primary("device-password-on", t("onboarding.devicePassword.turnOn"), enabled, cx),
+                    div()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            named_div("device-password-skip")
+                                .text_size(px(13.))
+                                .text_color(theme.text2)
+                                .when(busy, |el| el.opacity(0.45))
+                                .when(!busy, |el| {
+                                    el.cursor_pointer().hover(move |style| style.text_color(theme.text1)).on_click(cx.listener(move |view, _, _, cx| view.finish(server_id.clone(), cx)))
+                                })
+                                .child(t("onboarding.devicePassword.notNow")),
+                        )
+                        .into_any_element(),
+                ]
+            }
             Step::SignIn => {
                 let url = self.server.read(cx).text().trim().to_string();
                 let username = self.username.read(cx).text().trim().to_string();
@@ -489,6 +518,7 @@ impl Render for Onboarding {
                     Step::NameServer { .. } => "step-name-server",
                     Step::SignIn => "step-sign-in",
                     Step::Recover { .. } => "step-recover",
+                    Step::DevicePassword { .. } => "step-device-password",
                 },
                 Enter::Fade,
                 120,

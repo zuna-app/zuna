@@ -48,6 +48,7 @@ fn step_name(onboarding: &Entity<Onboarding>, cx: &mut TestAppContext) -> &'stat
         Step::NameServer { .. } => "name server",
         Step::SignIn => "sign in",
         Step::Recover { .. } => "recover",
+        Step::DevicePassword { .. } => "device password",
     })
 }
 
@@ -110,6 +111,43 @@ fn an_invite_makes_an_account_and_names_the_server(cx: &mut TestAppContext) {
     type_into(&app, &onboarding, cx, |view| view.server_name.clone(), "Our place");
     submit(&app, &onboarding, cx);
     assert_eq!(app.calls_of("updateServerSettings"), vec![vec![json!({ "name": "Our place" })]]);
+
+    // Last, on the device's first server, a password of its own, with nothing of the account's in its fields.
+    assert_eq!(step_name(&onboarding, cx), "device password");
+    assert_eq!(cx.read(|cx| onboarding.read(cx).password.read(cx).text().to_string()), "");
+    assert!(app.drawn(cx, "device-password-on") && app.drawn(cx, "device-password-skip"));
+}
+
+#[gpui::test]
+fn a_device_password_is_asked_about_last(cx: &mut TestAppContext) {
+    let (app, onboarding) = open(cx, "onboarding-device-password");
+    // A folder of its own, as other tests share the data folder.
+    let dir = crate::host::data_dir().join("onboarding-device-password");
+    std::fs::remove_dir_all(&dir).ok();
+    app.update(cx, |state, _| {
+        state.device_key = Some(vec![6; 32]);
+        state.device_dir = dir.clone();
+    });
+
+    // Not now goes on with none.
+    go(&app, &onboarding, cx, Step::DevicePassword { server_id: SERVER.into() });
+    app.click(cx, "device-password-skip");
+    assert!(!app.read(cx, |state| state.device_locked));
+    assert!(!crate::host::device_lock::present(&dir));
+
+    // Turn on takes a new password typed twice and rated as an account's is.
+    go(&app, &onboarding, cx, Step::DevicePassword { server_id: SERVER.into() });
+    type_into(&app, &onboarding, cx, |view| view.password.clone(), "a device's own password");
+    type_into(&app, &onboarding, cx, |view| view.confirm.clone(), "a device's own password");
+    onboarding.update(cx, |view, _| view.strength = (1, "Weak".into()));
+    submit(&app, &onboarding, cx);
+    assert!(!crate::host::device_lock::present(&dir), "a weak one isn't taken");
+    onboarding.update(cx, |view, _| view.strength = (4, "Strong".into()));
+    submit(&app, &onboarding, cx);
+    app.settle(cx, |state| state.device_locked);
+    let lock = crate::host::device_lock::load(&dir).unwrap().expect("a lock");
+    assert_eq!(crate::host::device_lock::open(&lock, "a device's own password").unwrap(), vec![6; 32]);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 fn keys(app: &App, cx: &mut TestAppContext, keystrokes: &str) {

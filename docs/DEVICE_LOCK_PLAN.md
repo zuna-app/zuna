@@ -1,6 +1,6 @@
 # A device password, on the desktop and the web: plan
 
-This is the plan for whoever builds it, written on 2026-11-29 from a reading of the code, with nothing run. Steps 1 to 3 of "Order" are built, and the native app's Settings turn it on: what the code showed otherwise is corrected where it's said. Where it still says "check", it wasn't.
+This is the plan for whoever builds it, written on 2026-11-29 from a reading of the code, with nothing run. Steps 1 to 4 of "Order" are built, the native app's whole: what the code showed otherwise is corrected where it's said. Where it still says "check", it wasn't.
 
 ## What it is
 

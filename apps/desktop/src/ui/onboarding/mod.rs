@@ -31,6 +31,8 @@ enum Step {
     NameServer { server_id: String },
     SignIn,
     Recover { url: String, username: String },
+    /// Last, on the device's first server: whether to turn on a password of the device's own.
+    DevicePassword { server_id: String },
 }
 
 pub struct Onboarding {
@@ -274,13 +276,13 @@ impl Onboarding {
                 if setup {
                     self.go(Step::NameServer { server_id }, window, cx);
                 } else {
-                    self.finish(server_id, cx);
+                    self.done(server_id, cx);
                 }
             }
             Step::NameServer { server_id } => {
                 let name = self.server_name.read(cx).text().trim().to_string();
                 if name.is_empty() {
-                    self.finish(server_id, cx);
+                    self.done(server_id, cx);
                     return;
                 }
                 self.busy = true;
@@ -290,8 +292,30 @@ impl Onboarding {
                     view.update(cx, |view, cx| {
                         view.busy = false;
                         match result {
-                            Ok(_) => view.finish(server_id, cx),
+                            Ok(_) => view.done(server_id, cx),
                             Err(error) => view.error = Some(error.message),
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                });
+            }
+            Step::DevicePassword { server_id } => {
+                let password = self.password.read(cx).text().to_string();
+                let confirm = self.confirm.read(cx).text().to_string();
+                if password.chars().count() < MIN_PASSWORD || self.strength.0 < 2 || confirm != password {
+                    return;
+                }
+                self.busy = true;
+                self.error = None;
+                let setting = self.state.update(cx, |state, cx| state.set_device_password(None, password, cx));
+                cx.spawn_in_window_or_detached(async move |view, cx| {
+                    let result = setting.await;
+                    view.update(cx, |view, cx| {
+                        view.busy = false;
+                        match result {
+                            Ok(()) => view.finish(server_id, cx),
+                            Err(error) => view.error = Some(error),
                         }
                         cx.notify();
                     })
@@ -312,7 +336,7 @@ impl Onboarding {
                     view.update(cx, |view, cx| {
                         view.busy = false;
                         match result {
-                            Ok(value) => view.finish(value.as_str().unwrap_or_default().to_string(), cx),
+                            Ok(value) => view.done(value.as_str().unwrap_or_default().to_string(), cx),
                             Err(error) => view.error = Some(describe_error(&error.message)),
                         }
                         cx.notify();
@@ -334,7 +358,7 @@ impl Onboarding {
                     view.update(cx, |view, cx| {
                         view.busy = false;
                         match result {
-                            Ok(value) => view.finish(value.as_str().unwrap_or_default().to_string(), cx),
+                            Ok(value) => view.done(value.as_str().unwrap_or_default().to_string(), cx),
                             Err(error) => view.error = Some(describe_error(&error.message)),
                         }
                         cx.notify();
@@ -346,7 +370,24 @@ impl Onboarding {
         }
     }
 
-    fn finish(&mut self, server_id: String, cx: &mut Context<Self>) {
+    /// The account is ready: on the device's first server with no lock yet, a password of the
+    /// device's own is asked about last, and otherwise the server opens.
+    fn done(&mut self, server_id: String, cx: &mut Context<Self>) {
+        if self.embedded || self.state.read(cx).device_locked {
+            return self.finish(server_id, cx);
+        }
+        // A password of its own: what was typed for the account goes.
+        for input in [self.password.clone(), self.confirm.clone()] {
+            input.update(cx, |input, cx| input.set_text("", cx));
+        }
+        self.strength = (0, String::new());
+        self.error = None;
+        self.step = Step::DevicePassword { server_id };
+        self.pending_focus = Some(self.password.clone());
+        cx.notify();
+    }
+
+    pub(super) fn finish(&mut self, server_id: String, cx: &mut Context<Self>) {
         self.state.update(cx, |state, cx| state.add_server(server_id, true, cx));
     }
 
