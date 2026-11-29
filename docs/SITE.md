@@ -42,7 +42,7 @@ Pages beside it: `/privacy`, the app's and the relay's privacy policy, and `/ter
 
 - Headings are plain sentences that say one thing. No "military-grade", "zero metadata", "unhackable", "seamless".
 - Every claim is one the code and the docs back. The page says what the server and the relay can see, and that Zuna hasn't had an independent audit.
-- Comparisons with other apps stay accurate: Discord's voice and video are end-to-end encrypted, its text isn't. The comparison is Matrix as Element and Synapse ship it, and Fluxer as fluxer.com and its self-hosted server do, as of November 2026, from each project's own pages, which `Compare.tsx` lists line by line. The page doesn't date it, so it's checked again when either ships something, such as MLS in Matrix, or Fluxer's encrypted calls and direct messages. Zuna's native apps are claimed for the first release, on the maintainers' word, ahead of what ships: the desktop app's Windows installer, Linux packages and macOS DMG are on every release, so far nightlies alone, and the iPhone and iPad app is on the App Store (`APP_STORE` in `downloads.ts`). The download buttons give the files of the latest stable release (`downloads.ts`), and each falls back to the releases page while there's none; on an iPhone or iPad the hero's goes to the App Store. The bar's leads to the downloads, for every system. The table's "No limits" on file size is also the maintainers' word, though a server takes files up to 100 MB unless its admins raise it, to at most 100,000 MB.
+- Comparisons with other apps stay accurate: Discord's voice and video are end-to-end encrypted, its text isn't. The comparison is Matrix as Element and Synapse ship it, and Fluxer as fluxer.com and its self-hosted server do, as of November 2026, from each project's own pages, which `Compare.tsx` lists line by line. The page doesn't date it, so it's checked again when either ships something, such as MLS in Matrix, or Fluxer's encrypted calls and direct messages. Zuna's native apps are claimed for the first release, on the maintainers' word, ahead of what ships: the desktop app's Windows installer, Linux packages and macOS DMG are on every release, so far nightlies alone, and the iPhone and iPad app is on the App Store (`APP_STORE` in `downloads.ts`). The download buttons give the files of the latest stable release (`downloads.ts`), and each falls back to the releases page when GitHub doesn't say which; on an iPhone or iPad the hero's goes to the App Store. The bar's leads to the downloads, for every system. The table's "No limits" on file size is also the maintainers' word, though a server takes files up to 100 MB unless its admins raise it, to at most 100,000 MB.
 - What has only run in part says so. Screen sharing at 240 fps has been measured natively on Windows; AMD's and Intel's encoders haven't run, so the page says "encoded on your GPU" rather than naming them. The latency of about 80 ms is the maintainers' own measurement, not at 4K and 240 fps at once, and `docs/SCREEN_SHARE.md` doesn't record it yet.
 
 ## Build
@@ -50,24 +50,22 @@ Pages beside it: `/privacy`, the app's and the relay's privacy policy, and `/ter
 - React 19, Vite 8 and `@vitejs/plugin-react` 6, the versions the rest of the repository uses.
 - Prerendered at build time: Vite builds a server bundle, `react-dom/static` renders each page into its HTML, and the browser hydrates it. No framework.
 - Plain CSS with custom properties, as `packages/ui` does. Fonts from `@fontsource-variable`, icons from `lucide-react`.
-- Download links are fetched from the latest GitHub release at build time, since file names carry the version. GitHub's latest release leaves nightlies out, so they lead to the newest stable release's files, or to the releases page when there's none. The visitor's browser never contacts GitHub.
+- A download button asks GitHub's API for the latest release only when it's pressed, since file names carry the version, and goes to its file, so the site needs no new build for a release. GitHub's latest release leaves nightlies out, so they lead to the newest stable release's files. Each button's link is the releases page, where a click without script ends up, as does one GitHub doesn't answer in five seconds or refuses for its limit of 60 requests an hour from an address. Nothing else contacts GitHub, and loading a page contacts nothing but zuna.chat: `connect-src` allows `https://api.github.com` for the press alone.
 - No cookies, analytics or requests to any other origin, under a strict content security policy. `apps/site/test/site-check.mjs` checks that, with screenshots at 375, 768 and 1440 pixels wide and no sideways scrolling.
 - A sitemap and `robots.txt` are made at build time. The picture a shared link shows, `public/og.png`, is drawn by `og.mjs` in the page's fonts, and kept in the repository.
 - The maintainers host it on their own server, not on GitHub. "Hosting" below says what that takes.
 
 ## Hosting
 
-Publishing the site is building it, checking it and copying `apps/site/dist` to the maintainers' server. How that server is set up is kept out of the repository. The build asks GitHub for the latest release, which needs no token now that the repository is public. One only raises GitHub's rate limit:
+Publishing the site is building it, checking it and copying `apps/site/dist` to the maintainers' server. How that server is set up is kept out of the repository.
 
 ```bash
-GITHUB_TOKEN=$(gh auth token) npm run build -w @zuna/site
+npm run build -w @zuna/site
 ```
 
 ```bash
 node apps/site/test/site-check.mjs
 ```
-
-Download links are fixed when it's built, so it's built and copied again after each release.
 
 Whatever serves it has to:
 

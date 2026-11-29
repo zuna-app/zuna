@@ -1,6 +1,6 @@
 import { Download, Globe, Laptop, Monitor, Smartphone, Tablet, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
-import { APP_STORE, RELEASE, downloadsFor } from "../downloads";
+import { APP_STORE, RELEASES_PAGE, downloadsFor, startDownload } from "../downloads";
 import { doc } from "../pages";
 
 const STEPS = ["Install Zuna", "Paste the invite link a friend sent you", "Pick a name and password, and save your recovery key"];
@@ -10,7 +10,7 @@ export function Platforms() {
     <section className="section" id="download">
       <div className="wrap">
         <div className="section-head center reveal">
-          <p className="eyebrow">{RELEASE ? `Get Zuna ${RELEASE.version}` : "Get the app"}</p>
+          <p className="eyebrow">Get the app</p>
           <h2 className="heading">Got an invite? You're three steps away.</h2>
           <ol className="join-steps">
             {STEPS.map((step, index) => (
@@ -75,16 +75,17 @@ function Platform(props: { icon: ReactNode; name: string; detail: string; system
       </span>
       <h3>{props.name}</h3>
       <p>{props.detail}</p>
-      <a className="button button-primary button-small platform-button" href={main!.url}>
+      <a className="button button-primary button-small platform-button" href={RELEASES_PAGE} onClick={startDownload(main!)}>
         <Download size={15} aria-hidden="true" />
         {main!.label}
-        {main!.size ? <span className="platform-size">{main!.size} MB</span> : null}
       </a>
       {others.length > 0 && (
         <ul className="platform-others">
           {others.map((download) => (
             <li key={download.label}>
-              <a href={download.url}>{download.label}</a>
+              <a href={RELEASES_PAGE} onClick={startDownload(download)}>
+                {download.label}
+              </a>
             </li>
           ))}
         </ul>

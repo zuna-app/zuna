@@ -7,7 +7,8 @@ export const CONTENT_SECURITY_POLICY = [
   "style-src 'self'",
   "img-src 'self'",
   "font-src 'self'",
-  "connect-src 'self'",
+  // A download button asks GitHub for the latest release when it's pressed (downloads.ts).
+  "connect-src 'self' https://api.github.com",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

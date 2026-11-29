@@ -104,7 +104,8 @@ export function Privacy() {
         <h2>This website</h2>
         <p>
           zuna.chat is a set of static pages on the maintainers' own server. It sets no cookies, runs no analytics, and makes no requests to other sites: even
-          its fonts come from here. Like most web servers, the one serving it may log visitors' IP addresses. Downloads come from GitHub's releases, under the{" "}
+          its fonts come from here. Like most web servers, the one serving it may log visitors' IP addresses. A download button, once pressed, asks GitHub
+          which file is the newest release's, and the file then comes from GitHub's releases, both under the{" "}
           <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.
         </p>
 

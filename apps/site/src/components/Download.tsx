@@ -1,6 +1,6 @@
 import { ArrowRight, Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { APP_STORE, detectSystem, downloadsFor, SYSTEM_NAMES, type System } from "../downloads";
+import { APP_STORE, detectSystem, downloadsFor, RELEASES_PAGE, startDownload, SYSTEM_NAMES, type System } from "../downloads";
 
 /** The visitor's system, once the page can ask. The prerendered page shows the plain button. */
 export function useSystem(): System | null {
@@ -25,7 +25,7 @@ export function DownloadButton() {
   if (system === "windows" || system === "linux" || system === "mac") {
     const [first] = downloadsFor(system);
     return (
-      <a className="button button-primary" href={first!.url}>
+      <a className="button button-primary" href={RELEASES_PAGE} onClick={startDownload(first!)}>
         <Download size={18} aria-hidden="true" />
         Download for {SYSTEM_NAMES[system]}
       </a>

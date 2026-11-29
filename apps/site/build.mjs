@@ -1,5 +1,4 @@
-// Builds zuna.chat: the browser's bundle, then each page prerendered into its own HTML file,
-// with the latest release's download links baked in. Nothing is fetched by visitors' browsers.
+// Builds zuna.chat: the browser's bundle, then each page prerendered into its own HTML file.
 
 import { readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -11,11 +10,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, "dist");
 const ssr = join(dist, ".ssr");
 
-const release = await latestRelease();
-const define = { __RELEASE__: JSON.stringify(release) };
-
-await build({ root, define, logLevel: "warn" });
-await build({ root, define, logLevel: "warn", build: { ssr: "src/render.tsx", outDir: ssr, emptyOutDir: true } });
+await build({ root, logLevel: "warn" });
+await build({ root, logLevel: "warn", build: { ssr: "src/render.tsx", outDir: ssr, emptyOutDir: true } });
 
 const { PAGES, SITE, render, head } = await import(pathToFileURL(join(ssr, "render.js")).href);
 const template = await readFile(join(dist, "index.html"), "utf8");
@@ -44,26 +40,4 @@ await writeFile(
 );
 await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
 
-console.log(`Built ${PAGES.length} pages into ${dist}${release ? `, linking to ${release.version}` : ", linking to the releases page"}`);
-
-/** The latest release's files, or null when there's none to see, which leaves downloads on the releases page. */
-async function latestRelease() {
-  const headers = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
-  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  try {
-    // A network that takes the request and never answers mustn't hold the build.
-    const response = await fetch("https://api.github.com/repos/zuna-app/zuna/releases/latest", { headers, signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) {
-      console.warn(`No release to link to (GitHub said ${response.status}), so downloads lead to the releases page`);
-      return null;
-    }
-    const body = await response.json();
-    return {
-      version: body.tag_name.replace(/^v/, ""),
-      assets: body.assets.map((asset) => ({ name: asset.name, url: asset.browser_download_url, size: asset.size })),
-    };
-  } catch (error) {
-    console.warn(`Couldn't ask GitHub for the latest release (${error.message}), so downloads lead to the releases page`);
-    return null;
-  }
-}
+console.log(`Built ${PAGES.length} pages into ${dist}`);

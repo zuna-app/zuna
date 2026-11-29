@@ -1,22 +1,14 @@
 import { REPO } from "./pages";
 
-export interface Release {
-  version: string;
-  assets: { name: string; url: string; size: number }[];
-}
-
-declare const __RELEASE__: Release | null;
-
-export const RELEASE: Release | null = __RELEASE__;
 export const RELEASES_PAGE = `${REPO}/releases/latest`;
+/** GitHub's latest release leaves nightlies out, so this is always the newest stable one. */
+const LATEST = "https://api.github.com/repos/zuna-app/zuna/releases/latest";
 
 export type System = "windows" | "mac" | "linux" | "ios" | "android";
 
 export interface Download {
   label: string;
-  url: string;
-  /** Megabytes, when there's a release to measure. */
-  size?: number;
+  match: RegExp;
 }
 
 /** The iPhone and iPad app's page on the App Store, which sends each visitor to their own country's store. */
@@ -26,7 +18,7 @@ export const APP_STORE = "https://apps.apple.com/app/id6766357402";
  * What a release carries (docs/RELEASES.md), by the names the native app's scripts give them
  * (scripts/windows-app.mjs, linux-app.mjs and macos-dist.mjs).
  */
-const FILES: Record<"windows" | "linux" | "mac", { label: string; match: RegExp }[]> = {
+const FILES: Record<"windows" | "linux" | "mac", Download[]> = {
   windows: [{ label: "Installer (.exe)", match: /^Zuna-Native-Setup-.*\.exe$/ }],
   mac: [{ label: "Disk image (.dmg)", match: /^Zuna-.*-arm64\.dmg$/ }],
   linux: [
@@ -39,10 +31,35 @@ const FILES: Record<"windows" | "linux" | "mac", { label: string; match: RegExp 
 };
 
 export function downloadsFor(system: "windows" | "linux" | "mac"): Download[] {
-  return FILES[system].map(({ label, match }) => {
-    const asset = RELEASE?.assets.find((a) => match.test(a.name));
-    return asset ? { label, url: asset.url, size: Math.round(asset.size / 1e6) } : { label, url: RELEASES_PAGE };
-  });
+  return FILES[system];
+}
+
+/**
+ * A download link's click: asks GitHub only then for the latest release, and goes to its file, so
+ * the site never needs building again for a release and nobody who doesn't download contacts
+ * GitHub. The link itself leads to the releases page, which is where a click without script, or
+ * one GitHub doesn't answer, ends up. A click that opens a tab or a menu is left alone.
+ */
+export function startDownload(download: Download) {
+  return (event: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; preventDefault(): void }) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void latestFile(download.match).then((url) => window.location.assign(url ?? RELEASES_PAGE));
+  };
+}
+
+async function latestFile(match: RegExp): Promise<string | null> {
+  try {
+    const response = await fetch(LATEST, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { assets?: { name?: unknown; browser_download_url?: unknown }[] };
+    const asset = body.assets?.find((a) => typeof a.name === "string" && match.test(a.name));
+    const url = asset?.browser_download_url;
+    // Only ever a file of this repository's releases, whatever the answer says.
+    return typeof url === "string" && url.startsWith(`${REPO}/releases/download/`) ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 export const SYSTEM_NAMES: Record<System, string> = {

@@ -456,7 +456,6 @@
 .platform h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 19px; font-weight: 620; }
 .platform p { margin: 0; color: var(--text-2); font-size: 14.5px; }
 .platform-button { margin-top: 18px; }
-.platform-size { opacity: 0.6; font-weight: 500; }
 .platform-others { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 0; padding: 0; list-style: none; }
 .platform-others a { color: var(--text-2); font-size: 13.5px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .platform-others a:hover { color: var(--text-1); }
