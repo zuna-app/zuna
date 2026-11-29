@@ -139,7 +139,7 @@ export interface LinkFields {
   signer: string;
 }
 
-/** As it travels. The payload is signed as these exact bytes, so nothing has to be made canonical. */
+/** As it travels. The payload is signed as these exact bytes, which are only ever taken in the one form linkPayload writes. */
 export interface SignedLink {
   payload: Uint8Array;
   byPrev: Uint8Array;
@@ -157,8 +157,16 @@ export const rootHash = (user: string, root: Uint8Array) => hash(concat(label(`z
 
 const linkInput = (payload: Uint8Array) => concat(label(LINK_LABEL), payload);
 
-export function buildLink(fields: LinkFields, prevSecret: Uint8Array, newSecret: Uint8Array, deviceSecret: Uint8Array): SignedLink {
-  const payload = utf8(
+/**
+ * A link's payload, in the one form every app writes and takes, and the server too
+ * (readLink in server/internal/api/generations.go, which writes it again byte for byte
+ * and must change with this): these keys in this order, bytes in base64, devices sorted
+ * by ID, and nothing between. A link is signed as these exact bytes, and taking it in
+ * no other form is what keeps two readers from reading two links in one, as one that
+ * took a key in other letters, or the last of a key given twice, would.
+ */
+function linkPayload(fields: LinkFields): Uint8Array {
+  return utf8(
     JSON.stringify({
       v: 1,
       user: fields.user,
@@ -173,11 +181,20 @@ export function buildLink(fields: LinkFields, prevSecret: Uint8Array, newSecret:
       signer: fields.signer,
     }),
   );
+}
+
+export function buildLink(fields: LinkFields, prevSecret: Uint8Array, newSecret: Uint8Array, deviceSecret: Uint8Array): SignedLink {
+  const payload = linkPayload(fields);
   const input = linkInput(payload);
   return { payload, byPrev: wasm.sign(prevSecret, input), byNew: wasm.sign(newSecret, input), byDevice: wasm.sign(deviceSecret, input) };
 }
 
-/** Reads what a link says, without believing it. */
+/**
+ * Reads what a link says, without believing it, and only from the form linkPayload
+ * writes, byte for byte: a key this doesn't know, one given twice, in other letters or
+ * escaped, its keys in another order, devices out of order, spaces, or bytes written
+ * another way, are all a link the server could have read as another.
+ */
 export function parseLinkPayload(payload: Uint8Array): LinkFields | null {
   try {
     const raw = JSON.parse(fromUtf8(payload));
@@ -195,9 +212,10 @@ export function parseLinkPayload(payload: Uint8Array): LinkFields | null {
       Array.isArray(raw.removed) &&
       typeof raw.signer === "string" &&
       raw.removed.every((id: unknown) => typeof id === "string") &&
-      raw.devices.every((device: { id?: unknown; key?: unknown }) => typeof device?.id === "string" && typeof device?.key === "string");
+      raw.devices.every((device: { id?: unknown; key?: unknown }) => typeof device?.id === "string" && typeof device?.key === "string") &&
+      raw.devices.every((device: { id: string }, at: number) => at === 0 || raw.devices[at - 1].id < device.id);
     if (!fine) return null;
-    return {
+    const fields: LinkFields = {
       user: raw.user,
       gen: raw.gen,
       prev: fromBase64(raw.prev),
@@ -209,6 +227,7 @@ export function parseLinkPayload(payload: Uint8Array): LinkFields | null {
       removed: raw.removed,
       signer: raw.signer,
     };
+    return equalBytes(linkPayload(fields), payload) ? fields : null;
   } catch {
     return null;
   }
