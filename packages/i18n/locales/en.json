@@ -786,6 +786,7 @@
   "errors.joinCallToWatch": "Join the call to watch together.",
   "errors.joinVoiceToPlay": "Join the voice channel to play sounds.",
   "errors.joinVoiceToWatch": "Join the voice channel to watch together.",
+  "errors.linkWaitsForServer": "Waiting for the server before the link can be made.",
   "errors.messagesCantBeSetTo": "Choose a shorter time for messages to disappear.",
   "errors.network": "Couldn't reach the server. Check your connection.",
   "errors.noTelegramAccountIsLinked": "No Telegram account is linked here.",

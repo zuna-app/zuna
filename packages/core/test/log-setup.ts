@@ -4,7 +4,8 @@
 import * as wasm from "@zuna/crypto";
 import { execFileSync } from "node:child_process";
 import type { DatabaseSync } from "node:sqlite";
-import { HPKE_PUBLIC_BYTES, LASTING_SIGNATURE_BYTES, lastingKeyFromSeed, newLastingKey } from "../src/crypto";
+import type { ApiUser } from "../src/api";
+import { HPKE_PUBLIC_BYTES, LASTING_SIGNATURE_BYTES, createCertificate, lastingKeyFromSeed, newDeviceKey, newLastingKey, randomId } from "../src/crypto";
 import { concat, fromBase64, toBase64, utf8 } from "../src/encoding";
 import { Frontier, bodyHash, headInput, leafHash, nameTag, userTag, type LogHead } from "../src/transparency";
 import { withServerDatabase as securityDatabase } from "./security-setup";
@@ -165,4 +166,51 @@ export function secondLog(entries: { record: Uint8Array; body: Uint8Array }[]) {
 /** Has the server's owner start the log again, with zuna-server's flag, as after restoring a backup. */
 export function startNewEra(dir: string): void {
   execFileSync(process.env.ZUNA_TEST_SERVER_BINARY ?? buildServer(), ["--data", dir, "--new-log-era", "--push-relays", "off"], { stdio: "pipe" });
+}
+
+/** An entry of a log of the server's own making, with no body when it keeps that back. */
+export type LogEntry = { record: Uint8Array; body: Uint8Array | null };
+
+/** What a malicious server says of `victim` to one device: an identity key and a device of its own making, under the victim's ID and username. */
+export function impostorOf(victim: { userId: string; session: { getSelf(): { username: string } } }) {
+  const userId = victim.userId;
+  const identity = newLastingKey();
+  const device = newDeviceKey();
+  const deviceId = randomId();
+  const certificate = createCertificate(identity.secretKey, { userId, deviceId, signatureKey: device.publicKey, generation: 0 });
+  const username = victim.session.getSelf().username;
+  const account = makeEntry({ v: 1, t: "account", user: userId, username, ...accountKeys(identity.publicKey) });
+  const logged = makeEntry({ v: 1, t: "device", user: userId, device: deviceId, key: toBase64(device.publicKey), cert: entryOf(certificate), enroll: entryOf(wasm.randomBytes(8)), seal: entryOf(wasm.randomBytes(8)) });
+  return { identity, device, deviceId, certificate, account, logged };
+}
+
+/** The victim as the list of people shows them to whoever the malicious server answers: with the impostor's key and device. */
+export const shownAs = (victimId: string, impostor: ReturnType<typeof impostorOf>) => (user: ApiUser): ApiUser =>
+  user.id !== victimId
+    ? user
+    : {
+        ...user,
+        identity_key: toBase64(impostor.identity.publicKey),
+        profile: null,
+        devices: [{ ...user.devices[0]!, id: impostor.deviceId, certificate: toBase64(impostor.certificate), signature_key: toBase64(impostor.device.publicKey), enroll_proof: null, revoked_at: null }],
+      };
+
+/**
+ * What `GET /api/log` answers from a log of the server's own making, signed with its log key.
+ * `claimed` is how long it says the log is, which needn't be how much of it there is to give, and
+ * `most` the most records a page gives.
+ */
+export function logPageOf(entries: LogEntry[], era: number, seed: Uint8Array, path: string, claimed = entries.length, most = Infinity) {
+  const query = new URLSearchParams(path.slice(path.indexOf("?")));
+  const start = Number(query.get("era")) === era ? Math.min(Number(query.get("after")), entries.length) : 0;
+  const slice = entries.slice(start, start + Math.min(Number(query.get("limit")), most));
+  const tree = new Frontier();
+  for (const entry of entries.slice(0, start + slice.length)) tree.append(leafHash(entry.record));
+  const root = tree.root();
+  return {
+    era,
+    size: claimed,
+    head: { era, size: tree.size, root: b64(root), sig: b64(wasm.sign(seed, headInput(era, tree.size, root))) },
+    records: slice.map((entry, i) => ({ idx: start + i, record: b64(entry.record), body: entry.body ? b64(entry.body) : null })),
+  };
 }

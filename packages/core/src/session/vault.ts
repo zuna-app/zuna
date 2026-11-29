@@ -370,7 +370,7 @@ export abstract class SessionVault extends SessionLocal {
       const generation = this.identityState(user_id).trust_generation;
       if (generation > 0) trust[user_id] = generation;
     }
-    const log = this.headForManifest() ?? this.manifest?.log;
+    const log = this.headForManifest();
     const rosters = this.rostersForManifest();
     const bot = this.botForManifest() ?? this.manifest?.bot;
     return {

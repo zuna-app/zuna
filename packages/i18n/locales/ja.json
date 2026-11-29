@@ -754,6 +754,7 @@
   "errors.joinCallToWatch": "同時視聴するには通話に参加してください。",
   "errors.joinVoiceToPlay": "効果音を再生するにはボイスチャンネルに参加してください。",
   "errors.joinVoiceToWatch": "同時視聴するにはボイスチャンネルに参加してください。",
+  "errors.linkWaitsForServer": "サーバーの応答待ちのため、まだリンクを作成できません。",
   "errors.messagesCantBeSetTo": "メッセージが消えるまでの時間を短くしてください。",
   "errors.network": "サーバーに接続できませんでした。接続を確認してください。",
   "errors.noTelegramAccountIsLinked": "Telegram アカウントが連携されていません。",

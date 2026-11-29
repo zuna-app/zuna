@@ -848,6 +848,7 @@
   "errors.joinCallToWatch": "Dołącz do rozmowy, aby oglądać razem.",
   "errors.joinVoiceToPlay": "Dołącz do kanału głosowego, aby odtwarzać dźwięki.",
   "errors.joinVoiceToWatch": "Dołącz do kanału głosowego, aby oglądać razem.",
+  "errors.linkWaitsForServer": "Link czeka na odpowiedź serwera.",
   "errors.messagesCantBeSetTo": "Wybierz krótszy czas znikania wiadomości.",
   "errors.network": "Nie udało się połączyć z serwerem. Sprawdź połączenie.",
   "errors.noTelegramAccountIsLinked": "Nie połączono konta Telegrama.",

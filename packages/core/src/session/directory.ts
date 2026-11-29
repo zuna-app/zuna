@@ -1602,9 +1602,16 @@ export abstract class SessionDirectory extends SessionChains {
 
   // --- Heads, compared where the server can't change them ---
 
-  /** The newest signed head this device holds, for a message to carry or the manifest to keep. */
+  /**
+   * The newest signed head this device holds and counts, for a message to carry, a link to vouch
+   * for or the manifest to keep: where the log it took last came to, in this session or one before,
+   * as an era's log only grows, and a head from before is as good a floor as a fresh one for anyone
+   * held to it. None while the device hasn't held the head it came with (`unheld`): what it read
+   * then isn't taken, and nobody may be held to it.
+   */
   protected heldHead(): LogHead | null {
-    return this.logRead ? fromWire(this.logState().head) : null;
+    const state = this.logState();
+    return state.unheld ? null : fromWire(state.head);
   }
 
   /** What a message to a conversation carries of this device's head: only one newer than it last carried there, or a week on. */
@@ -1626,18 +1633,40 @@ export abstract class SessionDirectory extends SessionChains {
     return head && state.key ? { keyHash: logKeyHash(fromBase64(state.key)), era: head.era, size: head.size, root: head.root } : undefined;
   }
 
-  /** What the manifest says of the log: the key, and the head this device holds. */
+  /**
+   * The head a new link carries. A link with none gives whoever joins by it nothing to hold the
+   * server to, which is all its head is for, so a device that holds none reads the log first, and
+   * makes no link while it still has none. On an honest server it has one: the log is read as the
+   * app starts, and a head from a session before is kept.
+   */
+  protected async headForNewLink(): Promise<PinnedHead> {
+    if (!this.headForLink()) await this.syncLog().catch((error) => console.warn("[zuna] reading the log of keys", error));
+    const head = this.headForLink();
+    if (!head) throw new ApiError(0, "log_unread", t("errors.linkWaitsForServer"));
+    return head;
+  }
+
+  /**
+   * What the manifest says of the log: the key, and the newest head any of this account's devices
+   * held. That's this device's, unless the manifest already has a newer one, so a device that's
+   * behind, or has read nothing, never takes away a head the manifest had.
+   */
   protected headForManifest(): { key: string; era: number; size: number; root: string } | undefined {
     const state = this.logState();
     const head = this.heldHead();
-    return head && state.key ? { key: state.key, era: head.era, size: head.size, root: toBase64(head.root) } : undefined;
+    const said = this.manifest?.log;
+    if (!head || !state.key) return said;
+    if (said && (said.key !== state.key || said.era > head.era || (said.era === head.era && said.size > head.size))) return said;
+    return { key: state.key, era: head.era, size: head.size, root: toBase64(head.root) };
   }
 
-  /** Whether the manifest should be written only to carry a newer head: at most daily. */
-  protected manifestHeadBehind(held: { era: number; size: number } | undefined): boolean {
+  /** Whether the manifest should be written only to carry a newer head than it has: at most daily. */
+  protected manifestHeadBehind(held: { key?: string; era: number; size: number } | undefined): boolean {
     const head = this.heldHead();
     if (!head) return false;
-    if (!held || held.era !== head.era) return true;
+    if (!held) return true;
+    if (held.key !== undefined && held.key !== this.logState().key) return false;
+    if (held.era !== head.era) return held.era < head.era;
     if (held.size >= head.size) return false;
     const at = this.getKv<number>("log_manifest_at") ?? 0;
     return Date.now() - at >= HEAD_IN_MANIFEST_MS;

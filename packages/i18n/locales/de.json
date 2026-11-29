@@ -786,6 +786,7 @@
   "errors.joinCallToWatch": "Tritt dem Anruf bei, um gemeinsam zu schauen.",
   "errors.joinVoiceToPlay": "Tritt dem Sprachkanal bei, um Sounds abzuspielen.",
   "errors.joinVoiceToWatch": "Tritt dem Sprachkanal bei, um gemeinsam zu schauen.",
+  "errors.linkWaitsForServer": "Der Link wartet auf den Server.",
   "errors.messagesCantBeSetTo": "Wähle eine kürzere Zeit, bis Nachrichten verschwinden.",
   "errors.network": "Server nicht erreichbar. Prüfe deine Verbindung.",
   "errors.noTelegramAccountIsLinked": "Kein Telegram-Konto verknüpft.",

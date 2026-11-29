@@ -11,13 +11,12 @@
 
 import * as wasm from "@zuna/crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { Api, ApiError, type ApiUser } from "../src/api";
+import { Api, ApiError } from "../src/api";
 import { parseInviteLink } from "../src/account";
-import { createCertificate, newDeviceKey, newLastingKey, randomId } from "../src/crypto";
 import { equalBytes, fromUtf8, toBase64 } from "../src/encoding";
-import { Frontier, headInput, leafHash, parseLinkHead } from "../src/transparency";
+import { parseLinkHead } from "../src/transparency";
 import { TestApp, sleep, waitFor } from "./helpers";
-import { accountKeys, appendToLog, entryOf, harmless, logSeed, logSize, makeEntry, restoreLog, serverEntries, serverHead, truncateLog } from "./log-setup";
+import { appendToLog, harmless, impostorOf, logPageOf as pageOf, logSeed, logSize, makeEntry, restoreLog, serverEntries, serverHead, shownAs, truncateLog, type LogEntry as Entry } from "./log-setup";
 import { alice, apiOf, groupWith, open, person, securityEvents, sentAndSeen, server, sessionOf, startServer, warned } from "./security-setup";
 
 startServer({ perTest: true });
@@ -31,7 +30,6 @@ const LINK_WARNING = "differs from the record associated with your invite link";
 const MANIFEST_WARNING = "differs from what your other devices saw";
 const BACK_WARNING = "was rolled back, or the server is hiding part of it from this device";
 
-type Entry = { record: Uint8Array; body: Uint8Array | null };
 const about = (entry: { body: Uint8Array }): string => (JSON.parse(fromUtf8(entry.body)) as { user: string }).user;
 const rootOf = (app: TestApp): Uint8Array => sessionOf(app).account.core.rootPublic;
 const counts = (viewer: TestApp, someone: TestApp) => sessionOf(viewer).users.get(someone.userId)?.devices.get(someone.session.getSelf().deviceId)?.revoked === false;
@@ -43,49 +41,6 @@ async function readAgain(app: TestApp): Promise<void> {
   clearTimeout(session.logRetry);
   session.logRetry = null;
   await session.syncLog().catch(() => undefined);
-}
-
-/** What the malicious server says of `victim` to one device: an identity key and a device of its own making, under the victim's ID. */
-function impostorOf(victim: TestApp) {
-  const userId = victim.userId;
-  const identity = newLastingKey();
-  const device = newDeviceKey();
-  const deviceId = randomId();
-  const certificate = createCertificate(identity.secretKey, { userId, deviceId, signatureKey: device.publicKey, generation: 0 });
-  const username = victim.session.getSelf().username;
-  const account = makeEntry({ v: 1, t: "account", user: userId, username, ...accountKeys(identity.publicKey) });
-  const logged = makeEntry({ v: 1, t: "device", user: userId, device: deviceId, key: toBase64(device.publicKey), cert: entryOf(certificate), enroll: entryOf(wasm.randomBytes(8)), seal: entryOf(wasm.randomBytes(8)) });
-  return { identity, device, deviceId, certificate, account, logged };
-}
-
-/** The victim as the list of people shows them to whoever the malicious server answers: with the impostor's key and device. */
-const shownAs = (victimId: string, impostor: ReturnType<typeof impostorOf>) => (user: ApiUser): ApiUser =>
-  user.id !== victimId
-    ? user
-    : {
-        ...user,
-        identity_key: toBase64(impostor.identity.publicKey),
-        profile: null,
-        devices: [{ ...user.devices[0]!, id: impostor.deviceId, certificate: toBase64(impostor.certificate), signature_key: toBase64(impostor.device.publicKey), enroll_proof: null, revoked_at: null }],
-      };
-
-/**
- * What `GET /api/log` answers from a log of the server's own making, signed with its log key.
- * `claimed` is how long it says the log is, which needn't be how much of it there is to give.
- */
-function pageOf(entries: Entry[], era: number, seed: Uint8Array, path: string, claimed = entries.length) {
-  const query = new URLSearchParams(path.slice(path.indexOf("?")));
-  const start = Number(query.get("era")) === era ? Math.min(Number(query.get("after")), entries.length) : 0;
-  const slice = entries.slice(start, start + Number(query.get("limit")));
-  const tree = new Frontier();
-  for (const entry of entries.slice(0, start + slice.length)) tree.append(leafHash(entry.record));
-  const root = tree.root();
-  return {
-    era,
-    size: claimed,
-    head: { era, size: tree.size, root: toBase64(root), sig: toBase64(wasm.sign(seed, headInput(era, tree.size, root))) },
-    records: slice.map((entry, i) => ({ idx: start + i, record: toBase64(entry.record), body: entry.body ? toBase64(entry.body) : null })),
-  };
 }
 
 const MODES = {

@@ -7,6 +7,7 @@ import { botProofInput, botSetupLink, inviteLink, ownerKeyHash } from "../accoun
 import { checkEnvelope, frameSigned, lastingKeyFromSeed, randomId, readSigned, sealEnvelope } from "../crypto";
 import { equalBytes, fromBase64, toBase64, toBase64Url } from "../encoding";
 import { decodeFrameData } from "../socket";
+import type { PinnedHead } from "../transparency";
 import { openSoundDetails, sealSoundDetails } from "../soundboard";
 import { prepareSound, readWav } from "../sounds";
 import { parseEmoteRef, parsePlay, parseSoundDetails } from "../validate";
@@ -199,12 +200,14 @@ export abstract class SessionServer extends SessionChannels {
   }
 
   async createInvite(maxUses: number, expiresInSeconds: number): Promise<string> {
+    // Before the server makes it, as a link with no head isn't made.
+    const head = await this.headForNewLink();
     const { code } = await this.api.createInvite(maxUses, expiresInSeconds);
-    return inviteLink(this.account.serverUrl, code, this.account.core.communityKey, this.account.pin, this.headForLink());
+    return inviteLink(this.account.serverUrl, code, this.account.core.communityKey, this.account.pin, head);
   }
 
-  linkForInvite(code: string): string {
-    return inviteLink(this.account.serverUrl, code, this.account.core.communityKey, this.account.pin, this.headForLink());
+  async linkForInvite(code: string): Promise<string> {
+    return inviteLink(this.account.serverUrl, code, this.account.core.communityKey, this.account.pin, await this.headForNewLink());
   }
 
   revokeInvite(code: string): Promise<unknown> {
@@ -279,20 +282,22 @@ export abstract class SessionServer extends SessionChannels {
    */
   async createBot(input: { username: string; name?: string; listed?: boolean; add?: BotAdd; files?: boolean }): Promise<{ bot: BotView; link: string }> {
     const listed = input.listed ?? false;
+    const head = await this.headForNewLink();
     const created = await this.api.createBot({ username: input.username, listed, add: listed ? (input.add ?? "owner") : "owner", files: input.files ?? true });
     if (created.bot.owner_id !== this.account.userId || created.bot.username.toLowerCase() !== input.username.toLowerCase()) {
       throw new Error(t("errors.theBotWasntCreatedBecause"));
     }
-    return { bot: this.botView(created.bot), link: this.setupLinkFor(created.bot, created.code, input.name) };
+    return { bot: this.botView(created.bot), link: this.setupLinkFor(created.bot, created.code, head, input.name) };
   }
 
   /** A new setup link for a bot that hasn't been set up yet, which ends the one before. */
   async newBotLink(botId: string): Promise<string> {
+    const head = await this.headForNewLink();
     const renewed = await this.api.renewBotSetup(botId);
-    return this.setupLinkFor(renewed.bot, renewed.code);
+    return this.setupLinkFor(renewed.bot, renewed.code, head);
   }
 
-  protected setupLinkFor(bot: ApiBot, code: string, name?: string): string {
+  protected setupLinkFor(bot: ApiBot, code: string, head: PinnedHead, name?: string): string {
     // A lasting key the link carries the seed of, so it's 32 bytes there.
     const seed = wasm.randomBytes(32);
     const keys = lastingKeyFromSeed(seed);
@@ -310,7 +315,7 @@ export abstract class SessionServer extends SessionChannels {
       ownerKeyHash: ownerKeyHash(this.account.core.rootPublic),
       listed: view.listed,
       add: view.add,
-    }, this.headForLink());
+    }, head);
   }
 
   /**

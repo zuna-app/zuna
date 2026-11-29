@@ -313,7 +313,7 @@ export abstract class SessionBase {
   protected abstract loggedRoot(userId: string): Uint8Array | null;
   protected abstract syncLogIfBehind(since: number): Promise<void>;
   protected abstract headForManifest(): { key: string; era: number; size: number; root: string } | undefined;
-  protected abstract manifestHeadBehind(held: { era: number; size: number } | undefined): boolean;
+  protected abstract manifestHeadBehind(held: { key?: string; era: number; size: number } | undefined): boolean;
   protected abstract noteManifestHeadWritten(): void;
   protected abstract takeManifestHead(log: { key: string; era: number; size: number; root: string }): void;
   protected abstract sealKeyOf(device: ApiDevice, key: Uint8Array): Uint8Array | null;

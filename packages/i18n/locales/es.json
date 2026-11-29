@@ -786,6 +786,7 @@
   "errors.joinCallToWatch": "Únete a la llamada para ver el video con los demás.",
   "errors.joinVoiceToPlay": "Únete al canal de voz para reproducir sonidos.",
   "errors.joinVoiceToWatch": "Únete al canal de voz para ver el video con los demás.",
+  "errors.linkWaitsForServer": "El enlace está a la espera del servidor.",
   "errors.messagesCantBeSetTo": "Elige un plazo más corto para que desaparezcan los mensajes.",
   "errors.network": "No se pudo acceder al servidor. Revisa tu conexión.",
   "errors.noTelegramAccountIsLinked": "No hay una cuenta de Telegram vinculada.",
