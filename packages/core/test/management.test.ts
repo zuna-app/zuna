@@ -170,7 +170,7 @@ describe("running a server", () => {
     expect(await alice.client.serverInfo(server.url)).toMatchObject({ registration: expect.any(String), name: expect.any(String) });
     const link = await alice.session.createInvite(1, 3600);
     const code = (await alice.session.invites()).find((invite) => link.includes(encodeURIComponent(invite.code)))!.code;
-    expect(alice.session.linkForInvite(code)).toBe(link);
+    expect(await alice.session.linkForInvite(code)).toBe(link);
     const { bot, link: first } = await alice.session.createBot({ username: "later_bot" });
     const second = await alice.session.newBotLink(bot.id);
     expect(second).not.toBe(first);
