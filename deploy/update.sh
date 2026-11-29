@@ -48,6 +48,9 @@
 #                        as postgres://zuna:password@localhost/zuna, which is kept
 #                        only in /etc/zuna/zuna.env, or "" for SQLite again
 #                        (default: SQLite, in /var/lib/zuna)
+#   --database-url-file FILE  the same, with the address read from the first line
+#                        of FILE, or from ZUNA_DATABASE_URL in the environment,
+#                        so that its password isn't on a command line
 #   --listen ADDRESS     where the proxy reaches them (default 127.0.0.1, for a
 #                        proxy on this machine; this machine's private address,
 #                        or 0.0.0.0 for every address, for a proxy on another)
@@ -192,6 +195,13 @@ RELAYS_GIVEN=0
 WEB_SERVER_GIVEN=0
 DATABASE_URL=""
 DATABASE_URL_GIVEN=0
+# The database's address can hold a password, so it may come from the environment,
+# where deploy/install.sh puts it, rather than from a command line, which anyone on
+# the machine can read. It's taken out of the environment, so that nothing this
+# runs, such as the builds, has it, and handed only to this script run again.
+DATABASE_URL_ENV="${ZUNA_DATABASE_URL:-}"
+unset ZUNA_DATABASE_URL
+if [ -n "$DATABASE_URL_ENV" ]; then DATABASE_URL="$DATABASE_URL_ENV"; DATABASE_URL_GIVEN=1; SERVER_CHANGED=1; fi
 while [ $# -gt 0 ]; do
   case "$1" in
     --server) SERVER_DOMAIN="${2:?--server needs a domain}"; SERVER_CHANGED=1; VOICE_CHANGED=1; shift 2 ;;
@@ -204,6 +214,11 @@ while [ $# -gt 0 ]; do
     --apns-key-id) APNS_KEY_ID="${2:?--apns-key-id needs an ID}"; RELAY_CHANGED=1; shift 2 ;;
     --push-relays) PUSH_RELAYS="${2:?--push-relays needs a list}"; RELAYS_GIVEN=1; SERVER_CHANGED=1; shift 2 ;;
     --database-url) DATABASE_URL="${2?--database-url needs an address}"; DATABASE_URL_GIVEN=1; SERVER_CHANGED=1; shift 2 ;;
+    --database-url-file)
+      [ -r "${2:?--database-url-file needs a file}" ] || { echo "Error: can't read $2" >&2; exit 1; }
+      DATABASE_URL="$(head -n 1 "$2" | tr -d '\r')"
+      [ -n "$DATABASE_URL" ] || { echo "Error: $2 has no address on its first line" >&2; exit 1; }
+      DATABASE_URL_GIVEN=1; SERVER_CHANGED=1; shift 2 ;;
     --listen) LISTEN="${2:?--listen needs an address}"; SERVER_CHANGED=1; RELAY_CHANGED=1; WEB_CHANGED=1; shift 2 ;;
     --trusted-proxies) TRUSTED_PROXIES="${2:?--trusted-proxies needs a list}"; SERVER_CHANGED=1; RELAY_CHANGED=1; WEB_CHANGED=1; shift 2 ;;
     --behind-cloudflare) BEHIND_CLOUDFLARE="${2:?--behind-cloudflare needs on or off}"; SERVER_CHANGED=1; RELAY_CHANGED=1; WEB_CHANGED=1; shift 2 ;;
@@ -380,7 +395,7 @@ if [ -t 1 ] && [ "${ZUNA_STEPS:-}" != 1 ] && [ "$VERBOSE" = 0 ]; then
   # From where this was started, where any files its options name are, in a session of
   # its own, so that stopping this stops all of it.
   cd "$START_DIR"
-  setsid env ZUNA_STEPS=1 "$SRC/deploy/update.sh" "${ARGS[@]}" >>"$LOG" 2>&1 </dev/null &
+  ZUNA_DATABASE_URL="$DATABASE_URL_ENV" setsid env ZUNA_STEPS=1 "$SRC/deploy/update.sh" "${ARGS[@]}" >>"$LOG" 2>&1 </dev/null &
   child=$!
   cd /
   trap 'kill -TERM -- "-$child" 2>/dev/null; [ "$LIVE" = 1 ] && printf "\e[?25h"; printf "%s\n  Stopped. What it did so far is in %s.\n" "$C_CLEAR" "$LOG"; exit 130' INT TERM
@@ -575,7 +590,7 @@ if [ "$PULL" = 1 ]; then
     echo "This script changed; running the new version"
     # From where this one started, where any files its options name are.
     cd "$START_DIR"
-    exec "$SRC/deploy/update.sh" "${ARGS[@]}" --no-pull
+    ZUNA_DATABASE_URL="$DATABASE_URL_ENV" exec "$SRC/deploy/update.sh" "${ARGS[@]}" --no-pull
   fi
 fi
 VERSION="$(as_owner git -C "$SRC" describe --tags --always --dirty)"

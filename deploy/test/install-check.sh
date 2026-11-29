@@ -18,6 +18,9 @@
 #             nothing new, which builds and restarts nothing
 #   prompts   Debian: Ctrl+C at a question, and no terminal
 #   uninstall Debian: run again where Zuna is, uninstalling it with its data
+#   postgres  Debian, with PostgreSQL, on nightly: the database's address from a
+#             file, whose password goes nowhere but /etc/zuna/zuna.env: not in a
+#             log, nor in any command line while it runs
 #   certbot   Ubuntu, with nginx: adds a site, with a certificate from certbot
 #   apache    Fedora, with Apache, firewalld and SELinux: adds a site, with certbot
 #   ip        Fedora, by IP address: the server's own certificate, by its pin
@@ -32,14 +35,14 @@ OUT="$(mktemp -d)"
 DOMAIN=chat.zuna.test
 PEBBLE=v2.10.1
 ACME=(ZUNA_INSTALL_ACME_CA=https://localhost:14000/dir ZUNA_INSTALL_ACME_ROOT=/opt/pebble/certs/pebble.minica.pem)
-ALL=(caddy manual update prompts uninstall certbot apache ip nat relay)
+ALL=(caddy manual update prompts uninstall postgres certbot apache ip nat relay)
 
 command -v limactl >/dev/null || { echo "This needs Lima: brew install lima" >&2; exit 1; }
 command -v expect >/dev/null || { echo "This needs expect." >&2; exit 1; }
 
 machine() {
   case "$1" in
-    caddy | manual | update | prompts | uninstall) echo debian ;;
+    caddy | manual | update | prompts | uninstall | postgres) echo debian ;;
     certbot) echo ubuntu ;;
     apache | ip | nat | relay) echo fedora ;;
   esac
@@ -292,6 +295,49 @@ EOF
   grep -qF $'\e[?25h' "$log" || echo "the cursor wasn't shown again"
   in_vm debian sh -c 'setsid /opt/zuna/deploy/install.sh </dev/null' >>"$log" 2>&1 && echo "it ran without a terminal"
   grep -q "it needs a terminal" "$log" || echo "without a terminal, it didn't say it needs one"
+}
+
+scenario_postgres() {
+  local log="$OUT/postgres.log" password
+  password="zuna-check-$(LC_ALL=C tr -dc a-f0-9 </dev/urandom | head -c 24)"
+  fresh debian
+  # The role's password goes to psql on its standard input, so that it's on no command
+  # line here either, and the watch looks for it with grep -f, which names only its file.
+  in_vm debian sh -s "$password" <<'EOF' || { echo "PostgreSQL couldn't be set up"; return; }
+set -eu
+password="$1"
+export PGOPTIONS="-c client_min_messages=warning"
+command -v pg_ctlcluster >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q postgresql >/dev/null 2>&1
+systemctl start postgresql
+cd /
+runuser -u postgres -- dropdb --if-exists zuna
+runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 <<SQL
+DROP ROLE IF EXISTS zuna;
+CREATE ROLE zuna LOGIN PASSWORD '$password';
+CREATE DATABASE zuna OWNER zuna;
+SQL
+install -m 0600 /dev/null /root/zuna-check-password
+printf '%s\n' "$password" >/root/zuna-check-password
+install -m 0600 /dev/null /root/zuna-check-database
+printf 'postgres://zuna:%s@localhost/zuna\n' "$password" >/root/zuna-check-database
+rm -f /root/zuna-check-seen /root/zuna-check-stop
+setsid sh -c 'until [ -e /root/zuna-check-stop ]; do ps -eo args | grep -F -f /root/zuna-check-password >>/root/zuna-check-seen; sleep 0.2; done' </dev/null >/dev/null 2>&1 &
+EOF
+  install_with debian "$log" --domain "$DOMAIN" --proxy auto --database-url-file /root/zuna-check-database --channel nightly --yes ||
+    echo "the installer failed"
+  in_vm debian touch /root/zuna-check-stop
+  sleep 1
+  answered "https://$DOMAIN" "$log" || echo "the server didn't answer with its data in PostgreSQL"
+  in_vm debian sh -c 'cd / && runuser -u postgres -- psql -tAq -d zuna -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()"' |
+    grep -qv '^0$' || echo "the server made no tables in PostgreSQL"
+  in_vm debian grep -qxF "ZUNA_DATABASE_URL=postgres://zuna:$password@localhost/zuna" /etc/zuna/zuna.env ||
+    echo "/etc/zuna/zuna.env doesn't have the database's address"
+  [ "$(in_vm debian stat -c '%a %U' /etc/zuna/zuna.env)" = "600 root" ] || echo "someone other than root can read /etc/zuna/zuna.env"
+  grep -qF "$password" "$log" && echo "the installer printed the database's password"
+  in_vm debian grep -qsrF -f /root/zuna-check-password /var/log/zuna-install.log /var/log/zuna-update.log /etc/zuna/update.conf /etc/systemd/system &&
+    echo "the database's password is in a log or a file other than /etc/zuna/zuna.env"
+  in_vm debian test -e /root/zuna-check-seen || echo "nothing watched the command lines"
+  in_vm debian test -s /root/zuna-check-seen && echo "the database's password was on a command line: $(in_vm debian head -c 300 /root/zuna-check-seen)"
 }
 
 scenario_certbot() {

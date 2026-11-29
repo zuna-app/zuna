@@ -198,7 +198,7 @@ Then give the server its address in `ZUNA_DATABASE_URL`, and it makes the tables
 ZUNA_DATABASE_URL=postgres://zuna:password@localhost/zuna
 ```
 
-- **From source on Linux,** run the script with `--database-url postgres://…`. It keeps the address only in `/etc/zuna/zuna.env`, which only root reads.
+- **From source on Linux,** run the script with `--database-url postgres://…`, or, so that the password isn't on a command line, which anyone on the machine can read while it runs, with `--database-url-file FILE`, whose first line is the address, or with the address in `ZUNA_DATABASE_URL` (through `sudo`, with `--preserve-env=ZUNA_DATABASE_URL`). It keeps the address only in `/etc/zuna/zuna.env`, which only root reads.
 - **On another machine,** add `?sslmode=verify-full`, so that the connection is encrypted and the database's certificate checked, with `&sslrootcert=/path/to/ca.crt` if your own authority signed it. Without `sslmode`, it's encrypted only if the database offers it, and nothing is checked.
 - **In a database other programs use,** give Zuna a schema of its own with `?search_path=zuna`, which it makes if it may.
 

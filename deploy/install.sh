@@ -29,6 +29,9 @@
 #   --public-ip ADDRESS  the address calls' media reaches this machine at, when the
 #                        domain doesn't point straight at it
 #   --database-url URL   keep the server's data in PostgreSQL (docs/SELF_HOSTING.md)
+#   --database-url-file FILE  the same, with the address read from the first line
+#                        of FILE, or from ZUNA_DATABASE_URL in the environment,
+#                        so that its password isn't on a command line
 #   --channel stable|nightly  run stable releases, or main's newest commit, which has
 #                        every change first and is tested less (default stable).
 #                        Until the first stable release, stable starts on main's
@@ -64,7 +67,11 @@ KEY=""
 CLOUDFLARE_MODE=""
 CLOUDFLARE_FOUND=0
 PUBLIC_IP=""
-DATABASE_URL=""
+# The database's address can hold a password, so it may come from the environment
+# or a file rather than a command line, which anyone on the machine can read. It's
+# taken out of the environment, so that only deploy/update.sh is given it.
+DATABASE_URL="${ZUNA_DATABASE_URL:-}"
+unset ZUNA_DATABASE_URL
 CHANNEL=""
 AUTO_UPDATE=""
 FIREWALL=1
@@ -84,6 +91,11 @@ while [ $# -gt 0 ]; do
     --cloudflare) CLOUDFLARE_MODE="${2:?--cloudflare needs strict, full or flexible}"; shift 2 ;;
     --public-ip) PUBLIC_IP="${2:?--public-ip needs an address}"; PUBLIC_IP_GIVEN=1; shift 2 ;;
     --database-url) DATABASE_URL="${2:?--database-url needs an address}"; shift 2 ;;
+    --database-url-file)
+      [ -r "${2:?--database-url-file needs a file}" ] || { echo "Can't read $2" >&2; exit 1; }
+      DATABASE_URL="$(head -n 1 "$2" | tr -d '\r')"
+      [ -n "$DATABASE_URL" ] || { echo "$2 has no address on its first line" >&2; exit 1; }
+      shift 2 ;;
     --channel) CHANNEL="${2:?--channel needs stable or nightly}"; shift 2 ;;
     --auto-update) AUTO_UPDATE="${2:?--auto-update needs on or off}"; shift 2 ;;
     --no-firewall) FIREWALL=0; shift ;;
@@ -1158,17 +1170,19 @@ run_update() {
     # Behind Cloudflare, a request from it is from whoever it names.
     if [ "$CLOUDFLARE_FOUND" = 1 ]; then args+=(--behind-cloudflare on); else args+=(--behind-cloudflare off); fi
   fi
-  [ -n "$DATABASE_URL" ] && args+=(--database-url "$DATABASE_URL")
   args+=(--channel "$CHANNEL" --auto-update "$AUTO_UPDATE")
   if [ "$DRY" = 1 ]; then
     say "$SRC/deploy/update.sh ${args[*]}"
+    [ -n "$DATABASE_URL" ] && say "with the database's address in ZUNA_DATABASE_URL"
     return
   fi
   local offset pid status=0 current="" frame=0 began=$SECONDS labels=() shown=0
   printf '\n### deploy/update.sh %s\n' "${args[*]}" >>"$LOG"
   offset=$(($(stat -c %s "$LOG") + 1))
-  # In a session of its own, so that stopping this stops the whole build.
-  setsid "$SRC/deploy/update.sh" "${args[@]}" >>"$LOG" 2>&1 &
+  # In a session of its own, so that stopping this stops the whole build. The database's
+  # address goes in its environment, which only root reads, rather than on its command
+  # line, which everyone does, and so stays out of the log too. Empty is none.
+  ZUNA_DATABASE_URL="$DATABASE_URL" setsid "$SRC/deploy/update.sh" "${args[@]}" >>"$LOG" 2>&1 &
   pid=$!
   CHILD=$pid
   [ "$LIVE" = 1 ] && printf '\e[?25l'
