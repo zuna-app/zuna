@@ -10,3 +10,5 @@ apps/desktop/patches/*.patch -text
 # Applied to LiveKit's checkout, whose files end their lines in LF, and read by sh (deploy/livekit/build.sh).
 deploy/livekit/zuna.patch -text
 deploy/livekit/version text eol=lf
+# The landing page, zuna.chat, is left out of GitHub's language bar.
+apps/site/** linguist-vendored
