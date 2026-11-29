@@ -25,7 +25,7 @@ It does nothing against a program running as the person while Zuna is unlocked, 
 1. **An option, off by default.** The iPhone's lock is always on and stays so. This is a new prompt and a new setting, so it's a third exception to "Security fixes may not add a step, prompt or setting" in `CLAUDE.md`: write it there, with the date, in the commit that adds the setting.
 2. **Account passwords, as on the iPhone, and no new passphrase.** Each account whose password the app was given gets a copy of the device key sealed with that password, and any of them unlocks. The cost: a copy of the disk then lets someone guess that account's password, at Argon2id's price for each guess, as a copy of the server's data does. The owner hasn't confirmed this one: it follows the iPhone, and a separate passphrase for the device was the other way.
 3. **The native app's wizard asks,** when the first server is added. Skipping leaves it off, and it's turned on later in Settings. The web has no question in its wizard (a Known gap in `.agents/FEATURE_PARITY.md`, unless the owner wants it there too).
-4. **Asked each time the app starts,** in the first version. The iPhone asks once after each restart by keeping the key in the Keychain marked with the boot session, which its hardware protects. A copy on a computer's disk marked the same way would be read by exactly the person this is for, so on the desktop the key may wait between starts only in memory ("Once for each login", the last step). The web asks at every load: `sessionStorage` is written to disk when a browser restores a session.
+4. **Asked each time the app starts,** and at every load of the web app, by the owner's decision of 2026-11-29: not once after a restart, as the iPhone asks. The iPhone keeps the unlocked key in the Keychain marked with the boot session, which its hardware protects. A copy on a computer's disk marked the same way would be read by exactly the person this is for, so the unlocked key is kept nowhere but the running app's memory, and never in `sessionStorage`, which a browser writes to disk when it restores a session.
 5. **Two layers on the desktop.** The lock's file is sealed by the system as the device key is today (`seal` in `device_key.rs`), so opening it takes the system's password and the account's. The web has the password's layer alone.
 6. **The proxy's password stays as it is,** sealed by the system alone. It's needed before any account, and updates are checked through it while the app is locked, which keeps "an installed build must always be able to update".
 7. **Nothing is taken off on a server's word.** An account's copy goes only when the person signs out of it, leaves or deletes it on this device, never for a sign-out a server forced.
@@ -112,17 +112,5 @@ One small commit each, pushed, with its checks run first:
 5. `desktop`: the setting, and accounts' events.
 6. `desktop`: the wizard's question.
 7. `web`: all of the web's part, with its check.
-8. `desktop`: once for each login, below.
 
 Steps 4 to 7 each add something a person sees, so each carries its texts, its docs and its parity rows.
-
-## Once for each login (last, and only if it checks out)
-
-The owner asked for the password once after a restart, not at every start of the app. That holds only if the unlocked key waits somewhere that is never written to disk:
-
-- **Windows:** a generic credential written with `CRED_PERSIST_SESSION` (`CredWriteW`), which Windows keeps for the logon session and not on disk. Check that it reads back in the same session, is gone after signing out, and that nothing of it reaches `%APPDATA%\Microsoft\Credentials`.
-- **Linux:** the kernel's user keyring (`add_key` and `keyctl`, or the `linux-keyutils` crate), which lives in kernel memory. Check how long it lasts with `systemd --user` and lingering, and that it's gone after a restart.
-- **macOS:** nothing found that isn't a file. The app there keeps running with its window closed, so it asks at each start, which is rare.
-- **The web:** every load.
-
-Each start then reads that place first, and asks only when it's empty. Quit doesn't empty it; "Lock now" in the tray could, and isn't in this plan.
