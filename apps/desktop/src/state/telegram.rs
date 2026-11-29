@@ -349,6 +349,22 @@ mod tests {
     }
 
     #[gpui::test]
+    fn ready_before_the_servers_are_loaded_leaves_the_place_to_open_on(cx: &mut TestAppContext) {
+        // It once took the front while nothing was shown yet, and kept that as where they'd been.
+        let app = started_before_telegram(cx, "telegram-before-servers");
+        app.update(cx, |state, _| {
+            state.phase = crate::state::Phase::Booting;
+            state.active_server = None;
+            state.settings.last_server = Some("server-left".into());
+        });
+        step(&app, cx, json!({ "step": "starting" }));
+        step(&app, cx, json!({ "step": "ready" }));
+        assert!(app.read(cx, |state| state.servers.contains_key(SERVER_ID)), "it's in the rail");
+        assert_eq!(app.read(cx, |state| state.active_server.clone()), None);
+        assert_eq!(app.read(cx, |state| state.settings.last_server.clone()).as_deref(), Some("server-left"));
+    }
+
+    #[gpui::test]
     fn unlinking_says_when_telegram_couldnt_be_told(cx: &mut TestAppContext) {
         let app = App::open(cx, &world("telegram-unlinking", true));
         assert!(app.read(cx, |state| state.servers.contains_key(SERVER_ID)));

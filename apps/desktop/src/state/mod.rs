@@ -700,6 +700,9 @@ impl AppState {
             .ok();
             this.update(cx, |state, cx| {
                 state.order = entries.iter().map(|entry| entry.id.clone()).collect();
+                // Telegram's account, ready while the servers were loading, stays in the rail.
+                let added: Vec<String> = state.servers.keys().filter(|id| !state.order.contains(id)).cloned().collect();
+                state.order.extend(added);
                 // Where the person was when the app last ran, if it's still here.
                 let last = state.settings.last_server.clone().filter(|id| state.order.contains(id));
                 state.active_server = last.or_else(|| entries.first().map(|entry| entry.id.clone()));
@@ -729,7 +732,10 @@ impl AppState {
                 state.servers.insert(server_id.clone(), loaded);
                 state.order = entries.iter().map(|entry| entry.id.clone()).collect();
                 let remembered = state.settings.last_server.as_deref() == Some(server_id.as_str()) && state.active().is_none_or(|server| server.active_key.is_none());
-                if joined || remembered || state.active().is_none() {
+                // Nothing is shown yet while the app is starting, and what it opens on then is the
+                // boot's to choose, which keeps where the person was.
+                let nothing_shown = state.active().is_none() && !state.phase.starting();
+                if joined || remembered || nothing_shown {
                     state.active_server = Some(server_id.clone());
                     state.remember_server();
                 }
