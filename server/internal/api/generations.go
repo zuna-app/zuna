@@ -288,19 +288,27 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, sess *stor
 		writeFailure(w, err)
 		return
 	}
-	// The same rotation sent again, by a device that never heard the answer.
 	if current != body.ExpectedGeneration {
-		links, err := s.db.IdentityLinks(r.Context(), sess.UserID, body.ExpectedGeneration, 1)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		if len(links) == 1 && bytes.Equal(links[0].Payload, body.Link.Payload) {
-			writeOK(w)
-			return
-		}
-		writeFailure(w, &store.GenerationConflictError{Current: current})
+		s.staleRotation(w, r, sess.UserID, body.ExpectedGeneration, current, body.Link.Payload)
 		return
+	}
+	// What's read from here on, the slots and the sign-in material, may be a newer
+	// generation's, if another rotation went through since the head was read, and a
+	// rotation built for an older one has lost, which its device starts again from: it
+	// mustn't be told it isn't valid, which its device gives up on for good. Only a
+	// rotation changes those, under a generation that only goes up, so a refusal stands
+	// when the generation read again is still the one this rotation was built for.
+	lost := func() bool {
+		now, _, _, err := s.db.Head(r.Context(), sess.UserID)
+		switch {
+		case err != nil:
+			writeFailure(w, err)
+		case now != body.ExpectedGeneration:
+			s.staleRotation(w, r, sess.UserID, body.ExpectedGeneration, now, body.Link.Payload)
+		default:
+			return false
+		}
+		return true
 	}
 	if !checkLink(payload, body.Link, sess.UserID, sess.DeviceID, body.ExpectedGeneration, head, previous) {
 		writeError(w, http.StatusBadRequest, "bad_request", "This key rotation doesn't follow the previous one.")
@@ -319,7 +327,9 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, sess *stor
 	slots, replaced, ok := nextSlots(stored, body.Slots)
 	if !ok || replaced["password"] != (body.Password != nil) || replaced["recovery"] != (body.Recovery != nil) ||
 		subtle.ConstantTimeCompare(slotsHash(slots), payload.SlotsHash) != 1 {
-		writeError(w, http.StatusBadRequest, "bad_request", "That rotation isn't valid.")
+		if !lost() {
+			writeError(w, http.StatusBadRequest, "bad_request", "That rotation isn't valid.")
+		}
 		return
 	}
 
@@ -361,7 +371,9 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, sess *stor
 		proved := subtle.ConstantTimeCompare(saltedHash(creds.AuthSalt, p.CurrentAuthKey), creds.AuthHash) == 1 ||
 			subtle.ConstantTimeCompare(saltedHash(creds.RecoverySalt, p.RecoveryAuthKey), creds.RecoveryHash) == 1
 		if !proved {
-			writeError(w, http.StatusForbidden, "invalid_credentials", "Your current password isn't correct.")
+			if !lost() {
+				writeError(w, http.StatusForbidden, "invalid_credentials", "Your current password isn't correct.")
+			}
 			return
 		}
 		if !validKDF(p.KDF) || len(p.AuthKey) != 32 {
@@ -373,7 +385,9 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, sess *stor
 	}
 	if c := body.Recovery; c != nil {
 		if subtle.ConstantTimeCompare(saltedHash(creds.AuthSalt, c.CurrentAuthKey), creds.AuthHash) != 1 {
-			writeError(w, http.StatusForbidden, "invalid_credentials", "Your current password isn't correct.")
+			if !lost() {
+				writeError(w, http.StatusForbidden, "invalid_credentials", "Your current password isn't correct.")
+			}
 			return
 		}
 		if len(c.RecoveryAuthKey) != 32 {
@@ -400,6 +414,22 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, sess *stor
 	s.hub.ToUsersExcept([]string{sess.UserID}, sess.DeviceID, Event{Type: "account", Data: map[string]int64{"generation": payload.Gen}})
 	s.broadcastUser(r, sess.UserID)
 	writeOK(w)
+}
+
+// staleRotation answers a rotation built for a generation the account has moved past:
+// the same one sent again, by a device that never heard the answer, went through, and
+// any other lost.
+func (s *Server) staleRotation(w http.ResponseWriter, r *http.Request, userID string, expected, current int64, payload []byte) {
+	links, err := s.db.IdentityLinks(r.Context(), userID, expected, 1)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if len(links) == 1 && bytes.Equal(links[0].Payload, payload) {
+		writeOK(w)
+		return
+	}
+	writeFailure(w, &store.GenerationConflictError{Current: current})
 }
 
 func (s *Server) handleBundles(w http.ResponseWriter, r *http.Request, sess *store.Session) {

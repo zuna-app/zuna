@@ -283,6 +283,8 @@ A recovery sign-in makes its device first, then changes the password in the rota
 
 The server accepts one rotation per generation, and refuses the other with `409 stale_generation`, as it does for commits (`stale_epoch`).
 
+That holds for one that lost to a rotation that replaced a slot or changed the password, which reads the account's slots and sign-in material after its generation and so may read the winner's. Before refusing a rotation as not valid, or its proof of the password as wrong, the server reads the generation again, and answers `409` if it moved (`handleRotate` in `api/generations.go`): `400` is final to the device that sent it, and the rotation would be dropped.
+
 The loser discards its intent, follows the winner's link like any other device, and then checks whether what it wanted is done: is the device it removed gone from the list, and does the slot it replaced match? If not, it rotates again on top. Its new password is safe in this: the password-change request failed as a whole, so it's sent again.
 
 Devices changing during a rotation:
