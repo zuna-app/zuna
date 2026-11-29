@@ -2038,7 +2038,10 @@ export class TelegramSession {
     const chatId = this.chatOf(groupId);
     const chat = this.chats.get(chatId)!;
     if (seq <= (idOf(chat.last_read_inbox_message_id) ?? 0)) return;
-    await this.engine.request({ "@type": "viewMessages", chat_id: chatId, message_ids: [seq], source: { "@type": "messageSourceChatHistory" }, force_read: true }).catch(() => undefined);
+    // Telegram reads a mention only when its own message is viewed, so one read past goes with it,
+    // or its "@" would stay on the chat with nothing left to jump to.
+    const mentions = int(chat.unread_mention_count, 0, 1_000_000, 0) > 0 ? (await this.findMentions(chatId)).filter((id) => id < seq) : [];
+    await this.engine.request({ "@type": "viewMessages", chat_id: chatId, message_ids: [...mentions, seq], source: { "@type": "messageSourceChatHistory" }, force_read: true }).catch(() => undefined);
   }
 
   async markChatRead(key: string): Promise<void> {
@@ -2053,14 +2056,23 @@ export class TelegramSession {
   /** The unread messages that mention this account in a group, oldest first, for jumping to each. */
   async unreadMentions(groupId: string, after = 0): Promise<{ id: string; seq: number }[]> {
     const chatId = this.chatOf(groupId);
+    const found = await this.findMentions(chatId);
+    // One in what's already read was passed over, as reading the chat didn't view it: it's read now,
+    // so that its "@" goes from the list.
+    const passed = found.filter((id) => id <= after);
+    if (passed.length > 0) void this.engine.request({ "@type": "viewMessages", chat_id: chatId, message_ids: passed, source: { "@type": "messageSourceChatHistory" }, force_read: true }).catch(() => undefined);
+    return found.filter((id) => id > after).map((id) => ({ id: String(id), seq: id }));
+  }
+
+  /** The IDs of a chat's messages that mention this account and aren't read, oldest first. */
+  private async findMentions(chatId: number): Promise<number[]> {
     const found = await this.engine
       .request({ "@type": "searchChatMessages", chat_id: chatId, topic_id: null, query: "", sender_id: null, from_message_id: 0, offset: 0, limit: 100, filter: { "@type": "searchMessagesFilterUnreadMention" } })
       .catch(() => null);
     return list(found?.messages, 100)
       .map((message) => idOf((message as TdObject).id))
-      .filter((id): id is number => !!id && id > after)
-      .sort((a, b) => a - b)
-      .map((id) => ({ id: String(id), seq: id }));
+      .filter((id): id is number => !!id)
+      .sort((a, b) => a - b);
   }
 
   /** A mention jumped to is read, as Telegram counts it. */

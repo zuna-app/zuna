@@ -446,10 +446,25 @@ describe("what changes in a chat", () => {
     ]);
     expect(engine.requests("searchChatMessages").at(-1)).toMatchObject({ chat_id: GROUP, filter: { "@type": "searchMessagesFilterUnreadMention" } });
     session.markMentionSeen(String(GROUP), "20");
-    await until(() => engine.requests("viewMessages").length === 1, "the mention read");
-    expect(engine.requests("viewMessages")[0]).toMatchObject({ chat_id: GROUP, message_ids: [20], force_read: true });
+    await until(() => engine.requests("viewMessages").some((request) => (request.message_ids as number[])[0] === 20), "the mention read");
+    expect(engine.requests("viewMessages")).toEqual([
+      expect.objectContaining({ chat_id: GROUP, message_ids: [10], force_read: true }),
+      expect.objectContaining({ chat_id: GROUP, message_ids: [20], force_read: true }),
+    ]);
     engine.refuse("searchChatMessages", "INTERNAL", 500);
     expect(await session.unreadMentions(String(GROUP))).toEqual([]);
+  });
+
+  it("reads the mentions it reads past, and one passed over before when it's looked for", async () => {
+    const { engine, session } = await ready();
+    engine.emit({ "@type": "updateChatUnreadMentionCount", chat_id: GROUP, unread_mention_count: 2 });
+    engine.answer("searchChatMessages", { "@type": "foundChatMessages", messages: [{ id: 40 }, { id: 20 }] });
+    await session.markRead(String(GROUP), 30);
+    expect(engine.requests("viewMessages").at(-1)).toMatchObject({ chat_id: GROUP, message_ids: [20, 30], force_read: true });
+    // One read past by an app before this, found below what's read, is read as it's found.
+    expect(await session.unreadMentions(String(GROUP), 30)).toEqual([{ id: "40", seq: 40 }]);
+    await until(() => engine.requests("viewMessages").length === 2, "the passed mention read");
+    expect(engine.requests("viewMessages").at(-1)).toMatchObject({ chat_id: GROUP, message_ids: [20], force_read: true });
   });
 });
 
