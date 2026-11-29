@@ -21,6 +21,8 @@
 #   postgres  Debian, with PostgreSQL, on nightly: the database's address from a
 #             file, whose password goes nowhere but /etc/zuna/zuna.env: not in a
 #             log, nor in any command line while it runs
+#   key       Debian, with Caddy, on nightly: a certificate of its own, whose key is
+#             in a folder only root may go into, which Caddy's user alone is let through
 #   certbot   Ubuntu, with nginx: adds a site, with a certificate from certbot
 #   apache    Fedora, with Apache, firewalld and SELinux: adds a site, with certbot
 #   ip        Fedora, by IP address: the server's own certificate, by its pin
@@ -35,14 +37,14 @@ OUT="$(mktemp -d)"
 DOMAIN=chat.zuna.test
 PEBBLE=v2.10.1
 ACME=(ZUNA_INSTALL_ACME_CA=https://localhost:14000/dir ZUNA_INSTALL_ACME_ROOT=/opt/pebble/certs/pebble.minica.pem)
-ALL=(caddy manual update prompts uninstall postgres certbot apache ip nat relay)
+ALL=(caddy manual update prompts uninstall postgres key certbot apache ip nat relay)
 
 command -v limactl >/dev/null || { echo "This needs Lima: brew install lima" >&2; exit 1; }
 command -v expect >/dev/null || { echo "This needs expect." >&2; exit 1; }
 
 machine() {
   case "$1" in
-    caddy | manual | update | prompts | uninstall | postgres) echo debian ;;
+    caddy | manual | update | prompts | uninstall | postgres | key) echo debian ;;
     certbot) echo ubuntu ;;
     apache | ip | nat | relay) echo fedora ;;
   esac
@@ -338,6 +340,34 @@ EOF
     echo "the database's password is in a log or a file other than /etc/zuna/zuna.env"
   in_vm debian test -e /root/zuna-check-seen || echo "nothing watched the command lines"
   in_vm debian test -s /root/zuna-check-seen && echo "the database's password was on a command line: $(in_vm debian head -c 300 /root/zuna-check-seen)"
+}
+
+scenario_key() {
+  local log="$OUT/key.log" folder=/srv/zuna-check-tls
+  fresh debian
+  # A certificate for the domain from an authority of the check's own, which the VM trusts.
+  in_vm debian sh -s "$DOMAIN" "$folder" <<'EOF' || { echo "the certificate couldn't be made"; return; }
+set -eu
+domain="$1" folder="$2"
+command -v setfacl >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q acl >/dev/null 2>&1
+rm -rf "$folder"
+install -d -m 0700 "$folder"
+cd "$folder"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.pem -days 2 -subj /CN=zuna-check-ca 2>/dev/null
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out request.csr -subj "/CN=$domain" 2>/dev/null
+printf 'subjectAltName=DNS:%s\n' "$domain" >extensions
+openssl x509 -req -in request.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile extensions -out cert.pem 2>/dev/null
+chmod 0600 key.pem ca.key
+chmod 0644 cert.pem
+cp ca.pem /usr/local/share/ca-certificates/zuna-check-ca.crt
+update-ca-certificates >/dev/null 2>&1
+EOF
+  install_with debian "$log" --domain "$DOMAIN" --proxy auto --cert "$folder/cert.pem" --key "$folder/key.pem" --channel nightly --yes ||
+    { echo "the installer failed"; return; }
+  answered "https://$DOMAIN" "$log" || echo "the server didn't answer through Caddy, with the certificate it was given"
+  in_vm debian find "$folder" -maxdepth 0 -perm /o=x | grep -q . && echo "everyone was let through the key's folder"
+  in_vm debian getfacl -cp "$folder" | grep -qx 'user:caddy:--x' || echo "Caddy's user wasn't let through the key's folder"
+  in_vm debian find "$folder/ca.key" -perm /g=r | grep -q . && echo "more than the key Caddy uses was made readable to it"
 }
 
 scenario_certbot() {

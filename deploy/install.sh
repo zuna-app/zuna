@@ -1499,12 +1499,18 @@ get_certificate() {
   REQUESTS_CA_BUNDLE="${ACME_CA_ROOT:-${REQUESTS_CA_BUNDLE:-}}" certbot "${args[@]}"
 }
 
-# Caddy runs as its own user, which has to read the key.
+# Caddy runs as its own user, which has to read the key. Where the key's folder keeps
+# others out, only Caddy's user is let through it, by an ACL, or, where there's no
+# setfacl or the filesystem takes no ACLs, everyone is, as the key stays its group's.
 let_caddy_read() {
+  local folder
   if [ "$PROXY_KIND" = caddy ] && [ -n "$KEY" ] && ! runuser -u caddy -- test -r "$KEY" 2>/dev/null; then
     chgrp caddy "$KEY"
     chmod g+r "$KEY"
-    chmod o+x "$(dirname "$KEY")" 2>/dev/null || true
+    folder="$(dirname "$KEY")"
+    if ! runuser -u caddy -- test -r "$KEY" 2>/dev/null; then
+      setfacl -m u:caddy:x "$folder" 2>/dev/null || chmod o+x "$folder" 2>/dev/null || true
+    fi
   fi
 }
 
