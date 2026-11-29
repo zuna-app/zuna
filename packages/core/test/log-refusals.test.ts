@@ -5,7 +5,7 @@
 // with a log of its own making signed with its real log key, and a list of people that fits it.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { Api } from "../src/api";
+import { Api, ApiError } from "../src/api";
 import { parseInviteLink } from "../src/account";
 import { fromUtf8 } from "../src/encoding";
 import { parseLinkHead } from "../src/transparency";
@@ -176,5 +176,114 @@ describe("an answer that isn't a page of the log", () => {
     await readAgain(dave);
     await waitFor(() => session.logState().frontier.size === held + 1 && session.headAhead === null, "dave to read on");
     expect(session.logCurrent()).toBe(true);
+  });
+});
+
+describe("a server that's down, and one that's keeping the log back", () => {
+  it("says nothing of a server that answers everything with 502 for a while, as one being restarted behind a proxy does, while a head is owed", async () => {
+    const dave = await person("dave");
+    const erin = await person("erin");
+    const groupId = await groupWith(dave, [erin]);
+    const session = sessionOf(dave);
+    await session.syncLog();
+    const held = session.logState().frontier.size;
+    const before = securityEvents(dave).length;
+    appendToLog(harmless());
+    await sessionOf(erin).syncLog();
+    // Erin's message comes, with her head, just as the server goes down: the socket drops, and the proxy answers everything else with 502.
+    let down = false;
+    const daves = apiOf(dave);
+    (Api.prototype as any).request = async function (this: Api, method: string, path: string, ...rest: unknown[]) {
+      if (down && this === daves) throw new ApiError(502, "error", "Bad Gateway");
+      return request.call(this, method, path, ...rest);
+    };
+    const log = session.api.log.bind(session.api);
+    session.api.log = async (...args: Parameters<typeof log>) => {
+      // Only once the message is in: the server's down from the first try to read the log on.
+      down = true;
+      session.socket.stop();
+      return log(...args);
+    };
+    await sentAndSeen(erin, [dave], groupId, "I'm ahead");
+    session.api.log = log;
+    // Asked again and again, a little longer apart each time, for minutes.
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      waits.push(session.logRetry?._idleTimeout ?? 0);
+      await readAgain(dave);
+    }
+    expect(securityEvents(dave).slice(before)).toEqual([]);
+    expect(waits.at(-1)).toBeGreaterThan(waits[0]!);
+    // It comes back, and the head that was owed is held.
+    down = false;
+    session.socket.start();
+    await readAgain(dave);
+    await waitFor(() => session.logState().frontier.size === held + 1 && session.headAhead === null, "dave to read on");
+    await sleep(300);
+    expect(securityEvents(dave).slice(before)).toEqual([]);
+  });
+
+  it("says nothing to a newcomer short of its link's head while the server is down, and counts everyone once it's back", async () => {
+    const dave = await person("dave");
+    for (let i = 0; i < 6; i++) appendToLog(harmless());
+    await sessionOf(alice).syncLog();
+    const link = await alice.session.createInvite(0, 0);
+    const honest = new Set<Api>([apiOf(alice), apiOf(dave)]);
+    // Frank's log comes four records a page, and the server goes down after the first.
+    let down = false;
+    let wentDown = false;
+    let frankApi: Api | null = null;
+    (Api.prototype as any).request = async function (this: Api, method: string, path: string, ...rest: unknown[]) {
+      if (honest.has(this)) return request.call(this, method, path, ...rest);
+      if (down && this === frankApi) throw new ApiError(503, "unavailable", "Service Unavailable");
+      if (method !== "GET" || !path.startsWith("/api/log?")) return request.call(this, method, path, ...rest);
+      const query = new URLSearchParams(path.slice(path.indexOf("?") + 1));
+      if (Number(query.get("after")) > 0 && !wentDown) {
+        down = wentDown = true;
+        frankApi = this;
+        sessionOf(frank).socket.stop();
+        throw new ApiError(503, "unavailable", "Service Unavailable");
+      }
+      query.set("limit", "4");
+      return request.call(this, method, `/api/log?${query}`, ...rest);
+    };
+    const frank = await joinBy(link, "frank");
+    const session = sessionOf(frank);
+    await waitFor(() => down && !session.logReading, "the server to go down after frank's first page");
+    expect(session.logState().unheld).toBe(true);
+    for (let i = 0; i < 8; i++) await readAgain(frank);
+    expect(securityEvents(frank)).toEqual([]);
+    expect(session.pinnedIdentity(dave.userId)).toBeNull();
+    down = false;
+    session.socket.start();
+    await readAgain(frank);
+    await waitFor(() => session.logCurrent() && !!session.pinnedIdentity(dave.userId), "frank to read the log, and pin dave");
+    await sleep(300);
+    expect(securityEvents(frank)).toEqual([]);
+  });
+
+  it("is said to keep the log back when it answers everything but that", async () => {
+    const dave = await person("dave");
+    const erin = await person("erin");
+    const groupId = await groupWith(dave, [erin]);
+    const session = sessionOf(dave);
+    await session.syncLog();
+    appendToLog(harmless());
+    await sessionOf(erin).syncLog();
+    const log = session.api.log;
+    session.api.log = async () => {
+      throw new ApiError(502, "error", "Bad Gateway");
+    };
+    try {
+      await sentAndSeen(erin, [dave], groupId, "I'm ahead");
+      await waitFor(() => session.headAhead !== null && !session.logReading, "dave to try to read on");
+      // The first refusal, and two more.
+      await readAgain(dave);
+      expect(warned(dave, BACK_WARNING)).toBe(false);
+      await readAgain(dave);
+      expect(warned(dave, BACK_WARNING)).toBe(true);
+    } finally {
+      session.api.log = log;
+    }
   });
 });

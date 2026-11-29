@@ -81,6 +81,11 @@ export class Socket {
     return this.ws?.readyState === WebSocket.OPEN;
   }
 
+  /** When the connection last brought anything from the server, a pong included, while it's up (ms). */
+  get heardAt(): number {
+    return this.connected ? this.lastFrameAt : 0;
+  }
+
   /**
    * How far ahead of this device's clock the server's is, in ms, from the quickest round trip
    * lately, as the one least thrown by the network: the server's time is taken as halfway

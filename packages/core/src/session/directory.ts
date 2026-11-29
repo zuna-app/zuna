@@ -57,6 +57,13 @@ const HEADS_SENT = "log_sent";
 /** Where a head the log has to hold came from: the invite link, the account's other devices, or what signing in checked. */
 type HeadFrom = "link" | "manifest" | "signin";
 
+/** How asking the server for something has gone since it last didn't fail: how many times it failed, how many of those it refused while otherwise answering (`refusedWhileUp`), and when it last failed. */
+interface Asking {
+  failed: number;
+  refused: number;
+  failedAt: number;
+}
+
 /** A head the log has to hold, which the server didn't choose once this device had it. */
 interface Floor {
   era: number;
@@ -211,23 +218,25 @@ export abstract class SessionDirectory extends SessionChains {
    * none of their key packages taken, until the bodies come (`askForBodies`).
    */
   protected withheldUsers = new Set<string>();
-  /** Accounts whose bodies are being asked for, and how many times in a row asking failed. */
+  /** Accounts whose bodies are being asked for, and how asking has gone since it last didn't fail. */
   protected bodiesAsked = new Set<string>();
-  protected bodiesFailed = new Map<string, number>();
+  protected bodiesFailed = new Map<string, Asking>();
   /** Unopened records were tested against the accounts known, this session. */
   protected withheldLooked = false;
-  /** Accounts whose entries in the era kept are being asked for, and how many times in a row asking failed. */
+  /** Accounts whose entries in the era kept are being asked for, and how asking has gone since it last didn't fail. */
   protected keptAsked = new Set<string>();
-  protected keptFailed = new Map<string, number>();
-  /** Eras before this one whose rest is being read, and how many times the server refused each. */
+  protected keptFailed = new Map<string, Asking>();
+  /** Eras before this one whose rest is being read, and how asking for each has gone. */
   protected pastReading = new Map<number, Promise<void>>();
-  protected pastRefused = new Map<number, number>();
+  protected pastRefused = new Map<number, Asking>();
   /**
    * How many times the server refused to give the log while something it didn't write said there
    * was more of it than this device holds (`logOwes`), and the next try, while one waits.
    */
   protected logRefused = 0;
   protected logRetry: ReturnType<typeof setTimeout> | null = null;
+  /** When reading the log last failed, of the failures in a row since it last didn't (`refusedWhileUp`). */
+  protected logFailedAt = 0;
   /** How many reads of the log in a row failed or were refused, which the wait before the next grows with. */
   protected logFailures = 0;
   /**
@@ -332,10 +341,11 @@ export abstract class SessionDirectory extends SessionChains {
     for (;;) {
       const state = this.logState();
       let page: ApiLogPage;
+      const asked = Date.now();
       try {
         page = await this.logPage(state.era, state.frontier.size, LOG_PAGE);
       } catch (error) {
-        this.noteLogRefused(error);
+        await this.noteLogRefused(error, asked);
         throw error;
       }
       const head: LogHead = { era: page.head.era, size: page.head.size, root: decode(page.head.root), sig: decode(page.head.sig) };
@@ -391,6 +401,7 @@ export abstract class SessionDirectory extends SessionChains {
     this.logReadAt = Date.now();
     this.logRefused = 0;
     this.logFailures = 0;
+    this.logFailedAt = 0;
     this.logHeldOff = false;
     if (this.logRetry) clearTimeout(this.logRetry);
     this.logRetry = null;
@@ -488,11 +499,13 @@ export abstract class SessionDirectory extends SessionChains {
     const before = this.logState();
     const floor = before.floor!;
     let read = false;
+    let asked = Date.now();
     this.floorEraReading = true;
     try {
       this.startLogEra(floor.era, 0);
       for (;;) {
         const state = this.logState();
+        asked = Date.now();
         const page = await this.logPage(floor.era, state.frontier.size, LOG_PAGE, true);
         const head: LogHead = { era: page.head.era, size: page.head.size, root: decode(page.head.root), sig: decode(page.head.sig) };
         if (page.era !== floor.era || head.era !== page.era || !headSigned(key, head) || page.size < state.frontier.size) return false;
@@ -513,7 +526,7 @@ export abstract class SessionDirectory extends SessionChains {
       this.logRefused = 0;
       return read;
     } catch (error) {
-      this.noteLogRefused(error);
+      await this.noteLogRefused(error, asked);
       throw error;
     } finally {
       this.floorEraReading = false;
@@ -556,20 +569,56 @@ export abstract class SessionDirectory extends SessionChains {
 
   /**
    * Reading the log failed. While something says there's more of it than this device holds, a
-   * server can't keep the rest back by failing the request: it's asked again, and one that answered
-   * with a refusal three times, some seconds apart, is keeping it from this device, which says so
-   * with the warning for a log that doesn't hold that head. A log that can't be read while nothing
-   * says it goes further is only a server that's down.
+   * server can't keep the rest back by failing the request: it's asked again, and one that refused
+   * three times, some seconds apart, while it answered everything else, is keeping it from this
+   * device, which says so with the warning for a log that doesn't hold that head. A refusal is an
+   * error, or an answer that isn't a page of the log (`logPage`). A log that can't be read while
+   * nothing says it goes further, or while the server answers nothing at all, is only a server
+   * that's down (`refusedWhileUp`).
    */
-  protected noteLogRefused(error: unknown): void {
+  protected async noteLogRefused(error: unknown, asked: number): Promise<void> {
     if (this.stopped || this.logRetry || (error instanceof ApiError && error.status === 401)) return;
-    const owed = this.logOwes();
-    if (!owed) return;
-    // Not being able to reach the server at all says nothing of it. Anything else it answered is a
-    // refusal: an error, or an answer that isn't a page of the log (`logPage`).
-    if (!(error instanceof ApiError) || error.status !== 0) this.logRefused++;
-    if (this.logRefused >= BODIES_TRIES) this.warnOnce(owed.key, owed.text);
+    if (!this.logOwes()) return;
     this.retryLogLater();
+    const since = this.logFailedAt || asked;
+    this.logFailedAt = Date.now();
+    if (!(await this.refusedWhileUp(error, since))) return;
+    // Read after all meanwhile, by something else, or nothing says it goes further any more.
+    const owed = this.logOwes();
+    if (!owed || this.logFailures === 0) return;
+    this.logRefused++;
+    if (this.logRefused >= BODIES_TRIES) this.warnOnce(owed.key, owed.text);
+  }
+
+  /**
+   * Whether a request that failed with this error was refused by a server that's otherwise
+   * answering, which is what counts toward saying it keeps something back. Not reaching it at all
+   * never does. Nor does a refusal from a server that's down: one being restarted or updated
+   * behind a proxy answers everything with 502 or 503, which can't be told from a refusal by its
+   * status, and its socket is down. One that keeps something back from this device has to answer
+   * everything else, as it wants the device to go on working with what it was shown. So it counts
+   * only if something else came from the server since `since`, the failure before this one or the
+   * moment this request was sent: an answer to another request, or anything on the socket. Failing
+   * those, a question is asked now, and has to be answered. A server that fails all of it to keep
+   * from being counted leaves the app offline for as long as it does. With `unreached`, a request
+   * that didn't get there counts too, on those terms: as asking for someone's entries does, whose
+   * devices count for nothing meanwhile, which a server could otherwise keep so by timing out alone.
+   */
+  protected async refusedWhileUp(error: unknown, since: number, unreached = false): Promise<boolean> {
+    if (this.stopped || (error instanceof ApiError && (error.status === 401 || (error.status === 0 && !unreached)))) return false;
+    if (this.api.answeredAt > since || this.socket.heardAt > since) return true;
+    return this.api.info().then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** Something asked of the server failed, which counts as a refusal if the server is otherwise answering (`refusedWhileUp`). */
+  protected async noteFailed(asking: Asking, error: unknown, asked: number, unreached = false): Promise<void> {
+    asking.failed++;
+    const since = asking.failedAt || asked;
+    asking.failedAt = Date.now();
+    if (await this.refusedWhileUp(error, since, unreached)) asking.refused++;
   }
 
   /** The log is read again some seconds on, 5 at first and twice as long each time it fails again, up to 5 minutes. */
@@ -974,25 +1023,26 @@ export abstract class SessionDirectory extends SessionChains {
     for (const userId of kept.owed) {
       if (this.keptAsked.has(userId)) continue;
       this.keptAsked.add(userId);
+      const asked = Date.now();
       void this.askForKept(userId)
         .then(
           () => this.keptFailed.delete(userId),
-          (error) => this.noteKeptFailed(userId, error),
+          (error) => this.noteKeptFailed(userId, error, asked),
         )
         .finally(() => this.keptAsked.delete(userId));
     }
   }
 
   /** Asking for an account's entries in the era kept failed: it's asked again, and the third refusal is the link's warning. */
-  protected noteKeptFailed(userId: string, error: unknown): void {
+  protected async noteKeptFailed(userId: string, error: unknown, asked: number): Promise<void> {
     console.warn("[zuna] asking for an earlier era's entries about someone", error);
+    const asking = this.keptFailed.get(userId) ?? { failed: 0, refused: 0, failedAt: 0 };
+    this.keptFailed.set(userId, asking);
+    await this.noteFailed(asking, error, asked);
     const kept = this.logState().kept;
-    // Not being able to reach the server at all says nothing of it.
-    const refusals = (this.keptFailed.get(userId) ?? 0) + (error instanceof ApiError && error.status !== 0 ? 1 : 0);
-    this.keptFailed.set(userId, refusals);
-    if (kept && refusals >= BODIES_TRIES) this.warnOnce(`log/floor/${kept.from}`, t(WARNINGS[kept.from]));
+    if (kept && asking.refused >= BODIES_TRIES) this.warnOnce(`log/floor/${kept.from}`, t(WARNINGS[kept.from]));
     if (this.stopped) return;
-    const timer = setTimeout(() => this.askForOwed(), Math.min(BODIES_RETRY_MS * 2 ** Math.max(refusals - 1, 0), BODIES_RETRY_MAX_MS));
+    const timer = setTimeout(() => this.askForOwed(), Math.min(BODIES_RETRY_MS * 2 ** (asking.failed - 1), BODIES_RETRY_MAX_MS));
     (timer as { unref?: () => void }).unref?.();
   }
 
@@ -1362,10 +1412,11 @@ export abstract class SessionDirectory extends SessionChains {
       }
       if (this.bodiesAsked.has(id)) continue;
       this.bodiesAsked.add(id);
+      const asked = Date.now();
       void this.askForBodies(id, places)
         .then(
           () => this.bodiesFailed.delete(id),
-          (error) => this.noteBodiesFailed(id, error),
+          (error) => this.noteBodiesFailed(id, error, asked),
         )
         .finally(() => this.bodiesAsked.delete(id));
     }
@@ -1373,17 +1424,19 @@ export abstract class SessionDirectory extends SessionChains {
 
   /**
    * Asking for an account's bodies failed. A server can't keep them back by failing the request: it's
-   * asked again, and after a few tries, whatever went wrong, the person is warned.
+   * asked again, and after the third time it fails, however, while the server answers everything
+   * else, the person is warned. Meanwhile nothing new of that account counts (`withheldUsers`).
    */
-  protected noteBodiesFailed(userId: string, error: unknown): void {
+  protected async noteBodiesFailed(userId: string, error: unknown, asked: number): Promise<void> {
     console.warn("[zuna] asking for the log's entries about someone", error);
-    const failures = (this.bodiesFailed.get(userId) ?? 0) + 1;
-    this.bodiesFailed.set(userId, failures);
-    if (failures >= BODIES_TRIES) this.warnOnce(`log/withheld/${userId}`, t(WARNINGS.withheld), userId);
+    const asking = this.bodiesFailed.get(userId) ?? { failed: 0, refused: 0, failedAt: 0 };
+    this.bodiesFailed.set(userId, asking);
+    await this.noteFailed(asking, error, asked, true);
+    if (asking.refused >= BODIES_TRIES) this.warnOnce(`log/withheld/${userId}`, t(WARNINGS.withheld), userId);
     if (this.stopped) return;
     const timer = setTimeout(() => {
       if (!this.stopped && this.withheldUsers.has(userId)) this.lookForWithheld([userId]);
-    }, Math.min(BODIES_RETRY_MS * 2 ** (failures - 1), BODIES_RETRY_MAX_MS));
+    }, Math.min(BODIES_RETRY_MS * 2 ** (asking.failed - 1), BODIES_RETRY_MAX_MS));
     (timer as { unref?: () => void }).unref?.();
   }
 
@@ -1957,13 +2010,15 @@ export abstract class SessionDirectory extends SessionChains {
       const frontier = past && Frontier.from(past.frontier);
       if (!past || !frontier) return;
       let page: ApiLogPage;
+      const asked = Date.now();
       try {
         page = await this.logPage(era, frontier.size, LOG_PAGE, true);
       } catch (error) {
-        // Not being able to reach the server at all says nothing of it.
-        const refusals = (this.pastRefused.get(era) ?? 0) + (!(error instanceof ApiError) || (error.status !== 0 && error.status !== 401) ? 1 : 0);
-        this.pastRefused.set(era, refusals);
-        if (refusals < BODIES_TRIES) throw error;
+        // Only a refusal from a server that's otherwise answering says anything of it.
+        const asking = this.pastRefused.get(era) ?? { failed: 0, refused: 0, failedAt: 0 };
+        this.pastRefused.set(era, asking);
+        await this.noteFailed(asking, error, asked);
+        if (asking.refused < BODIES_TRIES) throw error;
         return ended();
       }
       const head: LogHead = { era: page.head.era, size: page.head.size, root: decode(page.head.root), sig: decode(page.head.sig) };

@@ -598,6 +598,12 @@ export class Api {
   timeout = REQUEST_TIMEOUT_MS;
   /** How far the server's clock is from this device's, once a proof has shown it's off. */
   private clockOffset = 0;
+  /**
+   * When the server last answered a request well, other than for the log of keys (ms): a sign it's
+   * up, which tells a server keeping the log back from one that's down (`refusedWhileUp`). What the
+   * log's own requests are answered isn't, as a server keeping it back decides that.
+   */
+  answeredAt = 0;
 
   /** How far the server's clock is ahead of this device's, as far as is known. */
   get serverAhead(): number {
@@ -649,7 +655,9 @@ export class Api {
       if (parsed.error !== "proof_stale" || typeof parsed.now !== "number") break;
       this.clockOffset = parsed.now - Date.now();
     }
-    return this.answer<T>(response);
+    const answer = await this.answer<T>(response);
+    if (!path.startsWith("/api/log")) this.answeredAt = Date.now();
+    return answer;
   }
 
   /**
@@ -691,7 +699,9 @@ export class Api {
       if (parsed.error !== "proof_stale" || typeof parsed.now !== "number") break;
       this.clockOffset = parsed.now - Date.now();
     }
-    return this.answer<T>(response);
+    const answer = await this.answer<T>(response);
+    this.answeredAt = Date.now();
+    return answer;
   }
 
   /** What a request was answered, or the error it was refused with. */
@@ -732,7 +742,9 @@ export class Api {
     } catch {
       throw new ApiError(0, "network", t("errors.network"));
     }
-    return this.answer<T>(response);
+    const answer = await this.answer<T>(response);
+    this.answeredAt = Date.now();
+    return answer;
   }
 
   // Server
