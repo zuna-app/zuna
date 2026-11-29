@@ -1,0 +1,35 @@
+name: Issue labels
+
+# Labels an issue opened from a form with the platforms its author picked: desktop, web, ios,
+# server or bot (.github/scripts/issue-labels.mjs). An edit to the body labels it again from its
+# answers, which can put back a label taken off by hand, and nothing is ever taken off. The body
+# never reaches a shell: it goes to the script through the environment.
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  label:
+    if: github.event.action == 'opened' || github.event.changes.body
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          labels=$(node .github/scripts/issue-labels.mjs)
+          if [ -n "$labels" ]; then
+            gh issue edit "$NUMBER" --repo "$REPO" --add-label "$labels"
+          fi
