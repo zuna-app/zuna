@@ -23,6 +23,11 @@ import (
 const (
 	// How long a call rings someone before it counts as missed.
 	callRingTime = 45 * time.Second
+	// How often one person's calls may ring another, in whichever conversation: four in a row, as
+	// a call declined and tried again, or dropped and made again, rings, and then once every
+	// ringEvery, which is less time than a call left to ring out rings for.
+	ringBurst = 4
+	ringEvery = 15 * time.Second
 )
 
 // ringing is one person's devices ringing for a call. Each has a number, so a timer that went
@@ -40,9 +45,12 @@ type callState struct {
 	// Whose devices are ringing, until they answer, decline or it's gone on long enough.
 	ringing  map[string]*ringing
 	declined map[string]bool
-	// Who has rung people in it, which counted once against how often they may.
-	rang map[string]bool
+	// Whom each caller has rung in it, which counted once against how often they may.
+	rang map[ringPair]bool
 }
+
+// ringPair is someone ringing someone else.
+type ringPair struct{ caller, callee string }
 
 // Call is what a conversation's members hear about a call in it.
 type Call struct {
@@ -108,20 +116,28 @@ func (s *Server) ringTimedOut(groupID, userID string, n uint64) {
 	s.tellCall(groupID, view)
 }
 
-// mayRing says whether someone may ring people in a call. Calls ring for each person only so
-// often in a conversation, so that one member starting calls over and over can't keep everyone's
-// phone ringing. Once a call has rung for someone, ringing again in it is free, as it rings each
-// person again only once they've stopped being rung. Past the limit, the call goes on as it
-// would, ringing nobody. Called with the lock held.
-func (s *Server) mayRing(call *callState, groupID, userID string) bool {
-	if call.rang[userID] {
-		return true
+// mayRing says which of these people someone may ring in a call. One person's calls ring
+// another only so often, in whichever conversation, so that someone starting calls over and
+// over, or making conversations with the same people to call them in, can't keep anyone's phone
+// ringing; and it's counted for each person apart, so that nobody can use up anyone else's
+// rings. Once a call has rung someone, ringing them again in it is free, as it rings each person
+// again only once they've stopped being rung. Whoever it may not ring isn't, and the call goes
+// on as it would. Called with the lock held.
+func (s *Server) mayRing(call *callState, caller string, people []string) []string {
+	var ring []string
+	for _, callee := range people {
+		if callee == caller {
+			continue
+		}
+		if pair := (ringPair{caller, callee}); !call.rang[pair] {
+			if !s.ringLimiter.Allow(caller + "|" + callee) {
+				continue
+			}
+			call.rang[pair] = true
+		}
+		ring = append(ring, callee)
 	}
-	if !s.ringLimiter.Allow(userID + "|" + groupID) {
-		return false
-	}
-	call.rang[userID] = true
-	return true
+	return ring
 }
 
 // joinCall notes that someone came into a call. The first one in starts it, and rings everyone
@@ -131,14 +147,11 @@ func (s *Server) joinCall(groupID, userID string, ring []string) bool {
 	call := s.voice.calls[groupID]
 	changed := false
 	if call == nil {
-		call = &callState{startedBy: userID, startedAt: store.Now(), ringing: map[string]*ringing{}, declined: map[string]bool{}, rang: map[string]bool{}}
+		call = &callState{startedBy: userID, startedAt: store.Now(), ringing: map[string]*ringing{}, declined: map[string]bool{}, rang: map[ringPair]bool{}}
 		s.voice.calls[groupID] = call
 		changed = true
-		ring = slices.DeleteFunc(ring, func(user string) bool { return user == userID })
-		if len(ring) > 0 && s.mayRing(call, groupID, userID) {
-			for _, user := range ring {
-				s.ring(call, groupID, user)
-			}
+		for _, user := range s.mayRing(call, userID, ring) {
+			s.ring(call, groupID, user)
 		}
 	}
 	if call.stopRinging(userID) {
@@ -428,7 +441,8 @@ func (s *Server) handleRing(w http.ResponseWriter, r *http.Request, sess *store.
 		}
 	}
 	// Past how often someone may ring, nothing changes, and nobody hears.
-	if len(ring) == 0 || !s.mayRing(call, groupID, sess.UserID) {
+	ring = s.mayRing(call, sess.UserID, ring)
+	if len(ring) == 0 {
 		s.voice.mu.Unlock()
 		writeOK(w)
 		return

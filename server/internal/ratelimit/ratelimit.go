@@ -15,7 +15,8 @@ const (
 	pruneAbove = 10_000
 	pruneEvery = time.Minute
 	idleAfter  = 10 * time.Minute
-	// The table never grows beyond this, however many keys someone makes up.
+	// The table never grows beyond this, however many keys someone makes up, unless it's
+	// exact (NewExact), whose keys nobody can make up.
 	maxKeys = 100_000
 
 	keyedShards          = 64
@@ -30,6 +31,8 @@ type Keyed struct {
 	limit  rate.Limit
 	burst  int
 	idle   time.Duration
+	// exact never forgets a key before its bucket has filled again (NewExact).
+	exact bool
 }
 
 type keyedShard struct {
@@ -54,6 +57,18 @@ func NewKeyed(limit rate.Limit, burst int) *Keyed {
 	for i := range k.shards {
 		k.shards[i].limiters = map[string]*entry{}
 	}
+	return k
+}
+
+// NewExact is Keyed for keys there can only be so many of, such as pairs of real accounts,
+// rather than ones anyone can make up, such as addresses. Past maxKeys, Keyed forgets keys
+// whichever they are, which gives each its whole burst back, so that making keys enough
+// would free any one of them from its limit; and refusing every new key instead would let
+// whoever made them refuse everyone else. This forgets only a key whose bucket has filled
+// again, which is as if it had never been used, and otherwise keeps every key, however many.
+func NewExact(limit rate.Limit, burst int) *Keyed {
+	k := NewKeyed(limit, burst)
+	k.exact = true
 	return k
 }
 
@@ -137,6 +152,17 @@ func (l *Keyed) Tokens(key string) float64 {
 }
 
 func (l *Keyed) makeRoom(s *keyedShard, now time.Time) {
+	if l.exact {
+		if len(s.limiters) > pruneAbovePerShard && now.Sub(s.lastPrune) > pruneEvery {
+			s.lastPrune = now
+			for k, e := range s.limiters {
+				if l.refill(e, now) >= float64(l.burst) {
+					delete(s.limiters, k)
+				}
+			}
+		}
+		return
+	}
 	if len(s.limiters) > pruneAbovePerShard && now.Sub(s.lastPrune) > pruneEvery {
 		s.lastPrune = now
 		for k, e := range s.limiters {

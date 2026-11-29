@@ -37,6 +37,47 @@ func TestTheTableCantGrowWithoutLimit(t *testing.T) {
 	}
 }
 
+// Past the cap, an exact table keeps every key that's used anything, however many keys are
+// made, so that making them can't win one back its burst, and still forgets those that have
+// filled again.
+func TestAnExactTableForgetsNoKeyBeforeItHasFilledAgain(t *testing.T) {
+	limiter := NewExact(rate.Every(time.Hour), 1)
+	if !limiter.Allow("caller") || limiter.Allow("caller") {
+		t.Fatal("the burst should be allowed, and nothing past it")
+	}
+	for i := range 2 * maxKeys {
+		limiter.Allow(fmt.Sprint("made-up-", i))
+	}
+	if limiter.Allow("caller") {
+		t.Fatal("making keys freed one from its limit")
+	}
+	size := 0
+	for i := range limiter.shards {
+		size += len(limiter.shards[i].limiters)
+	}
+	if size != 2*maxKeys+1 {
+		t.Fatalf("an exact table forgot keys that hadn't filled again: %d of %d", size, 2*maxKeys+1)
+	}
+	// Once a bucket has filled again, forgetting it changes nothing, and it's forgotten.
+	callerShard := limiter.shard("caller")
+	before := len(callerShard.limiters)
+	callerShard.limiters["caller"].last = time.Now().Add(-2 * time.Hour)
+	callerShard.lastPrune = time.Time{}
+	for i := 0; ; i++ {
+		k := fmt.Sprint("someone-new-", i)
+		if limiter.shard(k) == callerShard {
+			limiter.Allow(k)
+			break
+		}
+	}
+	if _, kept := callerShard.limiters["caller"]; kept {
+		t.Fatal("a key that has filled again is kept")
+	}
+	if left := len(callerShard.limiters); left != before {
+		t.Fatalf("of %d keys, one gone and one new, %d are left", before, left)
+	}
+}
+
 func TestASlowKeyIsntForgottenBeforeItWouldHaveFilledAgain(t *testing.T) {
 	for _, c := range []struct {
 		limit     rate.Limit

@@ -172,7 +172,7 @@ type Server struct {
 
 	voice        *voiceRooms
 	voiceLimiter *ratelimit.Keyed
-	// How often someone's calls ring the others in a conversation, by person and conversation.
+	// How often someone's calls ring someone else, by the two of them, in any conversation.
 	ringLimiter  *ratelimit.Keyed
 	soundLimiter *ratelimit.Keyed
 	watchLimiter *ratelimit.Keyed
@@ -224,6 +224,12 @@ func New(cfg Config, db *store.DB) *Server {
 			limit = rate.Inf
 		}
 		return ratelimit.NewKeyed(limit, burst)
+	}
+	exact := func(limit rate.Limit, burst int) *ratelimit.Keyed {
+		if cfg.Unlimited {
+			limit = rate.Inf
+		}
+		return ratelimit.NewExact(limit, burst)
 	}
 	pushTransport := http.DefaultTransport.(*http.Transport).Clone()
 	pushTransport.ForceAttemptHTTP2 = true
@@ -277,9 +283,9 @@ func New(cfg Config, db *store.DB) *Server {
 		commitHolds:       ratelimit.NewBackoff(0, time.Minute, time.Hour),
 		voice:             newVoiceRooms(),
 		voiceLimiter:      keyed(rate.Limit(1), 20),
-		// A call that's declined and tried again, or dropped and made again, rings a few
-		// times in a row, and one left to ring out lasts longer than it takes to ring again.
-		ringLimiter:  keyed(rate.Every(15*time.Second), 4),
+		// Its keys are pairs of accounts, which nobody can make up, so it forgets none that
+		// hasn't filled again, however many there are (ratelimit.NewExact).
+		ringLimiter:  exact(rate.Every(ringEvery), ringBurst),
 		soundLimiter: keyed(rate.Every(2*time.Second), 2), // Plenty to be heard.
 		// The apps send four seeks a second at most, while someone drags, and answer those who come in.
 		watchLimiter: keyed(rate.Limit(8), 40),
