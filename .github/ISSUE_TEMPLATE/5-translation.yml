@@ -1,6 +1,7 @@
 name: Translation
 description: A wrong or clumsy translation, text left in English, or a language Zuna doesn't have yet.
 type: Bug
+labels: [translation]
 body:
   - type: markdown
     attributes:

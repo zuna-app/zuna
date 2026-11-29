@@ -1,7 +1,7 @@
 name: Server problem
 description: Installing, updating or running a server, its voice, web app or push relay.
 type: Bug
-labels: [bug]
+labels: [bug, server]
 body:
   - type: markdown
     attributes:
