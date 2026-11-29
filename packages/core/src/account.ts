@@ -2,7 +2,7 @@ import { t } from "./i18n";
 // Creating accounts and bringing an account's keys onto a device.
 
 import * as wasm from "@zuna/crypto";
-import { Api, ApiError, checkPinnable, decode, normalizeServerUrl, pinIn, type LoginResponse } from "./api";
+import { Api, ApiError, checkPinnable, decode, isLogPage, normalizeServerUrl, pinIn, type LoginResponse } from "./api";
 import {
   DEFAULT_KDF,
   createCertificate,
@@ -474,7 +474,11 @@ async function checkSignInLog(api: Api, session: LoginResponse): Promise<NonNull
   let era = 0;
   let links: Uint8Array[] = [];
   for (;;) {
-    const page = await api.log(era, frontier.size, 2000);
+    // An answer that isn't a page of the log is the server's, and no sign-in goes ahead on it.
+    const page: unknown = await api.log(era, frontier.size, 2000).catch((error: unknown) => {
+      throw error instanceof ApiError ? error : unfit;
+    });
+    if (!isLogPage(page)) throw unfit;
     // An era begun after the first page is one that got in between, and the sign-in is tried again.
     if (era !== 0 && page.era !== era) throw new ApiError(409, "stale_generation", unfit.message);
     // A page with nothing in it that says there's more would be asked for again and again.

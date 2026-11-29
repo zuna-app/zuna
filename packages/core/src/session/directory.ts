@@ -1,7 +1,7 @@
 // ServerSession, in part (see base.ts): the server's log of who holds which keys, read in full,
 // checked against its signed heads, and what it says about each account (docs/KEY_TRANSPARENCY.md).
 
-import { ApiError, decode, type ApiDevice } from "../api";
+import { ApiError, decode, isLogBodies, isLogPage, type ApiDevice, type ApiLogBodies, type ApiLogPage } from "../api";
 import { concat, equalBytes, fromBase64, toBase64 } from "../encoding";
 import { verifyEnrollment, type SlotKind } from "../generations";
 import { mediaTag } from "../search";
@@ -280,10 +280,13 @@ export abstract class SessionDirectory extends SessionChains {
     return fromBase64(state.key);
   }
 
-  /** Whether this device has read the log as far as the server says it goes, so that what isn't in it isn't there. */
+  /**
+   * Whether this device has read the log as far as the server says it goes, so that what isn't in it
+   * isn't there. Not while something the server didn't write says it goes further (`logOwes`).
+   */
   protected logCurrent(): boolean {
     const state = this.logState();
-    if (!this.logRead || !state.key || state.unheld) return false;
+    if (!this.logRead || !state.key || state.unheld || this.logBehind()) return false;
     const announced = this.logAnnounced;
     return !announced || announced.era < state.era || (announced.era === state.era && announced.size <= state.frontier.size);
   }
@@ -328,9 +331,9 @@ export abstract class SessionDirectory extends SessionChains {
     let read = false;
     for (;;) {
       const state = this.logState();
-      let page: Awaited<ReturnType<typeof this.api.log>>;
+      let page: ApiLogPage;
       try {
-        page = await this.api.log(state.era, state.frontier.size, LOG_PAGE);
+        page = await this.logPage(state.era, state.frontier.size, LOG_PAGE);
       } catch (error) {
         this.noteLogRefused(error);
         throw error;
@@ -490,7 +493,7 @@ export abstract class SessionDirectory extends SessionChains {
       this.startLogEra(floor.era, 0);
       for (;;) {
         const state = this.logState();
-        const page = await this.api.log(floor.era, state.frontier.size, LOG_PAGE, true);
+        const page = await this.logPage(floor.era, state.frontier.size, LOG_PAGE, true);
         const head: LogHead = { era: page.head.era, size: page.head.size, root: decode(page.head.root), sig: decode(page.head.sig) };
         if (page.era !== floor.era || head.era !== page.era || !headSigned(key, head) || page.size < state.frontier.size) return false;
         if (page.records.length === 0 && state.frontier.size < page.size) return false;
@@ -527,8 +530,28 @@ export abstract class SessionDirectory extends SessionChains {
     const state = this.logState();
     if (state.floor) return { key: `log/floor/${state.floor.from}`, text: t(WARNINGS[state.floor.from]) };
     const ahead = this.headAhead;
-    if (ahead && (ahead.era > state.era || (ahead.era === state.era && ahead.size > state.frontier.size))) return { key: `log/back/${ahead.era}/${ahead.size}`, text: t(WARNINGS.back) };
+    if (ahead && this.aheadOfLog(ahead)) return { key: `log/back/${ahead.era}/${ahead.size}`, text: t(WARNINGS.back) };
     return null;
+  }
+
+  /** Whether anything says the log goes further than this device holds, as `logOwes` says. */
+  protected logBehind(): boolean {
+    return !!this.logState().floor || (!!this.headAhead && this.aheadOfLog(this.headAhead));
+  }
+
+  protected aheadOfLog(head: { era: number; size: number }): boolean {
+    const state = this.logState();
+    return head.era > state.era || (head.era === state.era && head.size > state.frontier.size);
+  }
+
+  /**
+   * A page of the log, or a refusal: an answer that isn't one, with every field the device goes by of
+   * the shape it has to be, is the server's as much as an error status is, and is counted as one.
+   */
+  protected async logPage(era: number, after: number, limit: number, past = false): Promise<ApiLogPage> {
+    const page: unknown = await this.api.log(era, after, limit, past);
+    if (!isLogPage(page)) throw new Error("the server's answer isn't a page of the log of keys");
+    return page;
   }
 
   /**
@@ -542,8 +565,9 @@ export abstract class SessionDirectory extends SessionChains {
     if (this.stopped || this.logRetry || (error instanceof ApiError && error.status === 401)) return;
     const owed = this.logOwes();
     if (!owed) return;
-    // Not being able to reach the server at all says nothing of it.
-    if (error instanceof ApiError && error.status !== 0) this.logRefused++;
+    // Not being able to reach the server at all says nothing of it. Anything else it answered is a
+    // refusal: an error, or an answer that isn't a page of the log (`logPage`).
+    if (!(error instanceof ApiError) || error.status !== 0) this.logRefused++;
     if (this.logRefused >= BODIES_TRIES) this.warnOnce(owed.key, owed.text);
     this.retryLogLater();
   }
@@ -1402,12 +1426,12 @@ export abstract class SessionDirectory extends SessionChains {
    * one page to the next, or answers from another era partway, isn't read further, and is asked again later.
    */
   protected async readLogBodies(userId: string, era: number | undefined, until: number): Promise<{ era: number; bodies: { idx: number; body: string }[] }> {
-    const first = await this.api.logBodies(userId, era);
+    const first = await this.logBodiesPage(userId, era);
     const bodies = [...first.bodies];
     let more = first.more === true;
     while (more && bodies.length > 0 && bodies.at(-1)!.idx + 1 < until) {
       const after = bodies.at(-1)!.idx + 1;
-      const page = await this.api.logBodies(userId, era, after);
+      const page = await this.logBodiesPage(userId, era, after);
       if (page.era !== first.era || page.bodies.length === 0 || page.bodies.some((item, i) => item.idx < (i === 0 ? after : page.bodies[i - 1]!.idx + 1))) {
         throw new Error("the server's answer about someone's log entries doesn't go on from where it was");
       }
@@ -1415,6 +1439,13 @@ export abstract class SessionDirectory extends SessionChains {
       more = page.more === true;
     }
     return { era: first.era, bodies };
+  }
+
+  /** A page of an account's bodies, or a refusal, as an answer that isn't one is (`logPage`). */
+  protected async logBodiesPage(userId: string, era?: number, after?: number): Promise<ApiLogBodies> {
+    const page: unknown = await this.api.logBodies(userId, era, after);
+    if (!isLogBodies(page)) throw new Error("the server's answer isn't an account's entries in the log of keys");
+    return page;
   }
 
   /**
@@ -1832,7 +1863,7 @@ export abstract class SessionDirectory extends SessionChains {
     }
     if (equalBytes(this.rootAt(head.size), head.root)) return;
     // The server's own head at that size, signed, which with theirs is the proof.
-    const own = await this.api.log(state.era, head.size - 1, 1).catch(() => null);
+    const own = await this.logPage(state.era, head.size - 1, 1).catch(() => null);
     const ours = own && own.era === state.era && own.head.size === head.size ? fromWireHead({ e: own.head.era, n: own.head.size, r: own.head.root, s: own.head.sig }) : null;
     if (ours && headSigned(fromBase64(key), ours) && !equalBytes(ours.root, head.root)) {
       state.proof = [toWireHead(ours), wire];
@@ -1888,7 +1919,7 @@ export abstract class SessionDirectory extends SessionChains {
     if (equalBytes(this.rootAt(head.size, head.era), head.root)) return;
     if (fromManifest) return this.warnOnce("log/floor/manifest", t(WARNINGS.manifest), from);
     // The server's own head of that era at that size, signed, which with theirs is the proof.
-    const own = await this.api.log(head.era, head.size - 1, 1, true).catch(() => null);
+    const own = await this.logPage(head.era, head.size - 1, 1, true).catch(() => null);
     const ours = own && own.era === head.era && own.head.size === head.size ? fromWireHead({ e: own.head.era, n: own.head.size, r: own.head.root, s: own.head.sig }) : null;
     if (ours && headSigned(fromBase64(key), ours) && !equalBytes(ours.root, head.root)) {
       state.proof = [toWireHead(ours), wire];
@@ -1925,12 +1956,12 @@ export abstract class SessionDirectory extends SessionChains {
       const past = this.logState().past?.[era];
       const frontier = past && Frontier.from(past.frontier);
       if (!past || !frontier) return;
-      let page: Awaited<ReturnType<typeof this.api.log>>;
+      let page: ApiLogPage;
       try {
-        page = await this.api.log(era, frontier.size, LOG_PAGE, true);
+        page = await this.logPage(era, frontier.size, LOG_PAGE, true);
       } catch (error) {
         // Not being able to reach the server at all says nothing of it.
-        const refusals = (this.pastRefused.get(era) ?? 0) + (error instanceof ApiError && error.status !== 0 && error.status !== 401 ? 1 : 0);
+        const refusals = (this.pastRefused.get(era) ?? 0) + (!(error instanceof ApiError) || (error.status !== 0 && error.status !== 401) ? 1 : 0);
         this.pastRefused.set(era, refusals);
         if (refusals < BODIES_TRIES) throw error;
         return ended();

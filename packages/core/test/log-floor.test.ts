@@ -285,10 +285,13 @@ describe("the head the manifest carries, on a device signing in", () => {
     try {
       const phone = await davesPhone(dave);
       const session = sessionOf(phone);
-      await waitFor(() => session.logCurrent() && counts(phone, erin), "dave's phone to read the log, and count erin");
+      await waitFor(() => session.logRead && counts(phone, erin), "dave's phone to read the log, and count erin");
       expect(warned(phone, MANIFEST_WARNING)).toBe(true);
       // Everyone's key is the one dave's other device had for them.
       expect(equalBytes(session.pinnedIdentity(erin.userId), rootOf(erin))).toBe(true);
+      // The head stays, for when the log gets there, and till then what the log doesn't name isn't known to be gone.
+      expect(session.logState().floor).toMatchObject({ size: manifest.size, from: "manifest" });
+      expect(session.logCurrent()).toBe(false);
     } finally {
       restoreLog(taken);
     }

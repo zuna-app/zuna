@@ -130,6 +130,38 @@ export interface ApiLogPage {
   records: ApiLogRecord[];
 }
 
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const isBase64 = (value: unknown): value is string => typeof value === "string" && value.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value);
+
+/** Whether an answer to `GET /api/log` is a page of the log: every field a device goes by, of the shape it has to be. */
+export function isLogPage(page: unknown): page is ApiLogPage {
+  if (!page || typeof page !== "object") return false;
+  const { era, size, head, records } = page as Record<string, unknown>;
+  if (!isCount(era) || !isCount(size) || !head || typeof head !== "object" || !Array.isArray(records)) return false;
+  const signed = head as Record<string, unknown>;
+  if (!isCount(signed.era) || !isCount(signed.size) || !isBase64(signed.root) || !isBase64(signed.sig)) return false;
+  return records.every((item: unknown) => {
+    if (!item || typeof item !== "object") return false;
+    const { idx, record, body } = item as Record<string, unknown>;
+    return isCount(idx) && isBase64(record) && (body === undefined || body === null || isBase64(body));
+  });
+}
+
+/** The bodies of one account's entries, as `GET /api/log/bodies` gives them. */
+export interface ApiLogBodies {
+  era: number;
+  bodies: { idx: number; body: string }[];
+  more?: boolean;
+}
+
+/** Whether an answer to `GET /api/log/bodies` is what it has to be. */
+export function isLogBodies(answer: unknown): answer is ApiLogBodies {
+  if (!answer || typeof answer !== "object") return false;
+  const { era, bodies, more } = answer as Record<string, unknown>;
+  if (!isCount(era) || !Array.isArray(bodies) || (more !== undefined && typeof more !== "boolean")) return false;
+  return bodies.every((item: unknown) => !!item && typeof item === "object" && isCount((item as Record<string, unknown>).idx) && isBase64((item as Record<string, unknown>).body));
+}
+
 /** One step of someone's chain of identity keys. */
 export interface ApiLink {
   generation: number;
@@ -673,7 +705,15 @@ export class Api {
         parsed,
       );
     }
-    return (await response.json()) as T;
+    // What fails while the answer is on its way didn't reach this device, as a request that doesn't
+    // get there; what comes whole and isn't JSON is the server's answer, which throws as JSON does.
+    let text: string;
+    try {
+      text = await response.text();
+    } catch {
+      throw new ApiError(0, "network", t("errors.network"));
+    }
+    return JSON.parse(text) as T;
   }
 
   /** How requests that name nobody go, on connections that share nothing with the session's where the host gives them. */
@@ -794,7 +834,7 @@ export class Api {
    * the server gives at once, and whether there are more. With `era`, those of an earlier era as the server kept it.
    */
   logBodies = (userId: string, era?: number, after = 0) =>
-    this.request<{ era: number; bodies: { idx: number; body: string }[]; more?: boolean }>(
+    this.request<ApiLogBodies>(
       "GET",
       era === undefined ? at`/api/log/bodies?user=${userId}&after=${after}` : at`/api/log/bodies?user=${userId}&era=${era}&after=${after}`,
     );

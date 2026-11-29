@@ -9,9 +9,9 @@ import { Api } from "../src/api";
 import { parseInviteLink } from "../src/account";
 import { fromUtf8 } from "../src/encoding";
 import { parseLinkHead } from "../src/transparency";
-import { TestApp, sleep } from "./helpers";
+import { TestApp, sleep, waitFor } from "./helpers";
 import { appendToLog, harmless, impostorOf, logPageOf, logSeed, makeEntry, serverEntries, serverHead, shownAs, type LogEntry } from "./log-setup";
-import { alice, apiOf, open, person, sessionOf, startServer, warned } from "./security-setup";
+import { alice, apiOf, groupWith, open, person, securityEvents, sentAndSeen, sessionOf, startServer, warned } from "./security-setup";
 
 startServer({ perTest: true });
 
@@ -21,6 +21,7 @@ afterEach(() => {
 });
 
 const LINK_WARNING = "differs from the record associated with your invite link";
+const BACK_WARNING = "was rolled back, or the server is hiding part of it from this device";
 const about = (entry: { body: Uint8Array | null }): string => (JSON.parse(fromUtf8(entry.body!)) as { user: string }).user;
 
 /** The server's log with an impostor in the victim's place, and entries about nobody after it. */
@@ -94,5 +95,86 @@ describe("a log that's refused", () => {
     session.logRetry = null;
     await session.syncLog().catch(() => undefined);
     expect(logAsked).toBeGreaterThan(asked);
+  });
+});
+
+/** Reads the log again as the device would some seconds on, which the tests don't wait out. */
+async function readAgain(app: TestApp): Promise<void> {
+  const session = sessionOf(app);
+  clearTimeout(session.logRetry);
+  session.logRetry = null;
+  await session.syncLog().catch(() => undefined);
+}
+
+/** What a server answers in place of a page of the log: a body that isn't JSON, which `response.json()` throws at, or JSON of another shape. */
+const NOT_A_PAGE: Record<string, () => unknown> = {
+  "a body that isn't JSON": () => {
+    throw new SyntaxError("Unexpected token '<', \"<html>\" is not valid JSON");
+  },
+  "an empty object": () => ({}),
+  "a page with no head": () => ({ era: 1, size: 9999, head: null, records: [] }),
+  "records that aren't records": () => ({ era: 1, size: 9999, head: { era: 1, size: 0, root: "", sig: "" }, records: [{ idx: "0" }] }),
+};
+
+describe("an answer that isn't a page of the log", () => {
+  for (const [kind, answer] of Object.entries(NOT_A_PAGE)) {
+    it(`is a refusal, for a newcomer short of the link's head: ${kind} (N-3)`, async () => {
+      const dave = await person("dave");
+      for (let i = 0; i < 6; i++) appendToLog(harmless());
+      await sessionOf(alice).syncLog();
+      const link = await alice.session.createInvite(0, 0);
+      const linked = parseLinkHead(parseInviteLink(link)!.log)!;
+      const real = serverHead();
+      const impostor = impostorOf(dave);
+      const seed = logSeed();
+      const honest = new Set<Api>([apiOf(alice), apiOf(dave)]);
+      // A first page of the server's own making, short of the link's head, and then that.
+      const short = () => forgedLog(dave.userId, impostor, [], linked.size - 3);
+      (Api.prototype as any).request = async function (this: Api, method: string, path: string, ...rest: unknown[]) {
+        if (honest.has(this) || method !== "GET" || !path.startsWith("/api/log?")) return request.call(this, method, path, ...rest);
+        if (Number(new URLSearchParams(path.slice(path.indexOf("?"))).get("after")) >= short().length) return answer();
+        return logPageOf(short(), real.era, seed, path, real.size + 20);
+      };
+      const frank = await joinBy(link, "frank");
+      const session = sessionOf(frank);
+      await waitFor(() => session.logState().frontier.size > 0 && !session.logReading, "frank to read the first page");
+      for (let i = 0; i < 3; i++) await readAgain(frank);
+      expect(warned(frank, LINK_WARNING)).toBe(true);
+      // Asked again later, and nothing counted meanwhile.
+      expect(session.logRetry).not.toBeNull();
+      expect(session.logState().unheld).toBe(true);
+      expect(session.pinnedIdentity(dave.userId)).toBeNull();
+      expect(session.logStanding(dave.userId, impostor.deviceId, impostor.device.publicKey, impostor.certificate)).toBe("unknown");
+    });
+  }
+
+  it("is a refusal, for a device behind a head someone signed, which isn't current meanwhile (N-3)", async () => {
+    const dave = await person("dave");
+    const erin = await person("erin");
+    const groupId = await groupWith(dave, [erin]);
+    const session = sessionOf(dave);
+    await session.syncLog();
+    const held = session.logState().frontier.size;
+    const before = securityEvents(dave).length;
+    appendToLog(harmless());
+    await sessionOf(erin).syncLog();
+    const log = session.api.log;
+    session.api.log = async () => ({});
+    try {
+      await sentAndSeen(erin, [dave], groupId, "I'm ahead");
+      await waitFor(() => session.headAhead !== null && !session.logReading, "dave to try to read on");
+      // A head someone signed says the log goes further than dave holds, so what it doesn't name isn't known to be absent.
+      expect(session.logCurrent()).toBe(false);
+      expect(securityEvents(dave).slice(before)).toEqual([]);
+      for (let i = 0; i < 3; i++) await readAgain(dave);
+      expect(warned(dave, BACK_WARNING)).toBe(true);
+      expect(session.logState().frontier.size).toBe(held);
+      expect(session.logCurrent()).toBe(false);
+    } finally {
+      session.api.log = log;
+    }
+    await readAgain(dave);
+    await waitFor(() => session.logState().frontier.size === held + 1 && session.headAhead === null, "dave to read on");
+    expect(session.logCurrent()).toBe(true);
   });
 });
