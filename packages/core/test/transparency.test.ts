@@ -25,6 +25,13 @@ const caughtUp = async (app: Parameters<typeof sessionOf>[0]) => {
   await sessionOf(app).syncLog();
   return sessionOf(app).logState().frontier.size === logSize();
 };
+/** Reads the log again as a device does when the next try after a refusal comes, some seconds on, which the tests don't wait out. */
+const readAgain = async (app: Parameters<typeof sessionOf>[0]) => {
+  const session = sessionOf(app);
+  clearTimeout(session.logRetry);
+  session.logRetry = null;
+  await session.syncLog();
+};
 
 describe("the log's formats", () => {
   it("are the server's, to the byte", () => {
@@ -147,7 +154,7 @@ describe("reading the log", () => {
       } finally {
         undo();
       }
-      await sessionOf(reader).syncLog();
+      await readAgain(reader);
       expect(sessionOf(reader).logState().frontier.size, change.what).toBe(logSize());
     }
   });
@@ -163,7 +170,7 @@ describe("reading the log", () => {
     } finally {
       restoreLog(taken);
     }
-    await sessionOf(dave).syncLog();
+    await readAgain(dave);
     expect(sessionOf(dave).logCurrent()).toBe(true);
   });
 });

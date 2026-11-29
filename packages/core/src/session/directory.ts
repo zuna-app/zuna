@@ -228,6 +228,14 @@ export abstract class SessionDirectory extends SessionChains {
    */
   protected logRefused = 0;
   protected logRetry: ReturnType<typeof setTimeout> | null = null;
+  /** How many reads of the log in a row failed or were refused, which the wait before the next grows with. */
+  protected logFailures = 0;
+  /**
+   * The log was last refused, as one that doesn't fit what this device holds: it's asked for again
+   * only when the wait before the next try is over (`logRetry`), whatever else would read it sooner,
+   * so a server that keeps giving a log that doesn't fit can't have it read again and again.
+   */
+  protected logHeldOff = false;
   /**
    * The furthest head someone signed that's past what this device holds, while it is. `failed` is
    * that the log couldn't be read to compare it, so it's compared once the log has been.
@@ -296,13 +304,14 @@ export abstract class SessionDirectory extends SessionChains {
       this.logReading.again = true;
       return this.logReading.done;
     }
+    if (this.logWaits()) return Promise.resolve();
     const entry = { again: false, done: Promise.resolve() };
     entry.done = (async () => {
       try {
         do {
           entry.again = false;
           await this.syncLogOnce();
-        } while (entry.again && !this.stopped);
+        } while (entry.again && !this.stopped && !this.logWaits());
       } finally {
         this.logReading = null;
       }
@@ -328,11 +337,11 @@ export abstract class SessionDirectory extends SessionChains {
       }
       const head: LogHead = { era: page.head.era, size: page.head.size, root: decode(page.head.root), sig: decode(page.head.sig) };
       if (head.era !== page.era || !headSigned(key, head)) {
-        this.logRead = false;
+        this.holdOffLog();
         return this.warnOnce("log/server-key", t(WARNINGS.serverKey));
       }
       if (page.era < state.era || (page.era === state.era && page.size < state.frontier.size)) {
-        this.logRead = false;
+        this.holdOffLog();
         return this.warnOnce(`log/back/${page.era}/${page.size}`, t(WARNINGS.back));
       }
       // The server moved on to a later era before this device got to the head it has to hold in the
@@ -378,6 +387,10 @@ export abstract class SessionDirectory extends SessionChains {
     this.logRead = true;
     this.logReadAt = Date.now();
     this.logRefused = 0;
+    this.logFailures = 0;
+    this.logHeldOff = false;
+    if (this.logRetry) clearTimeout(this.logRetry);
+    this.logRetry = null;
     // Once a session too, as nothing remembers which accounts had records come without their bodies.
     if (read || !this.withheldLooked) {
       this.withheldLooked = true;
@@ -532,11 +545,36 @@ export abstract class SessionDirectory extends SessionChains {
     // Not being able to reach the server at all says nothing of it.
     if (error instanceof ApiError && error.status !== 0) this.logRefused++;
     if (this.logRefused >= BODIES_TRIES) this.warnOnce(owed.key, owed.text);
+    this.retryLogLater();
+  }
+
+  /** The log is read again some seconds on, 5 at first and twice as long each time it fails again, up to 5 minutes. */
+  protected retryLogLater(): void {
+    if (this.stopped || this.logRetry) return;
+    this.logFailures++;
     this.logRetry = setTimeout(() => {
       this.logRetry = null;
+      this.logHeldOff = false;
       if (!this.stopped) void this.syncLog().catch((failure) => console.warn("[zuna] reading the log of keys", failure));
-    }, Math.min(BODIES_RETRY_MS * 2 ** Math.max(this.logRefused - 1, 0), BODIES_RETRY_MAX_MS));
+    }, Math.min(BODIES_RETRY_MS * 2 ** (this.logFailures - 1), BODIES_RETRY_MAX_MS));
     (this.logRetry as { unref?: () => void }).unref?.();
+  }
+
+  /**
+   * The log was refused, as one that doesn't fit what this device holds or the heads it has to hold:
+   * it isn't taken as read, and it's asked for again only once the wait for its next try is over,
+   * which nothing else cuts short (`logWaits`).
+   */
+  protected holdOffLog(): void {
+    this.logRead = false;
+    if (this.stopped) return;
+    this.logHeldOff = true;
+    this.retryLogLater();
+  }
+
+  /** Whether the log was refused, and its next try is still to come, before which nothing reads it. */
+  protected logWaits(): boolean {
+    return this.logHeldOff && this.logRetry !== null;
   }
 
   /**
@@ -562,6 +600,8 @@ export abstract class SessionDirectory extends SessionChains {
     this.withheldUsers.clear();
     this.withheldScannedUpTo = 0;
     this.cleanEpochs.clear();
+    // Nothing of what was read counted, so there's nobody to look at again for it.
+    this.logTouched.clear();
     this.logLoaded = { ...state };
     this.saveLogState();
   }
@@ -639,7 +679,7 @@ export abstract class SessionDirectory extends SessionChains {
   }
 
   protected refuseLog(from?: HeadFrom): false {
-    this.logRead = false;
+    this.holdOffLog();
     this.warnOnce(from ? `log/floor/${from}` : "log/unfit", t(from ? WARNINGS[from] : WARNINGS.unfit));
     return false;
   }
@@ -1429,6 +1469,8 @@ export abstract class SessionDirectory extends SessionChains {
 
   /** Looks again at whoever the log said something new about, as what counts for them may have changed. */
   protected async refreshLogTouched(): Promise<void> {
+    // Nothing the log says counts yet, so nothing about anyone has changed: they're looked at once it does (`settleLog`).
+    if (this.logState().unheld) return void this.logTouched.clear();
     const touched = [...this.logTouched].filter((id) => this.users.has(id) || id === this.account.userId);
     this.logTouched.clear();
     if (touched.length > LOG_REFRESH_ONE_BY_ONE) {
