@@ -26,10 +26,10 @@ index 0000000..9067cfe
 +var zunaPatch = "unknown"
 diff --git a/cmd/server/zuna_log_test.go b/cmd/server/zuna_log_test.go
 new file mode 100644
-index 0000000..73c3a10
+index 0000000..279951e
 --- /dev/null
 +++ b/cmd/server/zuna_log_test.go
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,252 @@
 +package main
 +
 +// Zuna: LiveKit's log, at debug, in both its formats, says nothing of who was in which room,
@@ -153,7 +153,63 @@ index 0000000..73c3a10
 +	}), nil)
 +	request := httptest.NewRequest("GET", "/rtc/validate", nil)
 +	request.RemoteAddr = zunaCaller + ":51234"
-+	handler.ServeHTTP(httptest.NewRecorder(), request)
++	response := httptest.NewRecorder()
++	handler.ServeHTTP(response, request)
++	// Whoever asked is told nothing of it: neither the panic's text nor a stack.
++	if body := response.Body.String(); body != "500 Internal Server Error" {
++		t.Errorf("a panic's answer says %.60q", body)
++	}
++}
++
++// What text is in the log, and what it was: an address is taken out however it's glued to
++// what's around it, with its port and zone, and nothing else is.
++func TestZunaScrub(t *testing.T) {
++	for _, c := range [][2]string{
++		// IPv4, after a word, a sign or a number, and before a port.
++		{"from " + zunaCaller + ":51234: EOF", "from <address>: EOF"},
++		{"remote:" + zunaCaller + ":51234", "remote:<address>"},
++		{"udp4:" + zunaCaller + ":51234", "udp4:<address>"},
++		{"remote:" + zunaCaller, "remote:<address>"},
++		{"IPv4:" + zunaCaller, "IPv4:<address>"},
++		{"addr=" + zunaCaller + ":51234", "addr=<address>"},
++		{zunaCaller + ":51234:EOF", "<address>:EOF"},
++		{"e" + zunaCaller, "e<address>"},
++		{"ip" + zunaCaller, "ip<address>"},
++		{"cafe." + zunaCaller, "cafe.<address>"},
++		{"x 1" + zunaCaller, "x <address>"},
++		{"203.000.113.007", "<address>"},
++		{zunaCaller + ":51234:" + zunaLocal + ":1", "<address>:<address>"},
++		{zunaCaller + ":51234->" + zunaLocal + ":1", "<address>-><address>"},
++		{zunaCaller + ":" + zunaLocal, "<address>:<address>"},
++		{"(" + zunaCaller + ") " + zunaCaller + "/32 " + zunaCaller + ".", "(<address>) <address>/32 <address>."},
++		{"turn:" + zunaCaller + ":3478?transport=udp", "turn:<address>?transport=udp"},
++		// IPv6, the same ways, in brackets, with a zone, and with an IPv4 address in it.
++		{"resolve " + zunaCaller6 + ": no route to " + zunaCaller6 + ".", "resolve <address>: no route to <address>."},
++		{"to:" + zunaCaller6, "to:<address>"},
++		{zunaCaller6 + ":51234", "<address>"},
++		{"2001:db8:0:0:0:0:0:7:51234", "<address>"},
++		{"udp6:2001:db8:1:2:3:4:5:6", "udp<address>"},
++		{"99999:" + zunaCaller6, "99999:<address>"},
++		{"[" + zunaCaller6 + "]:51234: EOF", "<address>: EOF"},
++		{"fe80::7%eth0 and [fe80::7%25en0]:443", "<address> and <address>"},
++		{"::ffff:" + zunaCaller + " and [::ffff:" + zunaCaller + "]:443", "<address> and <address>"},
++		{"64:ff9b::" + zunaCaller + ":51234", "<address>"},
++		{zunaCaller + ":" + zunaCaller6 + " cafe." + zunaCaller6, "<address> cafe.<address>"},
++		// Zuna's IDs.
++		{zunaIdentity + " in " + zunaRoom, "<id>.<id> in <id>"},
++		// This machine, and no address.
++		{"127.0.0.1:7882 [::1]:7880 0.0.0.0:0 [::]:7881 ::", "127.0.0.1:7882 [::1]:7880 0.0.0.0:0 [::]:7881 ::"},
++		// What only looks like one: versions, times, how long and how much, LiveKit's IDs.
++		{"1.13.11 v1.9.0 go1.26.10 v1.53.1-0.20261023175527-46332a036e25", "1.13.11 v1.9.0 go1.26.10 v1.53.1-0.20261023175527-46332a036e25"},
++		{"2026-11-29T10:11:12.345+0100 10:11:12 10:11:12.345 1764411072.345", "2026-11-29T10:11:12.345+0100 10:11:12 10:11:12.345 1764411072.345"},
++		{"1.234567s 2m3.5s 250.5ms 12.5MB 0.25 16:9 48000:2", "1.234567s 2m3.5s 250.5ms 12.5MB 0.25 16:9 48000:2"},
++		{"PA_zunatest RM_fe12ab TR_AMdeadbeef01 ND_abcdef audio/opus ssrc: 3405803783", "PA_zunatest RM_fe12ab TR_AMdeadbeef01 ND_abcdef audio/opus ssrc: 3405803783"},
++		{"service/server.go:123 dead: beef: closed.", "service/server.go:123 dead: beef: closed."},
++	} {
++		if got := zaputil.ZunaScrubbed(c[0]); got != c[1] {
++			t.Errorf("%q is %q in the log, not %q", c[0], got, c[1])
++		}
++	}
 +}
 +
 +func TestZunaLogSaysNothingOfAnyone(t *testing.T) {
@@ -180,7 +236,7 @@ index 0000000..73c3a10
 +		t.Log(output)
 +	}
 +
-+	for _, forbidden := range []string{zunaIdentity, zunaRoom, "185a1be7a9cac9771c47cbd32f9c24e4", "f80a33c0b1254125d9883e92ffd43b50", zunaCaller, zunaCaller6, zunaLocal, zunaSystem, zunaModel, "candidate:", "typ host", "anything at all"} {
++	for _, forbidden := range []string{zunaIdentity, zunaRoom, "185a1be7a9cac9771c47cbd32f9c24e4", "f80a33c0b1254125d9883e92ffd43b50", zunaCaller, zunaCaller6, zunaLocal, zunaSystem, zunaModel, "candidate:", "typ host", "anything at all", "goroutine "} {
 +		if strings.Contains(output, forbidden) {
 +			t.Errorf("the log has %q", forbidden)
 +		}
@@ -220,7 +276,7 @@ index 0000000..73c3a10
 +	if withParticipant < 10 {
 +		t.Fatalf("participantID came through %d times in %d lines with fields, so this checked nothing:\n%s", withParticipant, lines, output)
 +	}
-+	for _, kept := range []string{zunaServer, "127.0.0.1:7882", "PA_zunatest", "RM_zunatest", "TR_zunatest", "CLIENT_INITIATED", "<address>", "<id>"} {
++	for _, kept := range []string{zunaServer, "127.0.0.1:7882", "PA_zunatest", "RM_zunatest", "TR_zunatest", "CLIENT_INITIATED", "<address>", "<id>", "PANIC: serving <id>.<id> at <address>", "stacktrace"} {
 +		if !strings.Contains(output, kept) {
 +			t.Errorf("the log lost %q:\n%s", kept, output)
 +		}
@@ -256,12 +312,12 @@ index 421ed58..27b6339 100644
  		// limit request body size so large messages cannot exhaust memory
 diff --git a/pkg/service/zuna.go b/pkg/service/zuna.go
 new file mode 100644
-index 0000000..20eb3cb
+index 0000000..50c8b11
 --- /dev/null
 +++ b/pkg/service/zuna.go
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,32 @@
 +// Zuna: a panic in a request goes to the log, and through its filter, where negroni's
-+// recovery would print it straight to stdout.
++// recovery would print it straight to stdout, and answer whoever asked with it.
 +
 +package service
 +
@@ -273,9 +329,18 @@ index 0000000..20eb3cb
 +	"github.com/livekit/protocol/logger"
 +)
 +
++// zunaRecovery logs what panicked, and where, which the logger says itself, as it does for
++// every error: the places in the code alone. negroni's own stack has each call's arguments in
++// it, which no filter can read, and its answer to the request is that stack with the panic's
++// text, so neither is written.
 +func zunaRecovery() *negroni.Recovery {
 +	recovery := negroni.NewRecovery()
 +	recovery.Logger = zunaPanicLog{}
++	recovery.PrintStack = false
++	recovery.LogStack = false
++	recovery.PanicHandlerFunc = func(panicked *negroni.PanicInformation) {
++		logger.Errorw(fmt.Sprintf("PANIC: %v", panicked.RecoveredPanic), nil)
++	}
 +	return recovery
 +}
 +
@@ -326,10 +391,10 @@ index b6f5cf6..8c54fa8 100644
  }
 diff --git a/zuna-protocol/logger/zaputil/zuna.go b/zuna-protocol/logger/zaputil/zuna.go
 new file mode 100644
-index 0000000..7b2f7c1
+index 0000000..a18e04b
 --- /dev/null
 +++ b/zuna-protocol/logger/zaputil/zuna.go
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,467 @@
 +// Zuna: every field and message of LiveKit's log passes through zunaEncoder, which lets
 +// through only what's on a list, so that the log says nothing of who was in which room, from
 +// where or on what (docs/VOICE_LOGS_PLAN.md in Zuna's repository). A field a later LiveKit adds
@@ -340,6 +405,7 @@ index 0000000..7b2f7c1
 +import (
 +	"net/netip"
 +	"reflect"
++	"regexp"
 +	"strings"
 +	"time"
 +
@@ -385,6 +451,9 @@ index 0000000..7b2f7c1
 +// ZunaListed says whether a key may stay, for the patch's test in cmd/server.
 +func ZunaListed(key string) bool { return zunaKeys[key] }
 +
++// ZunaScrubbed is text as the log would have it, for the same test.
++func ZunaScrubbed(text string) string { return zunaScrub(text) }
++
 +// zunaVerbatim is what stays as it is: the address LiveKit found for itself as it starts,
 +// which docs/LINUX.md tells a server's admins to read there.
 +var zunaVerbatim = map[string]bool{"nodeIP": true}
@@ -400,7 +469,7 @@ index 0000000..7b2f7c1
 +func (e zunaEncoder) Clone() zapcore.Encoder { return zunaEncoder{e.inner.Clone()} }
 +
 +func (e zunaEncoder) EncodeEntry(ent zapcore.Entry, fields []zapcore.Field) (*buffer.Buffer, error) {
-+	ent.Message, ent.LoggerName = zunaScrub(ent.Message), zunaScrub(ent.LoggerName)
++	ent.Message, ent.LoggerName, ent.Stack = zunaScrub(ent.Message), zunaScrub(ent.LoggerName), zunaScrub(ent.Stack)
 +	if len(fields) == 0 {
 +		return e.inner.EncodeEntry(ent, nil)
 +	}
@@ -597,11 +666,10 @@ index 0000000..7b2f7c1
 +	return nil
 +}
 +
-+// zunaScrub takes every IP address out of text, with its port, but loopback and unspecified
-+// ones, and every run of 32 or more hex digits, which is what Zuna's account, device and
-+// channel IDs look like, in a room's name or a participant's identity. Addresses are found by
-+// asking netip about each run of the characters they're made of, as a pattern would take
-+// clock times and version numbers for them.
++// zunaScrub takes every IP address out of text, with its port and zone, but loopback and
++// unspecified ones, and every run of 32 or more hex digits, which is what Zuna's account, device
++// and channel IDs look like, in a room's name or a participant's identity. An address is taken
++// out whatever it's glued to, as in "remote:203.0.113.7:51234" or "udp6:2001:db8::7".
 +func zunaScrub(text string) string {
 +	var out strings.Builder
 +	for i := 0; i < len(text); {
@@ -617,43 +685,158 @@ index 0000000..7b2f7c1
 +		out.WriteString(zunaScrubRun(text[i:end]))
 +		i = end
 +	}
++	if scrubbed := out.String(); strings.Contains(scrubbed, "<address>") {
++		return zunaAround.ReplaceAllLiteralString(scrubbed, "<address>")
++	}
 +	return out.String()
 +}
++
++// zunaAround is what an address is written with, which no run holds: its zone, and the
++// brackets an IPv6 address has before a port, with that port.
++var zunaAround = regexp.MustCompile(`\[<address>(%[0-9A-Za-z._~-]+)?\](:[0-9]+)?|<address>%[0-9A-Za-z._~-]+`)
 +
 +func zunaInAddress(c byte) bool {
 +	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == '.' || c == ':'
 +}
 +
-+// zunaScrubRun takes a run of hex digits, dots and colons, which a sentence's punctuation may
-+// begin or end, as in "from 203.0.113.7:51234: EOF". The whole run is tried first, as "::1"
-+// and "2001:db8::" begin or end with what they're made of.
++// zunaScrubRun takes the addresses out of a run of hex digits, dots and colons: the IPv6 ones
++// first, which are found by asking netip, as a pattern would take clock times for them, then
++// the IPv4 ones in what's between them.
 +func zunaScrubRun(run string) string {
-+	starts := []int{0, len(run) - len(strings.TrimLeft(run, ".:"))}
-+	ends := []int{len(run), len(strings.TrimRight(run, ".:"))}
-+	for _, start := range starts {
-+		for _, end := range ends {
-+			if start >= end {
++	if strings.Count(run, ":") < 2 {
++		return zunaScrubFour(run)
++	}
++	var out strings.Builder
++	done := 0
++	for from := 0; from < len(run); from++ {
++		// An address begins where the run does, after a colon or a dot, or with "::".
++		if from > 0 && run[from-1] != ':' && run[from-1] != '.' && !strings.HasPrefix(run[from:], "::") {
++			continue
++		}
++		address, to, ok := zunaSix(run, from)
++		if !ok {
++			continue
++		}
++		if address.IsLoopback() || address.IsUnspecified() {
++			out.WriteString(zunaScrubFour(run[done:from]))
++			out.WriteString(run[from:to])
++		} else {
++			// Numbers with dots between them that it follows go with it, as they'd be three of
++			// an IPv4 address's four, whose last began this one.
++			before := from
++			for before > done && (run[before-1] == '.' || run[before-1] >= '0' && run[before-1] <= '9') {
++				before--
++			}
++			if strings.Trim(run[before:from], ".") == "" {
++				before = from
++			}
++			out.WriteString(zunaScrubFour(run[done:before]))
++			out.WriteString("<address>")
++			to = zunaAfterSix(run, to)
++		}
++		done, from = to, to-1
++	}
++	out.WriteString(zunaScrubFour(run[done:]))
++	return out.String()
++}
++
++// zunaSix finds the longest IPv6 address that begins at from, and says where it ends: before
++// one of the nine colons after from, which is one more than an address can hold, or where the
++// run ends, less the dots a sentence ends with, or before the first dot of its last part.
++func zunaSix(run string, from int) (netip.Addr, int, bool) {
++	ends := make([]int, 0, 10)
++	for i := from + 1; i < len(run) && len(ends) < 9; i++ {
++		if run[i] == ':' {
++			ends = append(ends, i)
++		}
++	}
++	if len(ends) < 9 {
++		ends = append(ends, len(run))
++	}
++	for i := len(ends) - 1; i >= 0; i-- {
++		whole := strings.TrimRight(run[from:ends[i]], ".")
++		tries := []string{whole}
++		if dot := strings.IndexByte(whole[strings.LastIndexByte(whole, ':')+1:], '.'); dot >= 0 {
++			tries = append(tries, whole[:strings.LastIndexByte(whole, ':')+1+dot])
++		}
++		for _, try := range tries {
++			if strings.Count(try, ":") < 2 {
 +				continue
 +			}
-+			if address, ok := zunaAddress(run[start:end]); ok {
-+				if address.IsLoopback() || address.IsUnspecified() {
-+					return run
-+				}
-+				return run[:start] + "<address>" + run[end:]
++			if address, err := netip.ParseAddr(try); err == nil {
++				return address, from + len(try), true
 +			}
 +		}
 +	}
-+	return zunaLongHex(run)
++	return netip.Addr{}, 0, false
 +}
 +
-+func zunaAddress(text string) (netip.Addr, bool) {
-+	if address, err := netip.ParseAddr(text); err == nil {
-+		return address, true
++// zunaAfterSix says where what follows an IPv6 address that ends at to ends: a port, or more
++// of an address written with too many parts, which nothing tells apart. A part that begins an
++// IPv4 address is left for zunaScrubFour.
++func zunaAfterSix(run string, to int) int {
++	for to+1 < len(run) && run[to] == ':' && run[to+1] != ':' && run[to+1] != '.' {
++		end := to + 1
++		for end < len(run) && run[end] != ':' && run[end] != '.' {
++			end++
++		}
++		if end < len(run) && run[end] == '.' {
++			if _, count := zunaDotted(run, to+1); count < 4 {
++				to = end
++			}
++			break
++		}
++		to = end
 +	}
-+	if both, err := netip.ParseAddrPort(text); err == nil {
-+		return both.Addr(), true
++	return to
++}
++
++// zunaScrubFour takes the IPv4 addresses out of a run with no IPv6 address in it: four numbers
++// or more with dots between them, whatever is before them and whatever the numbers are, with
++// the port after them. Three are a version number and stay.
++func zunaScrubFour(run string) string {
++	var out strings.Builder
++	done := 0
++	for i := 0; i < len(run); {
++		end, count := zunaDotted(run, i)
++		if count == 0 {
++			i++
++			continue
++		}
++		if address, err := netip.ParseAddr(run[i:end]); count < 4 || err == nil && (address.IsLoopback() || address.IsUnspecified()) {
++			i = end
++			continue
++		}
++		out.WriteString(zunaLongHex(run[done:i]))
++		out.WriteString("<address>")
++		if end < len(run) && run[end] == ':' {
++			if port, count := zunaDotted(run, end+1); count == 1 {
++				end = port
++			}
++		}
++		done, i = end, end
 +	}
-+	return netip.Addr{}, false
++	out.WriteString(zunaLongHex(run[done:]))
++	return out.String()
++}
++
++// zunaDotted says where the numbers with dots between them that begin at i end, and how many
++// they are.
++func zunaDotted(run string, i int) (end, count int) {
++	for {
++		start := i
++		for i < len(run) && run[i] >= '0' && run[i] <= '9' {
++			i++
++		}
++		if i == start {
++			return end, count
++		}
++		end, count = i, count+1
++		if i == len(run) || run[i] != '.' {
++			return end, count
++		}
++		i++
++	}
 +}
 +
 +// zunaLongHex replaces each part of a run, between its dots and colons, of 32 or more hex
