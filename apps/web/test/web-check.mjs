@@ -186,8 +186,12 @@ async function signUp(page, link, serverName) {
   await page.getByRole("button", { name: "Continue" }).click();
   await fill(page.getByPlaceholder("Our corner of the internet"), serverName);
   await page.getByRole("button", { name: "Finish" }).click();
+  await notNow(page);
   await page.locator(".conv-row").first().waitFor({ timeout: 20_000 });
 }
+
+/** The last step of adding the browser's first server, a password of the device's own, put off. */
+const notNow = (page) => page.getByRole("button", { name: "Not now" }).click({ timeout: 45_000 });
 
 /** The unread count the title should show: every badge, apart from muted chats. */
 const unreadInList = (page) =>
@@ -747,6 +751,23 @@ async function runIn(name) {
     await second.getByRole("button", { name: "Join with an invite" }).waitFor({ timeout: 30_000 });
     leaving.delete(second);
     check("erasing starts again as a new device", (await unlockScreen().count()) === 0);
+    // Signing in again, the first server's last step offers the password, which a reload then asks for.
+    await second.getByRole("button", { name: "Sign in", exact: true }).click();
+    await fill(second.getByLabel("Server address"), serverUrl);
+    await fill(second.getByLabel("Username"), "alex");
+    await fill(second.locator('input[type="password"]'), "web-check-only-Pass-9182");
+    await second.getByRole("button", { name: "Sign in", exact: true }).click();
+    await second.getByRole("heading", { name: "Protect this device with a password?" }).waitFor({ timeout: 45_000 });
+    await second.screenshot({ path: prefix("06e-wizard-device-password") });
+    await fill(second.locator('input[name="new-device-password"]'), devicePassword);
+    await fill(second.getByLabel("Confirm device password"), devicePassword);
+    await second.getByRole("button", { name: "Turn on" }).click();
+    await chats().waitFor({ timeout: 45_000 });
+    await reloadTo(unlockScreen);
+    await fill(second.getByLabel("Device password"), devicePassword);
+    await second.getByRole("button", { name: "Unlock" }).click();
+    await chats().waitFor({ timeout: 45_000 });
+    check("the wizard's last step turns it on, and the next load asks for it", true);
 
     // A browser whose data was cleared signs in again, and the history comes back from the vault.
     // Playwright's WebKit profiles share the origin-private file system, so this one also
@@ -788,6 +809,7 @@ async function runIn(name) {
     await fill(again.getByLabel("Username"), "alex");
     await fill(again.locator('input[type="password"]'), "web-check-only-Pass-9182");
     await again.getByRole("button", { name: "Sign in", exact: true }).click();
+    await notNow(again);
     await again.locator(".conv-row", { hasText: "Priya" }).waitFor({ timeout: 45_000 });
     await again.locator(".conv-row", { hasText: "Priya" }).click();
     await again.locator(".msg.is-own", { hasText: "This is the spot" }).waitFor({ timeout: 45_000 });
@@ -911,6 +933,7 @@ async function runIn(name) {
     await fill(other.getByLabel("Username"), "alex");
     await fill(other.locator('input[type="password"]'), "web-check-only-Pass-9182");
     await other.getByRole("button", { name: "Sign in", exact: true }).click();
+    await notNow(other);
     // The device alex was on asks whether that was them, over everything, until they answer.
     const newDevice = again.locator(".new-device");
     await newDevice.waitFor({ timeout: 30_000 });
@@ -969,6 +992,7 @@ async function runIn(name) {
     await gone.getByText("Save your recovery key").waitFor({ timeout: 30_000 });
     await gone.getByText("I've stored it somewhere safe").click();
     await gone.getByRole("button", { name: "Continue" }).click();
+    await notNow(gone);
     await gone.locator(".conv-row").first().waitFor({ timeout: 20_000 });
     await again.locator(".conv-row", { hasText: "Lee Leaving" }).waitFor({ timeout: 20_000 });
 
@@ -1216,6 +1240,7 @@ async function runIn(name) {
     await fill(gone.getByLabel("Username"), "leaving.check");
     await fill(gone.locator('input[type="password"]'), "web-check-only-Pass-5531");
     await gone.getByRole("button", { name: "Sign in", exact: true }).click();
+    await notNow(gone);
     await gone.locator(".conv-row", { hasText: "Priya Nair" }).waitFor({ timeout: 45_000 });
     check("someone unbanned signs in again", true);
 

@@ -9,7 +9,7 @@ A web app's code comes from its host on every visit. Whoever controls the host c
 - **Host it yourself, or use one run by someone you'd trust with your messages.** The web app is exactly as trustworthy as the machine serving it.
 - **Give it a domain of its own,** such as `web.chat.example.com`, and never the chat server's address. Browsers share storage within an address, so a chat server's pages on the same one could reach the web app's data. Separate hosts also mean a chat server that's broken into can't change the code that holds your keys.
 - **Only over HTTPS.** Browsers only give the app what it needs on a secure page. Plain `http://localhost` works too, for trying it out.
-- **Your local data is less protected than on the desktop.** Browsers have no keychain a page can use, so anyone who can copy your browser's profile can read Zuna's local data. On a computer others use, sign out when you're done, or use the desktop app. A password of the device's own, in Settings, Privacy, keeps that data locked until it's typed, at every load of the app.
+- **Your local data is less protected than on the desktop.** Browsers have no keychain a page can use, so anyone who can copy your browser's profile can read Zuna's local data. On a computer others use, sign out when you're done, or use the desktop app. A password of the device's own, asked about as you add your first server or turned on in Settings, Privacy, keeps that data locked until it's typed, at every load of the app.
 
 ## What's different from the desktop
 

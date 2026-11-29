@@ -11,6 +11,7 @@ import { PROJECT_URL, TERMS_URL } from "@/lib/links";
 import { MIN_PASSWORD } from "@/lib/format";
 import { usePasswordStrength } from "@/lib/password";
 import { useApp } from "@/state/store";
+import { useNewDevicePassword } from "./DeviceLock";
 
 type Step =
   | { name: "welcome" }
@@ -19,7 +20,9 @@ type Step =
   | { name: "recover"; url: string; username: string }
   | { name: "invite"; preview: InvitePreview }
   | { name: "recovery-key"; serverId: string; recoveryKey: string; setup: boolean }
-  | { name: "name-server"; serverId: string };
+  | { name: "name-server"; serverId: string }
+  /** Last, on the browser's first server: whether to turn on a password of the device's own. */
+  | { name: "device-password"; serverId: string };
 
 /** What went wrong, as the core said it, in the person's language, or that the server couldn't be reached. */
 function describeError(error: unknown): string {
@@ -60,9 +63,14 @@ export function JoinFlow({ initialLink, initialSignInUrl, onDone, embedded }: { 
   const addServer = useApp((state) => state.addServer);
   const core = useApp((state) => state.core)!;
 
-  const finish = async (serverId: string) => {
+  const open = async (serverId: string) => {
     await addServer(serverId);
     onDone?.();
+  };
+  // On the browser's first server with no password of the device's own yet, that's asked about last.
+  const finish = async (serverId: string) => {
+    if (!embedded && !useApp.getState().deviceLocked) setStep({ name: "device-password", serverId });
+    else await open(serverId);
   };
 
   return (
@@ -120,6 +128,7 @@ export function JoinFlow({ initialLink, initialSignInUrl, onDone, embedded }: { 
             client={core.client}
           />
         )}
+        {step.name === "device-password" && <DevicePasswordStep onDone={() => void open(step.serverId)} />}
       </div>
     </>
   );
@@ -598,6 +607,46 @@ function RecoverStep({
       <button className="btn btn-primary btn-large btn-block" disabled={!key || password.length < MIN_PASSWORD || strength.score < 2 || confirm !== password || busy}>
         {busy ? <Spinner /> : t("onboarding.recover.button")}
       </button>
+    </form>
+  );
+}
+
+/** A password of the device's own, asked about once the first server is added: on, or not now. */
+function DevicePasswordStep({ onDone }: { onDone: () => void }) {
+  const setDevicePassword = useApp((state) => state.setDevicePassword);
+  const next = useNewDevicePassword();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!next.ready() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await setDevicePassword(null, next.password);
+      onDone();
+    } catch (failure) {
+      setError((failure as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="col" style={{ gap: 14 }}>
+      <StepHeader icon={<Lock size={26} />} title={t("onboarding.devicePassword.title")}>
+        {t("onboarding.devicePassword.lead")}
+      </StepHeader>
+      {next.fields(t("settings.devicePassword.password"))}
+      {error && <div className="field-error">{error}</div>}
+      <button className="btn btn-primary btn-large btn-block" disabled={!next.canSubmit || busy}>
+        {busy ? <Spinner /> : t("onboarding.devicePassword.turnOn")}
+      </button>
+      <div className="step-links">
+        <button type="button" className="link-button" disabled={busy} onClick={onDone}>
+          {t("onboarding.devicePassword.notNow")}
+        </button>
+      </div>
     </form>
   );
 }
