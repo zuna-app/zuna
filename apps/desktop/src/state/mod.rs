@@ -244,9 +244,18 @@ pub enum SharedKind {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Phase {
+    /// Waiting for the password of the device's own, which the device key is kept under (host/device_lock.rs).
+    Locked(crate::host::device_lock::Lock),
     Booting,
     Ready,
     Failed(String),
+}
+
+impl Phase {
+    /// Not started yet, as a link or a pressed notification waits for.
+    pub fn starting(&self) -> bool {
+        matches!(self, Phase::Locked(_) | Phase::Booting)
+    }
 }
 
 /// A picture the interface shows, fetched or decrypted once and kept. One that failed is tried
@@ -271,6 +280,10 @@ pub struct AppState {
     pub core: Core,
     pub phase: Phase,
     pub key_protected: bool,
+    /// The device key, once it's read or unlocked, kept nowhere else while a password locks it.
+    pub device_key: Option<Vec<u8>>,
+    /// Whether a password of the device's own locks the device key.
+    pub device_locked: bool,
     pub servers: HashMap<String, ServerState>,
     pub order: Vec<String>,
     pub active_server: Option<String>,
@@ -431,6 +444,8 @@ impl AppState {
             core,
             phase: Phase::Booting,
             key_protected: true,
+            device_key: None,
+            device_locked: false,
             servers: HashMap::new(),
             order: Vec::new(),
             active_server: None,
@@ -543,6 +558,52 @@ impl AppState {
     }
 
     // --- Starting ---
+
+    /// Opens the lock with the password, off the main thread, and boots with the key it held.
+    /// Why not, if it didn't open.
+    pub fn unlock(&mut self, password: String, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let Phase::Locked(lock) = &self.phase else { return Task::ready(Ok(())) };
+        let lock = lock.clone();
+        let opening = cx.background_executor().spawn(async move { crate::host::device_lock::open(&lock, &password) });
+        cx.spawn(async move |this, cx| {
+            let key = opening.await.map_err(|refusal| match refusal {
+                crate::host::device_lock::Refusal::WrongPassword => crate::i18n::t("onboarding.unlock.wrongPassword").to_string(),
+                crate::host::device_lock::Refusal::Unreadable => crate::i18n::t("onboarding.deviceLock.unreadable").to_string(),
+            })?;
+            this.update(cx, |state, cx| state.boot_with(key, true, true, cx)).ok();
+            Ok(())
+        })
+    }
+
+    /// Answers a forgotten password: everything of the device's goes but its settings and the
+    /// proxy's password, and it starts again with a new key and no lock, as a new device.
+    pub fn erase_device(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Phase::Locked(_)) {
+            return;
+        }
+        let dir = crate::host::data_dir();
+        crate::host::device_lock::erase(&dir);
+        match crate::host::device_key::load(&dir) {
+            Ok(key) => self.boot_with(key.key, key.protected, false, cx),
+            Err(error) => {
+                self.phase = Phase::Failed(error.to_string());
+                cx.notify();
+            }
+        }
+    }
+
+    /// Boots with a key read once the window was up: unlocked, or made after erasing.
+    fn boot_with(&mut self, key: Vec<u8>, protected: bool, locked: bool, cx: &mut Context<Self>) {
+        self.device_locked = locked;
+        let booting = self.core.start_boot(key.clone(), crate::platform::DEVICE_NAME.into());
+        if let Some(plugins) = crate::plugins::get(cx) {
+            plugins.update(cx, |plugins, _| plugins.unlocked(&key));
+        }
+        self.device_key = Some(key);
+        self.phase = Phase::Booting;
+        self.boot(booting, protected, cx);
+        cx.notify();
+    }
 
     /// Carries on from the boot `main` started, before the window.
     pub fn boot(&mut self, booting: impl std::future::Future<Output = Result<(), String>> + 'static, protected: bool, cx: &mut Context<Self>) {

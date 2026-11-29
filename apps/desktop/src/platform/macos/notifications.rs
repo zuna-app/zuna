@@ -108,7 +108,7 @@ pub fn install(state: WeakEntity<AppState>, cx: &mut App) {
         while let Some(about) = clicks.next().await {
             // A click may be what started the app, when its chats aren't there yet. One that
             // came while starting failed has nothing to open.
-            while entity.read_with(cx, |center, cx| center.state.upgrade().is_some_and(|state| matches!(state.read(cx).phase, crate::state::Phase::Booting))) {
+            while entity.read_with(cx, |center, cx| center.state.upgrade().is_some_and(|state| state.read(cx).phase.starting())) {
                 cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
             }
             if entity.read_with(cx, |center, cx| center.state.upgrade().is_some_and(|state| matches!(state.read(cx).phase, crate::state::Phase::Ready))) {

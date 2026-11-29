@@ -104,13 +104,18 @@ fn main() {
     i18n::set_language(settings.language.as_deref());
     // What the last run decrypted or recorded, should it have stopped without quitting.
     host::clear_cache(&dir);
-    let device_key = host::device_key::load(&dir);
+    // The device key, or the lock a password of the device's own keeps it under, which waits for the window.
+    let stored = host::device_key::read(&dir);
     // Started with --no-plugins, the app runs no plugin, as it does by itself after two failed starts with them.
     let no_plugins = args.iter().any(|arg| arg == "--no-plugins");
     // Before anything connects, so that with a proxy set nothing ever goes around it.
     host::net::set(settings.proxy.in_use());
     let (core, events) = host::Core::start(dir);
-    let booting = device_key.as_ref().ok().map(|key| core.start_boot(key.key.clone(), platform::DEVICE_NAME.into()));
+    let key = match &stored {
+        Ok(host::device_key::Stored::Key(key)) => Some(key.key.clone()),
+        _ => None,
+    };
+    let booting = key.clone().map(|key| core.start_boot(key, platform::DEVICE_NAME.into()));
     // What a second start, or this one, was given: a zuna:// link opens the invite in it, once the app is ready.
     let (links, mut incoming) = futures::channel::mpsc::unbounded::<String>();
     let application = gpui_platform::application().with_assets(assets::Assets);
@@ -147,7 +152,8 @@ fn main() {
 
         let state = cx.new(|cx| AppState::new(core, events, cx));
         cx.set_global(Store(state.clone()));
-        let plugins = plugins::init(device_key.as_ref().ok().map(|key| key.key.as_slice()), no_plugins, cx);
+        // Without the key, as while the device is locked, they're given it once there is one (`AppState::unlock`).
+        let plugins = plugins::init(key.as_deref(), no_plugins, cx);
         // Plugins start once the window is up and the core has booted, so they never slow the start.
         cx.observe(&state, move |state, cx| {
             if matches!(state.read(cx).phase, state::Phase::Ready) {
@@ -192,7 +198,7 @@ fn main() {
                 // behind it isn't held up, and it's dropped if starting failed.
                 let opening = opening.clone();
                 cx.spawn(async move |cx| {
-                    while cx.update(|cx| matches!(opening.read(cx).phase, state::Phase::Booting)) {
+                    while cx.update(|cx| opening.read(cx).phase.starting()) {
                         cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
                     }
                     if cx.update(|cx| matches!(opening.read(cx).phase, state::Phase::Ready)) {
@@ -220,8 +226,17 @@ fn main() {
             }
         })
         .detach();
-        match device_key {
-            Ok(key) => state.update(cx, |state, cx| state.boot(booting.expect("booting with the key"), key.protected, cx)),
+        match stored {
+            Ok(host::device_key::Stored::Key(key)) => state.update(cx, |state, cx| {
+                state.device_key = Some(key.key);
+                state.boot(booting.expect("booting with the key"), key.protected, cx)
+            }),
+            // Nothing is decrypted, and nothing connects to a server, until the password is typed.
+            Ok(host::device_key::Stored::Locked(lock)) => state.update(cx, |state, cx| {
+                state.device_locked = true;
+                state.phase = state::Phase::Locked(lock);
+                cx.notify();
+            }),
             Err(error) => state.update(cx, |state, cx| {
                 state.phase = state::Phase::Failed(error.to_string());
                 cx.notify();
@@ -321,9 +336,12 @@ fn checks(args: &[String]) -> Option<i32> {
         #[cfg(any(debug_assertions, feature = "test-control"))]
         Some("--core-eval") => {
             let dir = host::data_dir();
-            let key = host::device_key::load(&dir).expect("a device key");
+            let key = match unlocked_key(&dir) {
+                Ok(key) => key,
+                Err(code) => return Some(code),
+            };
             let (core, _events) = host::Core::start(dir);
-            futures::executor::block_on(core.boot(key.key, platform::DEVICE_NAME.into())).expect("the core boots");
+            futures::executor::block_on(core.boot(key, platform::DEVICE_NAME.into())).expect("the core boots");
             for source in &args[2..] {
                 if let Some(ms) = source.strip_prefix("sleep:") {
                     std::thread::sleep(std::time::Duration::from_millis(ms.parse().unwrap_or(500)));
@@ -336,10 +354,13 @@ fn checks(args: &[String]) -> Option<i32> {
         #[cfg(any(debug_assertions, feature = "test-control"))]
         Some("--core-check") => {
             let dir = host::data_dir();
-            let key = host::device_key::load(&dir).expect("a device key");
+            let key = match unlocked_key(&dir) {
+                Ok(key) => key,
+                Err(code) => return Some(code),
+            };
             let (core, _events) = host::Core::start(dir);
             let result = futures::executor::block_on(async {
-                core.boot(key.key, platform::DEVICE_NAME.into()).await?;
+                core.boot(key, platform::DEVICE_NAME.into()).await?;
                 let method = args.get(2).cloned().unwrap_or_else(|| "listServers".into());
                 let call_args: Vec<serde_json::Value> = args[3.min(args.len())..].iter().map(|arg| serde_json::from_str(arg).unwrap_or(serde_json::Value::String(arg.clone()))).collect();
                 // ZUNA_CHECK_SERVER asks a server's session rather than the client.
@@ -358,5 +379,22 @@ fn checks(args: &[String]) -> Option<i32> {
             }
         }
         _ => None,
+    }
+}
+
+/// The device key, for the checks of the core without a window, which take none locked by a
+/// password: they say so and stop, as 1, rather than ask for it.
+#[cfg(any(debug_assertions, feature = "test-control"))]
+fn unlocked_key(dir: &std::path::Path) -> Result<Vec<u8>, i32> {
+    match host::device_key::read(dir) {
+        Ok(host::device_key::Stored::Key(key)) => Ok(key.key),
+        Ok(host::device_key::Stored::Locked(_)) => {
+            eprintln!("This device is locked with a password: start the app to unlock it.");
+            Err(1)
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            Err(1)
+        }
     }
 }

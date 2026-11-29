@@ -1,7 +1,7 @@
 //! Every screen the window draws, from the state the stand-in fills: chats of each kind with
 //! every kind of message, their panels, the overlays, settings and the server's settings.
 
-use gpui::TestAppContext;
+use gpui::{Focusable as _, TestAppContext};
 use serde_json::json;
 
 use super::App;
@@ -176,4 +176,50 @@ fn draws_a_core_that_wont_start(cx: &mut TestAppContext) {
     world.client.remove("listServers");
     let app = App::open(cx, &world);
     cx.read(|cx| assert!(matches!(app.state.read(cx).phase, Phase::Failed(_))));
+}
+
+#[gpui::test]
+fn draws_the_lock_and_opens_it_with_the_devices_password(cx: &mut TestAppContext) {
+    let app = open(cx, "locked");
+    crate::ui::motion::set_reduced(true);
+    let key = vec![9; 32];
+    let lock = crate::host::device_lock::make("the device's own", &key).unwrap();
+    app.update(cx, |state, cx| {
+        state.device_key = None;
+        state.device_locked = true;
+        state.phase = Phase::Locked(lock);
+        cx.notify();
+    });
+    assert!(app.drawn(cx, "unlock"), "the unlock screen, where the chats were");
+    assert!(!app.drawn(cx, "erase-confirm"));
+    let view = app.window.update(cx, |root, _, _| root.unlock_view()).unwrap().expect("the unlock screen");
+    let password = cx.read(|cx| view.read(cx).password.clone());
+    let type_password = |cx: &mut TestAppContext, text: &str| {
+        cx.update(|cx| password.update(cx, |input, cx| input.set_text("", cx)));
+        app.window.update(cx, |_, window, cx| password.focus_handle(cx).focus(window, cx)).unwrap();
+        app.run(cx);
+        gpui::VisualTestContext::from_window(app.window.into(), cx).simulate_input(text);
+        app.run(cx);
+    };
+
+    // A wrong one is refused, and the screen stays.
+    type_password(cx, "not the one");
+    app.click(cx, "unlock");
+    app.settle(cx, |_| true);
+    assert_eq!(cx.read(|cx| view.read(cx).error.clone()).as_deref(), Some("That password isn't right."));
+    assert!(matches!(app.read(cx, |state| state.phase.clone()), Phase::Locked(_)));
+
+    // Erasing asks first, and Cancel goes back.
+    app.click(cx, "erase");
+    assert!(app.drawn(cx, "erase-confirm"));
+    app.click(cx, "erase-cancel");
+    assert!(app.drawn(cx, "unlock"));
+
+    // The right one boots with the key it kept, and the lock stays on.
+    type_password(cx, "the device's own");
+    app.click(cx, "unlock");
+    app.settle(cx, |state| state.phase == Phase::Ready);
+    assert_eq!(app.read(cx, |state| state.device_key.clone()), Some(key));
+    assert!(app.read(cx, |state| state.device_locked));
+    assert!(app.window.update(cx, |root, _, _| root.unlock_view()).unwrap().is_none());
 }

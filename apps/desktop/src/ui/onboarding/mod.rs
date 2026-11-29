@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod tests;
+pub mod unlock;
 mod view;
 
 use std::time::Duration;

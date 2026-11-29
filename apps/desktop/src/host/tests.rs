@@ -684,3 +684,23 @@ fn a_device_lock_that_asks_for_less_or_too_much_is_refused() {
     // A lock made with settings in bounds, but other than the app's, is the one it is.
     assert_eq!(refused(|lock| lock.iterations = 4), Err(device_lock::Refusal::WrongPassword));
 }
+
+#[test]
+fn erasing_a_locked_device_keeps_only_its_settings() {
+    device_key::keep_plain_in_tests();
+    let dir = temp("device-erase");
+    device_lock::set(&dir, "forgotten", &[3; 32]).unwrap();
+    for file in ["settings.json", "proxy-password.bin", "running.lock", "telegram-key.sealed", "plugins.db", "plugins.db-wal"] {
+        std::fs::write(dir.join(file), b"x").unwrap();
+    }
+    for folder in ["db", "telegram", "plugins/packages", "cache/files", "updates"] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        std::fs::write(dir.join(folder).join("inside"), b"x").unwrap();
+    }
+    device_lock::erase(&dir);
+    let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["proxy-password.bin", "running.lock", "settings.json", "updates"]);
+    // And it starts again as a new device, with a key of its own and no lock.
+    assert!(matches!(device_key::read(&dir).unwrap(), device_key::Stored::Key(key) if key.key != vec![3; 32]));
+}

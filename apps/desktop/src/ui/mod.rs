@@ -136,6 +136,8 @@ pub fn something_on_top() -> bool {
 pub struct Root {
     state: Entity<AppState>,
     onboarding: Entity<onboarding::Onboarding>,
+    /// The password of the device's own, asked for while it locks the device key.
+    unlock: Option<Entity<onboarding::unlock::Unlock>>,
     conversations: Entity<conversations::ConversationList>,
     chat: Option<(String, Entity<chat::ChatView>)>,
     /// A voice channel's stage, while this device is in the channel that's open.
@@ -211,7 +213,7 @@ impl Root {
             root.update(cx, |root, cx| root.key_with_selection(&event.keystroke, window, cx)).ok();
         })
         .detach();
-        Root { state, onboarding, conversations, chat: None, stage: None, voice, settings: None, overlay: None, closing: None, settings_closing: None, toast_list: Vec::new(), rail_hovered: None, resizing: None, menu, picker, focus, covered: false, prompt_focus: cx.focus_handle(), prompting: false }
+        Root { state, onboarding, unlock: None, conversations, chat: None, stage: None, voice, settings: None, overlay: None, closing: None, settings_closing: None, toast_list: Vec::new(), rail_hovered: None, resizing: None, menu, picker, focus, covered: false, prompt_focus: cx.focus_handle(), prompting: false }
     }
 
 }
@@ -311,6 +313,11 @@ impl Root {
     pub fn open_chat(&self) -> Option<Entity<chat::ChatView>> {
         self.chat.as_ref().map(|(_, chat)| chat.clone())
     }
+
+    /// The password of the device's own being asked for, while it is.
+    pub fn unlock_view(&self) -> Option<Entity<onboarding::unlock::Unlock>> {
+        self.unlock.clone()
+    }
 }
 
 impl Render for Root {
@@ -321,7 +328,14 @@ impl Render for Root {
         // While the sidebar is being resized, its width is Root's alone, and saved once at the end.
         let list_width = self.resizing.map(|(_, _, width)| width).unwrap_or(self.state.read(cx).settings.list_width).clamp(260., 460.);
 
+        if !matches!(phase, Phase::Locked(_)) {
+            self.unlock = None;
+        }
         let body: AnyElement = match phase {
+            Phase::Locked(_) => {
+                let state = self.state.clone();
+                self.unlock.get_or_insert_with(|| cx.new(|cx| onboarding::unlock::Unlock::new(state, window, cx))).clone().into_any_element()
+            }
             Phase::Booting => div().flex_1().flex().items_center().justify_center().child(logo(44.)).into_any_element(),
             Phase::Failed(message) => div()
                 .flex_1()

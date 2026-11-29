@@ -125,3 +125,28 @@ mod base64_bytes {
         STANDARD.decode(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
+
+/// What erasing leaves in the data folder: the app's settings, the proxy's password, which
+/// connecting again needs, the lock that keeps a second copy of the app from starting, and
+/// updates downloaded, which hold nothing of anyone's.
+const KEPT: &[&str] = &["settings.json", "proxy-password.sealed", "proxy-password.bin", "running.lock", "updates"];
+
+/// Erases everything of this device's but what `KEPT` names, for a password that's forgotten:
+/// the servers' databases, the lock, the linked Telegram account and its key, the plugins'
+/// records and data, the cache. What the system kept for them goes from it too.
+pub fn erase(dir: &Path) {
+    device_key::forget(dir, NAME, DEVICE_LOCK);
+    device_key::forget(dir, KEY_NAME, DEVICE_KEY);
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if KEPT.iter().any(|kept| name == *kept) {
+            continue;
+        }
+        let path = entry.path();
+        let removed = if entry.file_type().is_ok_and(|kind| kind.is_dir()) { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        if let Err(error) = removed {
+            log::warn!("{} wasn't erased: {error}", path.display());
+        }
+    }
+}

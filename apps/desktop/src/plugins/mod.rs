@@ -252,9 +252,6 @@ thread_local! {
 
 impl Plugins {
     fn new(data_dir: PathBuf, device_key: Option<&[u8]>, no_plugins: bool, cx: &mut Context<Self>) -> Plugins {
-        let keys = device_key.map(Keys::from_device_key);
-        let record = keys.as_ref().map(|keys| Record::load(&data_dir, keys)).unwrap_or_default();
-        let storage = keys.clone().and_then(|keys| Storage::open(&data_dir.join("plugins.db"), keys).map_err(|error| log::warn!(target: "plugins", "plugins.db didn't open: {error}")).ok());
         let (heard, mut hearing) = mpsc::unbounded::<(String, u64, Option<String>)>();
         let mut tasks = Vec::new();
         tasks.push(cx.spawn(async move |this, cx| {
@@ -278,18 +275,12 @@ impl Plugins {
                 }
             }
         }));
-        let safe_mode = if no_plugins {
-            Some(t("plugins.safeMode.flag").to_string())
-        } else if record.plugins.iter().any(|plugin| plugin.enabled) && failed_starts(&data_dir) >= 2 {
-            Some(t("plugins.safeMode.failedStarts").to_string())
-        } else {
-            None
-        };
+        let safe_mode = no_plugins.then(|| t("plugins.safeMode.flag").to_string());
         let mut plugins = Plugins {
             data_dir,
-            keys,
-            record,
-            storage,
+            keys: None,
+            record: Record::default(),
+            storage: None,
             safe_mode,
             loaded: BTreeMap::new(),
             problems: BTreeMap::new(),
@@ -312,7 +303,10 @@ impl Plugins {
             next_proposal: 0,
             _tasks: tasks,
         };
-        plugins.load_all();
+        match device_key {
+            Some(device_key) => plugins.unlocked(device_key),
+            None => plugins.load_all(),
+        }
         // Each developer's folder is looked at once a second, and loaded again when its files change.
         plugins._tasks.push(cx.spawn(async move |this, cx| {
             loop {
@@ -323,6 +317,19 @@ impl Plugins {
             }
         }));
         plugins
+    }
+
+    /// Reads what's installed with the device key: as the app starts, or once a password of the
+    /// device's own unlocked it.
+    pub fn unlocked(&mut self, device_key: &[u8]) {
+        let keys = Keys::from_device_key(device_key);
+        self.record = Record::load(&self.data_dir, &keys);
+        self.storage = Storage::open(&self.data_dir.join("plugins.db"), keys.clone()).map_err(|error| log::warn!(target: "plugins", "plugins.db didn't open: {error}")).ok();
+        if self.safe_mode.is_none() && self.record.plugins.iter().any(|plugin| plugin.enabled) && failed_starts(&self.data_dir) >= 2 {
+            self.safe_mode = Some(t("plugins.safeMode.failedStarts").to_string());
+        }
+        self.keys = Some(keys);
+        self.load_all();
     }
 
     pub fn data_dir(&self) -> &Path {

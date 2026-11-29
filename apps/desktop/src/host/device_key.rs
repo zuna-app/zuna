@@ -29,6 +29,22 @@ pub struct DeviceKey {
     pub protected: bool,
 }
 
+/// What's kept on this device: the device key, or the lock a password of its own keeps it under.
+pub enum Stored {
+    Key(DeviceKey),
+    Locked(super::device_lock::Lock),
+}
+
+/// The device key, or its lock, which only the password opens: a key is never made while a lock is there.
+pub fn read(dir: &Path) -> std::io::Result<Stored> {
+    std::fs::create_dir_all(dir)?;
+    if let Some(lock) = super::device_lock::load(dir)? {
+        return Ok(Stored::Locked(lock));
+    }
+    load(dir).map(Stored::Key)
+}
+
+/// The device key, made the first time, on a device with no lock (`read`).
 pub fn load(dir: &Path) -> std::io::Result<DeviceKey> {
     std::fs::create_dir_all(dir)?;
     let sealed_path = dir.join("device-key.sealed");

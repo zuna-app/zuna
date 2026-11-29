@@ -205,8 +205,16 @@ impl Core {
     /// Boots it now and gives what to wait on, so it boots while the window is still being made.
     pub fn start_boot(&self, key: Vec<u8>, name: String) -> impl Future<Output = Result<(), String>> + use<> {
         let (done, wait) = oneshot::channel();
+        // The tests' stand-in has nothing to open, and boots at once.
+        #[cfg(test)]
+        let fake = self.inner.fake.is_some();
+        #[cfg(not(test))]
+        let fake = false;
         let sent = self.inner.tasks.send(Task::Boot { key, name, done });
         async move {
+            if fake {
+                return Ok(());
+            }
             if sent.is_err() {
                 return Err(crate::i18n::t("common.coreStopped").to_string());
             }
