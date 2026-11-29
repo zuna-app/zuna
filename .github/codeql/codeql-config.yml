@@ -28,7 +28,11 @@ paths-ignore:
   - tests
   - "**/test"
   - "**/tests.rs"
+  - "**/tests_*.rs"
   - "**/*.test.mjs"
+  # The native app's interface tests and their stand-in for the core, built only under
+  # `#[cfg(test)]`.
+  - apps/desktop/src/testing
   # The fake of YouTube's player that the checks put in its place.
   - packages/watch/fake
   # The native app's checks and benchmarks that Cargo builds as examples.
