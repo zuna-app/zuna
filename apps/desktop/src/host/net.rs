@@ -64,9 +64,18 @@ pub fn client() -> reqwest::ClientBuilder {
     client_through(proxy().as_deref())
 }
 
+/// How often a connection over HTTP/2 with a request waiting on it is pinged, and how long the
+/// ping has to come back before the connection is given up, failing what's on it, so that the
+/// next request opens another. HTTP/2 sends every request to a server over one connection, and
+/// one that goes quiet without closing, as when a VPN comes up or the computer wakes on another
+/// network, would otherwise take every request after it down with it, each timing out in turn,
+/// until the system gave up on it, a quarter of an hour later.
+const PING_EVERY: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(15) };
+const PING_ANSWERED_WITHIN: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(20) };
+
 /// The same, through the proxy given rather than the one that's set.
 pub fn client_through(proxy: Option<&Proxy>) -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder();
+    let builder = reqwest::Client::builder().http2_keep_alive_interval(PING_EVERY).http2_keep_alive_timeout(PING_ANSWERED_WITHIN);
     let Some(proxy) = proxy else { return builder };
     // One reqwest can't read goes nowhere, rather than around it.
     let through = reqwest::Proxy::all(proxy.url()).or_else(|_| reqwest::Proxy::all("socks5h://127.0.0.1:0")).expect("a proxy's address reqwest reads");
@@ -156,6 +165,73 @@ mod tests {
             let response = client.get(format!("http://localhost:{port}/")).send().await.map_err(|error| super::super::runtime::describe_request_error(&error)).unwrap();
             assert_eq!(response.text().await.unwrap(), "ok");
             assert_eq!(asked.recv().await.unwrap(), [&[3u8, 9][..], b"localhost", &port.to_be_bytes()].concat());
+        });
+    }
+
+    /// Copies from one side to the other, until the connection is told to go quiet, from when
+    /// what it reads goes nowhere and it never closes, as a connection does when the network
+    /// under it changes, such as a VPN coming up.
+    async fn relay(mut from: impl tokio::io::AsyncRead + Unpin, mut to: impl tokio::io::AsyncWrite + Unpin, quiet: impl Fn() -> bool) {
+        let mut buffer = [0u8; 16 << 10];
+        loop {
+            let read = match from.read(&mut buffer).await {
+                Ok(0) | Err(_) => return,
+                Ok(read) => read,
+            };
+            if !quiet() && to.write_all(&buffer[..read]).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// A server of HTTP/2, without TLS, that answers "ok", through a relay whose connections
+    /// so far go quiet at once when the flag it gives back is raised.
+    async fn quiet_server() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::AtomicUsize;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Connections numbered below it are quiet.
+        let quiet_below = Arc::new(AtomicUsize::new(0));
+        let flag = quiet_below.clone();
+        tokio::spawn(async move {
+            for number in 0.. {
+                let (socket, _) = listener.accept().await.unwrap();
+                let (near, far) = tokio::io::duplex(64 << 10);
+                tokio::spawn(async move {
+                    let mut connection = h2::server::handshake(far).await.unwrap();
+                    while let Some(Ok((_, mut respond))) = connection.accept().await {
+                        let mut body = respond.send_response(http::Response::new(()), false).unwrap();
+                        body.send_data(bytes::Bytes::from_static(b"ok"), true).ok();
+                    }
+                });
+                let (socket_in, socket_out) = socket.into_split();
+                let (near_in, near_out) = tokio::io::split(near);
+                let (up, down) = (flag.clone(), flag.clone());
+                tokio::spawn(relay(socket_in, near_out, move || number < up.load(Ordering::SeqCst)));
+                tokio::spawn(relay(near_in, socket_out, move || number < down.load(Ordering::SeqCst)));
+            }
+        });
+        (port, quiet_below)
+    }
+
+    #[test]
+    fn a_connection_that_went_quiet_is_given_up_for_a_new_one() {
+        // HTTP/2 sends every request to a server over one connection, which hyper would keep for
+        // the next one however many timed out on it, until the system gave up on it, a quarter of
+        // an hour later: the app heard nothing new from its servers in the meantime.
+        crate::host::tokio().block_on(async {
+            let (port, quiet_below) = quiet_server().await;
+            let client = client_through(None).http2_prior_knowledge().build().unwrap();
+            let url = format!("http://127.0.0.1:{port}/");
+            let get = || async { client.get(&url).timeout(Duration::from_secs(30)).send().await?.text().await };
+            assert_eq!(get().await.unwrap(), "ok");
+            quiet_below.store(1, Ordering::SeqCst);
+            // The one sent as it went quiet fails, once its pings go unanswered.
+            let started = Instant::now();
+            assert!(tokio::time::timeout(Duration::from_secs(10), get()).await.expect("a request on the quiet connection ended").is_err());
+            assert!(started.elapsed() < Duration::from_secs(10));
+            // And the next goes over a new one.
+            assert_eq!(get().await.unwrap(), "ok");
         });
     }
 

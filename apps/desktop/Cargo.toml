@@ -191,6 +191,10 @@ embed-resource = "3"
 livekit-protocol = "0.8"
 prost = "0.14"
 flate2 = "1"
+# A server for HTTP/2 whose connection goes quiet (src/host/net.rs).
+h2 = "0.4"
+http = "1"
+bytes = "1"
 gpui = { git = "https://github.com/zuna-app/zed", rev = "fef5724c15b732c88af9428f14e28c4060d1ad31", default-features = false, features = ["font-kit", "wayland", "windows-manifest", "test-support"] }
 
 [features]
