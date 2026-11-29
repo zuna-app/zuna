@@ -40,9 +40,14 @@ export abstract class SessionVault extends SessionLocal {
     let cursor = this.getKv<number>("vault_cursor") ?? 0;
     const touchedGroups = new Set<string>();
     let named = false;
+    // Read through to the end, which a device that signed in waits for before it reads the log.
+    let through = false;
     fetching: for (;;) {
       const items = await this.api.vaultItems(cursor, VAULT_PAGE);
-      if (items.length === 0) break;
+      if (items.length === 0) {
+        through = true;
+        break;
+      }
       let stopFetching = false;
       let pageNamed = false;
       this.db.transaction(() => {
@@ -89,8 +94,12 @@ export abstract class SessionVault extends SessionLocal {
       });
       if (stopFetching) break fetching;
       // A page short of full was the last, with no need to ask for an empty one to be sure.
-      if (items.length < VAULT_PAGE) break;
+      if (items.length < VAULT_PAGE) {
+        through = true;
+        break;
+      }
     }
+    if (through) this.noteVaultRead();
     for (const groupId of touchedGroups) this.retryUndecryptable(groupId);
     // A new device names itself in the vault, which is how the person asked about it knows it.
     if (named) this.emitNewDevices();

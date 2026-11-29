@@ -126,6 +126,17 @@ interface LogState {
   past?: Record<string, PastEra>;
   /** Two signed heads that can't both be true, once there are. */
   proof: WireHead[] | null;
+  /**
+   * This device signed in, and hasn't read its account's vault through yet. The manifest there has
+   * the log's key its other devices pinned and a head they held, which the log is held to, so it
+   * isn't read at all before then (`noteVaultRead`), however the server says it grew.
+   */
+  vaultFirst?: boolean;
+  /**
+   * The manifest's head and the log this device holds don't fit, or the manifest names another log
+   * key: until a manifest that fits comes, this device doesn't put its own head in its place.
+   */
+  disputed?: boolean;
 }
 
 interface PastEra {
@@ -264,6 +275,11 @@ export abstract class SessionDirectory extends SessionChains {
         if (pinned.size > 0) {
           this.logLoaded.floor = { era: pinned.era, size: pinned.size, root: pinned.root, from: pinned.signedIn ? "signin" : "link" };
           this.logLoaded.unheld = true;
+        }
+        // A device that signed in has its account's manifest to read first, from this moment on.
+        if (pinned.signedIn) {
+          this.logLoaded.vaultFirst = true;
+          this.saveLogState();
         }
       }
     }
@@ -645,9 +661,24 @@ export abstract class SessionDirectory extends SessionChains {
     this.retryLogLater();
   }
 
-  /** Whether the log was refused, and its next try is still to come, before which nothing reads it. */
+  /**
+   * Whether the log isn't to be read yet: it was refused, and its next try is still to come, or this
+   * device signed in and hasn't read its account's vault yet (`vaultFirst`).
+   */
   protected logWaits(): boolean {
-    return this.logHeldOff && this.logRetry !== null;
+    return (this.logHeldOff && this.logRetry !== null) || !!this.logState().vaultFirst;
+  }
+
+  /**
+   * The vault was read through, its manifest taken if it had one. A device that signed in reads the
+   * log from here, held to the manifest's head beside the one it signed in with, and to its key.
+   */
+  protected noteVaultRead(): void {
+    const state = this.logState();
+    if (!state.vaultFirst) return;
+    delete state.vaultFirst;
+    this.saveLogState();
+    void this.syncLog().catch((error) => console.warn("[zuna] reading the log of keys", error));
   }
 
   /**
@@ -764,7 +795,16 @@ export abstract class SessionDirectory extends SessionChains {
    */
   protected refuseHead(head: Floor): false {
     if (this.logState().unheld) this.forgetUnheld();
+    if (head.from === "manifest") this.disputeManifest();
     return this.refuseLog(head.from);
+  }
+
+  /** The manifest's head doesn't fit the log, or the manifest names another key: this device doesn't write over it. */
+  protected disputeManifest(): void {
+    const state = this.logState();
+    if (state.disputed) return;
+    state.disputed = true;
+    this.saveLogState();
   }
 
   /** Heads this log has to hold that it's already past: the root it had then has to be each one's. */
@@ -1781,7 +1821,7 @@ export abstract class SessionDirectory extends SessionChains {
     const state = this.logState();
     const head = this.heldHead();
     const said = this.manifest?.log;
-    if (!head || !state.key) return said;
+    if (!head || !state.key || state.disputed) return said;
     if (said && (said.key !== state.key || said.era > head.era || (said.era === head.era && said.size > head.size))) return said;
     return { key: state.key, era: head.era, size: head.size, root: toBase64(head.root) };
   }
@@ -1789,7 +1829,7 @@ export abstract class SessionDirectory extends SessionChains {
   /** Whether the manifest should be written only to carry a newer head than it has: at most daily. */
   protected manifestHeadBehind(held: { key?: string; era: number; size: number } | undefined): boolean {
     const head = this.heldHead();
-    if (!head) return false;
+    if (!head || this.logState().disputed) return false;
     if (!held) return true;
     if (held.key !== undefined && held.key !== this.logState().key) return false;
     if (held.era !== head.era) return held.era < head.era;
@@ -1804,12 +1844,29 @@ export abstract class SessionDirectory extends SessionChains {
 
   /** The log's key and a head, as another device of this account kept them in the manifest. */
   protected takeManifestHead(log: { key: string; era: number; size: number; root: string }): void {
-    const state = this.logState();
+    let state = this.logState();
     if (!state.key) {
       state.key = log.key;
       this.saveLogState();
     } else if (state.key !== log.key) {
-      return this.warnOnce("log/manifest-key", t(WARNINGS.manifest), this.account.userId);
+      // The log's key is made once (section 5.4 of the design), so two are the server's doing: it gave
+      // this account's other devices one, and this device another. One that has counted nothing yet
+      // goes by its other devices', held to their head alone, as the one it signed in with was signed
+      // with the other key: the server's log, signed with that, then counts for nothing. One that has
+      // read the log keeps the key it read it by, and says so too.
+      this.disputeManifest();
+      if (state.era === 0 || state.unheld) {
+        if (state.unheld) this.forgetUnheld();
+        state = this.logState();
+        state.key = log.key;
+        state.floor = { era: log.era, size: log.size, root: log.root, from: "manifest" };
+        delete state.marks;
+        delete state.floorAfter;
+        state.unheld = true;
+        this.saveLogState();
+      }
+      this.logRead = false;
+      return this.warnOnce("log/server-key", t(WARNINGS.serverKey));
     }
     if (log.era < state.era) {
       // Another device of this account is in an era this one left: its head is held to what this one read of it.
@@ -1829,8 +1886,13 @@ export abstract class SessionDirectory extends SessionChains {
         this.forgetUnheld();
         this.holdTo(head);
       }
+      this.disputeManifest();
       this.logRead = false;
       this.warnOnce("log/floor/manifest", t(WARNINGS.manifest), this.account.userId);
+    } else if (state.disputed) {
+      // Another of this account's devices holds what this one does after all.
+      delete state.disputed;
+      this.saveLogState();
     }
   }
 
@@ -1858,6 +1920,7 @@ export abstract class SessionDirectory extends SessionChains {
       if (others.some((held) => held.size === head.size && held.root === head.root)) return;
       if (others.some((held) => held.size === head.size)) {
         this.logRead = false;
+        state.disputed = true;
         this.warnOnce(`log/floor/${head.from}`, t(WARNINGS[head.from]), this.account.userId);
       }
       const marks = head.size > floor.size ? [...(state.marks ?? []), floor] : [...(state.marks ?? []), head];
@@ -1908,6 +1971,12 @@ export abstract class SessionDirectory extends SessionChains {
         this.headsCompared.delete(seen);
         mine.failed = true;
         throw error;
+      }
+      // A device that signed in reads no log before its vault, and compares it once it has.
+      if (this.logState().vaultFirst) {
+        this.headsCompared.delete(seen);
+        mine.failed = true;
+        return;
       }
       if (this.headAhead === mine && mine.era === head.era && mine.size === head.size) this.headAhead = null;
       state = this.logState();

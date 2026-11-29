@@ -316,6 +316,7 @@ export abstract class SessionBase {
   protected abstract manifestHeadBehind(held: { key?: string; era: number; size: number } | undefined): boolean;
   protected abstract noteManifestHeadWritten(): void;
   protected abstract takeManifestHead(log: { key: string; era: number; size: number; root: string }): void;
+  protected abstract noteVaultRead(): void;
   protected abstract sealKeyOf(device: ApiDevice, key: Uint8Array): Uint8Array | null;
   protected abstract checkRemovals(api: ApiUser): void;
   protected abstract rotateSoon(delay: number): void;
