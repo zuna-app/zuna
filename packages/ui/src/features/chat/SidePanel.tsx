@@ -1,4 +1,5 @@
-import type { ConversationView, MessageView, ReportReason, SearchResult } from "@zuna/core";
+import type { Attachment, ConversationView, MessageView, ReportReason, SearchResult } from "@zuna/core";
+import { attachmentKind } from "@zuna/core/media";
 import { plainText } from "@zuna/core/plain-text";
 import {
   AtSign,
@@ -33,7 +34,7 @@ import { Avatar, BotBadge, Field, PopupMenu, Switch, Tooltip, useAction } from "
 import { timerEntries, timerText } from "@/lib/disappearing";
 import { formatFull, formatListTime, nameColor } from "@/lib/format";
 import { LastSeen } from "@/lib/last-seen";
-import { prepareAvatar } from "@/lib/media";
+import { loadsByItself, prepareAvatar, useDecryptedUrl } from "@/lib/media";
 import { muteEntries, mutedUntilText } from "@/lib/mute";
 import { REPORT_REASON_LABELS } from "@/lib/report";
 import { useActiveServer, useApp } from "@/state/store";
@@ -579,9 +580,11 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
   );
 }
 
-function ResultRow({ message, onOpen, action }: { message: MessageView; onOpen: () => void; action?: React.ReactNode }) {
+/** A message found or pinned. A pinned one shows its first photo beside it. */
+function ResultRow({ message, onOpen, action, photo = false }: { message: MessageView; onOpen: () => void; action?: React.ReactNode; photo?: boolean }) {
   const server = useActiveServer();
   const sender = server?.users[message.senderId];
+  const picture = photo ? message.attachments.find((attachment) => attachmentKind(attachment) === "photo") : undefined;
   return (
     <div className="result-row" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(event) => event.key === "Enter" && onOpen()}>
       <Avatar name={sender?.displayName ?? "?"} seed={message.senderId} avatar={sender?.avatar} size={32} />
@@ -592,8 +595,21 @@ function ResultRow({ message, onOpen, action }: { message: MessageView; onOpen: 
         </span>
         <span className="result-text">{plainText(message.text) || message.attachments[0]?.name || t("message.reply.attachment")}</span>
       </span>
+      {picture && <PhotoThumb attachment={picture} />}
       {action}
     </div>
+  );
+}
+
+/** A photo's tiny preview, then the photo itself once it's here, loaded by itself only if it's small enough to be. */
+function PhotoThumb({ attachment }: { attachment: Attachment }) {
+  const serverId = useApp((state) => state.activeServerId);
+  const { url } = useDecryptedUrl(serverId, attachment, loadsByItself(attachment));
+  return (
+    <span className="result-thumb">
+      {attachment.thumb && <img className="shared-tile-thumb" src={attachment.thumb} alt="" draggable={false} />}
+      {url && <img className="shared-tile-full" src={url} alt="" draggable={false} />}
+    </span>
   );
 }
 
@@ -680,6 +696,7 @@ function PinsContent({ conversation }: { conversation: ConversationView }) {
         <ResultRow
           key={message.id}
           message={message}
+          photo
           onOpen={() => void jump(message.groupId, message.id, message.seq)}
           action={
             <Tooltip text={t("message.action.unpin")}>
