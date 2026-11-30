@@ -301,7 +301,7 @@ On the iPhone and iPad, the share extension uses the same data and device key as
 
 ## Backups
 
-The desktop app makes a backup of one server's chats into one file, `<server>-<date>.zunabackup`, and opens one as an entry of its own in the sidebar, read-only ([BACKUPS_PLAN.md](BACKUPS_PLAN.md)). The iPhone and iPad are to come; the web app has neither, by decision.
+The desktop app, the iPhone and the iPad make a backup of one server's chats into one file, `<server>-<date>.zunabackup`, and open one as an entry of its own beside the servers, read-only ([BACKUPS_PLAN.md](BACKUPS_PLAN.md)). The web app has neither, by decision. The iPhone writes the file into its protected cache and hands it to wherever the person saves or shares it, and copies one it opens into that cache for as long as it's being read.
 
 - **Its key is its own.** Either 32 random bytes, shown once as a recovery key is written, or a password through Argon2id at an account's cost (64 MiB, 3 passes, one lane), at least as long as an account's has to be (`packages/core/src/backup/format.ts`). The app keeps neither. Each frame's key is HKDF-SHA-256 of it, salted with the hash of everything before the frames, so a changed header makes a key that opens nothing.
 - **Frames are sealed with STREAM,** the construction files in chats use, counting from 0 with the last one marked, so a frame moved, dropped, repeated or cut off the end doesn't open. A reader refuses a frame over 2 MiB before reading it, and a header asking more of Argon2id than an app does.

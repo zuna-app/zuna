@@ -260,7 +260,7 @@ Rules the core depends on:
 | iOS state and screens | `apps/ios/Zuna/State/AppModel.swift`, which mirrors `store.ts`, and `apps/ios/Zuna/{Chat,Shell,Details,Settings}` |
 | Bots: accounts a program runs | `docs/BOTS.md`, `server/internal/api/bots.go`, `server/internal/store/bots.go`, `// --- Bots ---` in `session/server.ts`, `apps/bot`, `examples/simple-bot`, `packages/ui/src/features/bots`, `apps/desktop/src/ui/server_settings/bots.rs` |
 | Adding the test server's people, who answer by themselves, or data to a server | `packages/core/test/dev-bots.ts` |
-| Encrypted backups: the file, making one, opening one as an archive | `docs/BACKUPS_PLAN.md`, `packages/core/src/backup` (`format.ts`, `records.ts`, `export.ts`), `packages/core/src/archive` (`import.ts`, `session.ts`), `ServerSession[BACKUP]` in `session.ts`, `apps/desktop/src/ui/settings/backup.rs` |
+| Encrypted backups: the file, making one, opening one as an archive | `docs/BACKUPS_PLAN.md`, `packages/core/src/backup` (`format.ts`, `records.ts`, `export.ts`), `packages/core/src/archive` (`import.ts`, `session.ts`), `ServerSession[BACKUP]` in `session.ts`, `apps/desktop/src/ui/settings/backup.rs`, `apps/ios/Zuna/Settings/BackupSheet.swift` |
 | Install and deploy | `deploy/`, `apps/site/public/install.sh` (`curl -fsSL https://zuna.chat/install.sh \| sudo sh`), `docs/LINUX.md`, `docs/SELF_HOSTING.md`, and `docs/WEB.md` for the web app |
 | The landing page, zuna.chat, with the privacy policy and terms of use the App Store asks for | `apps/site`, `docs/SITE.md` |
 | The server App Review signs in to, applereview.zuna.chat, and its people | "On the App Store" in `docs/IOS.md`, `packages/core/test/dev-bots.ts` |

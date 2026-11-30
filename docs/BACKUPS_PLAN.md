@@ -4,7 +4,7 @@ This is the plan for whoever builds it, written on 2026-11-30 from a reading of 
 
 ## Where it stands
 
-Steps 1 to 5 of "Order" were built on 2026-11-30, and run on Linux alone: the format, export and archives in the core, the desktop host's natives, and the desktop's interface, with the docs of step 7 that concern them. Windows and macOS weren't built. Step 6, the iPhone's interface, and `ZunaHost`'s natives are a Known gap in `.agents/FEATURE_PARITY.md`. Where the code turned out to disagree with this plan, the plan below says what was built instead, marked **Built:**.
+Steps 1 to 5 of "Order" were built on 2026-11-30, and run on Linux alone: the format, export and archives in the core, the desktop host's natives, and the desktop's interface, with the docs of step 7 that concern them. Windows and macOS weren't built. Step 6, `ZunaHost`'s natives and the iPhone's and iPad's interface, was built the same day on a Mac. Where the code turned out to disagree with this plan, the plan below says what was built instead, marked **Built:**.
 
 ## What it is
 
@@ -141,6 +141,7 @@ frames                             u32 length, then stream_seal(...) of up to 1 
 - **The entry:** `ServerKind` gains `archive` in `ZunaModels/Models.swift`, `AppModel`'s `order` and `ServerListView` list it, and the Chats and Channels tabs show its conversations with the banner for a composer.
 - **The extensions** never see one: the share extension lists no archive, and the notification extension has nothing to do with them.
 - Opening a `.zunabackup` from Files by tapping it is later ("Later").
+- **Built:** "Back up this server…" is under Your data and "Open a backup…" in a Backups section of Connections, which lists the opened ones with Remove, as the desktop's, both in one sheet (`Settings/BackupSheet.swift`). The file made is named `<server>-<date>.zunabackup` in the app's temporary folder and offered to Files (`fileMover`) and the share sheet, and removed when the sheet closes, unsaved or not. One chosen to open is copied in under its security scope, read once, and removed. An archive's entry is never shown as connecting (`connection` is `.online` in `AppModel` for one), its title's menu and its menu in the list of servers remove it, and `ChatActions.readOnly` keeps every message's menu to Copy and its swipe from replying.
 
 ## What has to change together
 

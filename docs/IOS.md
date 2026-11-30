@@ -125,10 +125,12 @@ interface FileAdapter {
   type(source: unknown): string;
   read(source: unknown, start: number, end: number): Promise<Uint8Array>;
   assemble(parts: Uint8Array[], mime: string): Promise<unknown>;
+  sink?(extension: string, mime: string): Promise<FileSink>;
 }
 ```
 
 - **The default implementation uses `Blob`,** for the web and the tests.
+- **A backup is written a part at a time** (`sink`, docs/BACKUPS_PLAN.md) into a file `fileCreate` makes in the same cache, which `fileAppend` adds to and `fileDone` keeps or removes, none of them touching a file the host didn't make for it. The app names it `<server>-<date>.zunabackup` and hands it to Files or the share sheet, and one opened is copied in from Files under its security scope, read once into the archive's database, and removed (`Settings/BackupSheet.swift`).
 - **Decrypted media on iOS** go to `Caches/decrypted/` with `NSFileProtectionComplete`, emptied each time the core starts. The web app keeps them in memory only, but AVPlayer and QuickLook need files, which `docs/SECURITY_DETAILS.md` says.
 - **Media formats the other apps can read:**
   - iPhone photos are HEIC, which Chromium can't show. They're converted to JPEG before sending, keeping `width`, `height` and the 48 px JPEG `thumb` exactly like the web's `prepareFile`.
