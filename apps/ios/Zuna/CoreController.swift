@@ -638,6 +638,18 @@ final class CoreController {
             // A phone being tested by hand stays unlocked while the app is in front, whatever its Auto-Lock says.
             ScreenAwake.hold(.testing, on ?? true)
             return UIApplication.shared.isIdleTimerDisabled ? "awake" : "may-sleep"
+        case "pickBackup":
+            // Connections opens it, as a backup chosen in Files.
+            guard let path, let model else { return "no-app" }
+            model.pickedBackup = URL(fileURLWithPath: path)
+            return "picked"
+        case "madeBackup":
+            // The newest backup made and not yet saved: its first bytes, which say what it is, and its size.
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("backups", isDirectory: true)
+            let made = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == "zunabackup" }
+            guard let file = made.first, let data = try? Data(contentsOf: file) else { return "none" }
+            return "\(file.lastPathComponent) \(String(decoding: data.prefix(8), as: UTF8.self)) \(data.count)"
         case "attachFile":
             // The open chat's composer stages it, as it would a picked file.
             guard let path, let model else { return "no-chat" }

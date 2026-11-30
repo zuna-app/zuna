@@ -350,7 +350,8 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
             openChat: { [weak self] in self?.input?.actions.openChat($0) },
             isGroupAdmin: given.isGroupAdmin,
             deletesAny: given.deletesAny,
-            editChannel: given.editChannel == nil ? nil : { [weak self] in self?.input?.actions.editChannel?() }
+            editChannel: given.editChannel == nil ? nil : { [weak self] in self?.input?.actions.editChannel?() },
+            readOnly: given.readOnly
         )
     }
 
@@ -508,6 +509,8 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         // Not while picking messages, where a tap picks one.
         if input?.selection != nil { return false }
+        // Nothing in an opened backup is answered.
+        if gesture is UIPanGestureRecognizer, input?.actions.readOnly == true { return false }
         guard let pan = gesture as? UIPanGestureRecognizer else { return true }
         let velocity = pan.velocity(in: collectionView)
         // Only a mostly sideways swipe to the left, so scrolling stays as it was.

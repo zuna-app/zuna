@@ -62,7 +62,9 @@ struct ConversationDetails: View {
         let selfId = server.me?.userId ?? ""
         let peer = conversation.peerId.flatMap { server.users[$0] }
         let isSelf = conversation.peerId == selfId
-        let isAdmin = conversation.members.first { $0.userId == selfId }?.role == .admin
+        // Nothing in an opened backup can be changed, whoever was its admin, and its people have no keys here to check.
+        let archive = server.entry.isArchive
+        let isAdmin = conversation.members.first { $0.userId == selfId }?.role == .admin && !archive
         return List {
             Section {
                 header(server, conversation, peer: peer, isSelf: isSelf, isAdmin: isAdmin)
@@ -72,7 +74,13 @@ struct ConversationDetails: View {
             .listRowBackground(Color.clear)
             about(conversation, peer: peer, isSelf: isSelf)
 
-            if conversation.kind == .group {
+            if archive {
+                ArchiveCard()
+                sharedMedia(server, conversation)
+                if conversation.kind == .group {
+                    members(server, conversation, selfId: selfId, isAdmin: false)
+                }
+            } else if conversation.kind == .group {
                 Section {
                     Label(t("details.group.serverSees"), systemImage: "lock.fill")
                         .font(.footnote)
@@ -121,127 +129,8 @@ struct ConversationDetails: View {
                 }
                 .listRowBackground(Theme.bg2)
             }
-            if conversation.kind != .group {
-                sharedMedia(server, conversation)
-            }
-            disappearing(server, conversation, canChange: conversation.kind != .group || isAdmin)
-
-            Section {
-                // Turning them off asks for how long.
-                Toggle(isOn: Binding(get: { !conversation.muted }, set: { on in
-                    if on { model.unmute(conversation.key, on: serverId) } else { choosingMute = true }
-                })) {
-                    Label {
-                        Text(t("details.notifications"))
-                        if let until = conversation.mutedUntil { Text(Format.mutedUntil(until)) }
-                    } icon: {
-                        Image(systemName: conversation.muted ? "bell.slash" : "bell")
-                    }
-                }
-                .tint(model.settings.accent.switchTint)
-                .accessibilityIdentifier(A11y.Details.notifications)
-                if conversation.kind == .group {
-                    SavingToggle(value: conversation.mentionsOnly) { value in
-                        try await model.core.session(serverId).setMentionsOnly(conversation.key, on: value)
-                    } label: {
-                        Label {
-                            Text(t("details.mentionsOnly"))
-                            Text(t("details.mentionsOnlyHint"))
-                        } icon: {
-                            Image(systemName: "at")
-                        }
-                    }
-                    .accessibilityIdentifier(A11y.Details.mentionsOnly)
-                }
-                Button {
-                    model.toggle(.pinned, conversation.key, on: serverId)
-                } label: {
-                    Label(conversation.pinned ? t("details.unpinFromTop") : t("details.pinToTop"), systemImage: conversation.pinned ? "pin.slash" : "pin")
-                }
-                Button {
-                    model.toggle(.hidden, conversation.key, on: serverId)
-                } label: {
-                    Label(conversation.hidden ? t("details.showInList") : t("details.hideFromList"), systemImage: conversation.hidden ? "eye" : "eye.slash")
-                }
-            }
-            .foregroundStyle(Theme.text1)
-            .listRowBackground(Theme.bg2)
-
-            // Nobody is told, so it needs no warning.
-            if let peer, !isSelf, !peer.deleted {
-                Section {
-                    if server.isBlocked(peer.id) {
-                        Button { model.setBlocked(peer.id, false, on: serverId) } label: {
-                            Label(t("details.block.unblock", ["name": peer.displayName]), systemImage: "nosign")
-                        }
-                        .foregroundStyle(Theme.text1)
-                    } else {
-                        Button(role: .destructive) { model.setBlocked(peer.id, true, on: serverId) } label: {
-                            Label(t("details.block.block", ["name": peer.displayName]), systemImage: "nosign")
-                        }
-                    }
-                } footer: {
-                    if !server.isBlocked(peer.id) {
-                        Text(t("details.block.hint"))
-                    }
-                }
-                .listRowBackground(Theme.bg2)
-                .accessibilityIdentifier(A11y.Details.block)
-            }
-
-            if let peer, !isSelf, !peer.deleted, !peer.banned {
-                Section {
-                    if server.prefs.reported?.contains(peer.id) == true {
-                        Label(t("details.report.done"), systemImage: "flag")
-                            .foregroundStyle(Theme.text3)
-                    } else {
-                        Button(role: .destructive) { reporting = peer } label: {
-                            Label(t("details.report.title", ["name": peer.displayName]), systemImage: "flag")
-                        }
-                    }
-                } footer: {
-                    Text(t("details.report.hint"))
-                }
-                .listRowBackground(Theme.bg2)
-                .accessibilityIdentifier(A11y.Details.report)
-            }
-
-            if conversation.kind == .group, serverId == ServerEntry.telegram {
-                // A link that lets people join a Telegram group, as its own apps make one.
-                Section {
-                    Button {
-                        let groupId = conversation.groupId ?? ""
-                        Task {
-                            do {
-                                let link = try await model.core.session(ServerEntry.telegram).groupInviteLink(groupId)
-                                UIPasteboard.general.string = link
-                                model.toast(t("telegram.inviteLink.copied", ["name": conversation.title]))
-                            } catch {
-                                model.toast(ErrorText.describe(error), .error)
-                            }
-                        }
-                    } label: {
-                        Label(t("telegram.inviteLink.copy"), systemImage: "link")
-                    }
-                    .accessibilityIdentifier(A11y.Telegram.inviteLink)
-                }
-                .listRowBackground(Theme.bg2)
-            }
-
-            if conversation.kind == .group {
-                Section {
-                    Button(role: .destructive) { confirming = .leave } label: {
-                        Label(t("details.group.leave"), systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                    .accessibilityIdentifier(A11y.Details.leave)
-                    // Telegram's groups are deleted in Telegram's own app.
-                    if isAdmin, serverId != ServerEntry.telegram {
-                        Button(role: .destructive) { confirming = .delete } label: {
-                            Label(t("details.group.delete"), systemImage: "trash")
-                        }
-                    }
-                }
-                .listRowBackground(Theme.bg2)
+            if !archive {
+                details(server, conversation, peer: peer, isSelf: isSelf, isAdmin: isAdmin)
             }
         }
         .scrollContentBackground(.hidden)
@@ -295,6 +184,135 @@ struct ConversationDetails: View {
                 let file = try await Task.detached(priority: .userInitiated) { try OutgoingFiles.avatar(from: url) }.value
                 try await model.core.session(serverId).updateGroupMeta(groupId, GroupMetaChanges(), avatar: .set(file))
             }
+        }
+    }
+
+    /// What a server's chat has under its people and media, which an opened backup has none of:
+    /// the timer, notifications, blocking, reporting and leaving.
+    @ViewBuilder
+    private func details(_ server: AppModel.ServerState, _ conversation: ConversationView, peer: UserView?, isSelf: Bool, isAdmin: Bool) -> some View {
+        let serverId = server.entry.id
+        if conversation.kind != .group {
+            sharedMedia(server, conversation)
+        }
+        disappearing(server, conversation, canChange: conversation.kind != .group || isAdmin)
+
+        Section {
+            // Turning them off asks for how long.
+            Toggle(isOn: Binding(get: { !conversation.muted }, set: { on in
+                if on { model.unmute(conversation.key, on: serverId) } else { choosingMute = true }
+            })) {
+                Label {
+                    Text(t("details.notifications"))
+                    if let until = conversation.mutedUntil { Text(Format.mutedUntil(until)) }
+                } icon: {
+                    Image(systemName: conversation.muted ? "bell.slash" : "bell")
+                }
+            }
+            .tint(model.settings.accent.switchTint)
+            .accessibilityIdentifier(A11y.Details.notifications)
+            if conversation.kind == .group {
+                SavingToggle(value: conversation.mentionsOnly) { value in
+                    try await model.core.session(serverId).setMentionsOnly(conversation.key, on: value)
+                } label: {
+                    Label {
+                        Text(t("details.mentionsOnly"))
+                        Text(t("details.mentionsOnlyHint"))
+                    } icon: {
+                        Image(systemName: "at")
+                    }
+                }
+                .accessibilityIdentifier(A11y.Details.mentionsOnly)
+            }
+            Button {
+                model.toggle(.pinned, conversation.key, on: serverId)
+            } label: {
+                Label(conversation.pinned ? t("details.unpinFromTop") : t("details.pinToTop"), systemImage: conversation.pinned ? "pin.slash" : "pin")
+            }
+            Button {
+                model.toggle(.hidden, conversation.key, on: serverId)
+            } label: {
+                Label(conversation.hidden ? t("details.showInList") : t("details.hideFromList"), systemImage: conversation.hidden ? "eye" : "eye.slash")
+            }
+        }
+        .foregroundStyle(Theme.text1)
+        .listRowBackground(Theme.bg2)
+
+        // Nobody is told, so it needs no warning.
+        if let peer, !isSelf, !peer.deleted {
+            Section {
+                if server.isBlocked(peer.id) {
+                    Button { model.setBlocked(peer.id, false, on: serverId) } label: {
+                        Label(t("details.block.unblock", ["name": peer.displayName]), systemImage: "nosign")
+                    }
+                    .foregroundStyle(Theme.text1)
+                } else {
+                    Button(role: .destructive) { model.setBlocked(peer.id, true, on: serverId) } label: {
+                        Label(t("details.block.block", ["name": peer.displayName]), systemImage: "nosign")
+                    }
+                }
+            } footer: {
+                if !server.isBlocked(peer.id) {
+                    Text(t("details.block.hint"))
+                }
+            }
+            .listRowBackground(Theme.bg2)
+            .accessibilityIdentifier(A11y.Details.block)
+        }
+
+        if let peer, !isSelf, !peer.deleted, !peer.banned {
+            Section {
+                if server.prefs.reported?.contains(peer.id) == true {
+                    Label(t("details.report.done"), systemImage: "flag")
+                        .foregroundStyle(Theme.text3)
+                } else {
+                    Button(role: .destructive) { reporting = peer } label: {
+                        Label(t("details.report.title", ["name": peer.displayName]), systemImage: "flag")
+                    }
+                }
+            } footer: {
+                Text(t("details.report.hint"))
+            }
+            .listRowBackground(Theme.bg2)
+            .accessibilityIdentifier(A11y.Details.report)
+        }
+
+        if conversation.kind == .group, serverId == ServerEntry.telegram {
+            // A link that lets people join a Telegram group, as its own apps make one.
+            Section {
+                Button {
+                    let groupId = conversation.groupId ?? ""
+                    Task {
+                        do {
+                            let link = try await model.core.session(ServerEntry.telegram).groupInviteLink(groupId)
+                            UIPasteboard.general.string = link
+                            model.toast(t("telegram.inviteLink.copied", ["name": conversation.title]))
+                        } catch {
+                            model.toast(ErrorText.describe(error), .error)
+                        }
+                    }
+                } label: {
+                    Label(t("telegram.inviteLink.copy"), systemImage: "link")
+                }
+                .accessibilityIdentifier(A11y.Telegram.inviteLink)
+            }
+            .listRowBackground(Theme.bg2)
+        }
+
+        if conversation.kind == .group {
+            Section {
+                Button(role: .destructive) { confirming = .leave } label: {
+                    Label(t("details.group.leave"), systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                .accessibilityIdentifier(A11y.Details.leave)
+                // Telegram's groups are deleted in Telegram's own app.
+                if isAdmin, serverId != ServerEntry.telegram {
+                    Button(role: .destructive) { confirming = .delete } label: {
+                        Label(t("details.group.delete"), systemImage: "trash")
+                    }
+                }
+            }
+            .listRowBackground(Theme.bg2)
         }
     }
 
@@ -355,6 +373,11 @@ struct ConversationDetails: View {
                     .foregroundStyle(Theme.text3)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
+            } else if server.entry.isArchive, conversation.kind != .group {
+                // An opened backup has nobody's presence: it says where it's from instead.
+                Text(t("backups.header"))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.text3)
             } else if let peer, !isSelf {
                 WithPresence(serverId: server.entry.id, user: peer) { online in
                     let lastSeen = model.live(server.entry.id).lastSeenAt(peer)
@@ -431,7 +454,7 @@ struct ConversationDetails: View {
                 })
             }
         }
-        if !isSelf {
+        if !isSelf, !server.entry.isArchive {
             actions.append(.init(id: "mute", title: conversation.muted ? t("common.unmute") : t("common.mute"), icon: conversation.muted ? "bell.slash.fill" : "bell.fill") {
                 if conversation.muted { model.unmute(key, on: serverId) } else { choosingMute = true }
             })
@@ -476,7 +499,8 @@ struct ConversationDetails: View {
             ForEach(sorted, id: \.userId) { member in
                 let user = server.users[member.userId]
                 Button {
-                    if member.userId != selfId { memberMenu = member.userId }
+                    // An opened backup's people are only who the file says: nothing about them can be done here.
+                    if member.userId != selfId, !server.entry.isArchive { memberMenu = member.userId }
                 } label: {
                     HStack(spacing: 12) {
                         WithPresence(serverId: server.entry.id, user: user) { online in
@@ -637,5 +661,31 @@ struct ConversationDetails: View {
                 model.toast(ErrorText.describe(error), .error)
             }
         }
+    }
+}
+
+/// Where a chat's lock would be in an opened backup: that it's what a file says, and proves nothing
+/// about who wrote what, as the desktop's details say.
+struct ArchiveCard: View {
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: "externaldrive")
+                    .font(.title2)
+                    .foregroundStyle(Theme.text2)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("backups.mark"))
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.text1)
+                    Text(t("backups.markTip"))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(A11y.Details.archive)
+        }
+        .listRowBackground(Theme.bg2)
     }
 }

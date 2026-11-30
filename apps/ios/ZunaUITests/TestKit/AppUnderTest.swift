@@ -137,6 +137,19 @@ final class AppUnderTest {
         try blocking { _ = try await control.host("attachFile", ["path": path]) }
     }
 
+    /// Hands Connections a backup file to open, as if chosen in Files (Debug builds only).
+    func pickBackup(_ url: URL) throws {
+        let control = control!
+        let path = url.path
+        try blocking { _ = try await control.host("pickBackup", ["path": path]) }
+    }
+
+    /// The newest backup made and not yet saved: its name, first bytes and size, or "none".
+    func madeBackup() throws -> String {
+        let control = control!
+        return try blocking { try await control.host("madeBackup") as? String ?? "none" }
+    }
+
     /// How many of the app's notifications are in the notification center.
     func deliveredNotifications() throws -> Int {
         let control = control!

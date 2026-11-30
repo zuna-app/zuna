@@ -56,10 +56,12 @@ struct ChannelDetails: View {
                             .multilineTextAlignment(.center)
                     }
                     if let conversation {
-                        DetailsActions(actions: [
-                            .init(id: "mute", title: conversation.muted ? t("common.unmute") : t("common.mute"), icon: conversation.muted ? "bell.slash.fill" : "bell.fill") {
+                        // An opened backup's channel is only read: it has no notifications to mute.
+                        DetailsActions(actions: (server.entry.isArchive ? [] : [
+                            DetailsActions.Action(id: "mute", title: conversation.muted ? t("common.unmute") : t("common.mute"), icon: conversation.muted ? "bell.slash.fill" : "bell.fill") {
                                 if conversation.muted { model.unmute(conversation.key, on: serverId) } else { choosingMute = true }
                             },
+                        ]) + [
                             .init(id: "search", title: t("common.search"), icon: "magnifyingglass") { sheet = .search },
                             .init(id: "pins", title: t("details.actions.pins"), icon: "pin.fill") { model.chatPath.append(.pins(conversation.key)) },
                         ])
@@ -72,14 +74,19 @@ struct ChannelDetails: View {
             }
             .listRowBackground(Color.clear)
 
-            Section {
-                Label(channel.adminOnly ? t("channels.welcome.encryptedAdmins") : t("channels.welcome.encryptedEveryone"), systemImage: "lock.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text2)
+            if server.entry.isArchive {
+                ArchiveCard()
+                if let conversation { sharedMedia(conversation) }
+            } else {
+                Section {
+                    Label(channel.adminOnly ? t("channels.welcome.encryptedAdmins") : t("channels.welcome.encryptedEveryone"), systemImage: "lock.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text2)
+                }
+                .listRowBackground(Theme.bg2)
             }
-            .listRowBackground(Theme.bg2)
 
-            if let conversation {
+            if let conversation, !server.entry.isArchive {
                 Section {
                     Toggle(isOn: Binding(get: { !conversation.muted }, set: { on in
                         if on { model.unmute(conversation.key, on: serverId) } else { choosingMute = true }

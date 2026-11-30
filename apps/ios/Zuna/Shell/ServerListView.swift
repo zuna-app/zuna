@@ -89,6 +89,7 @@ struct ServerListView: View {
     @State private var inviting: String?
     @State private var signingOut: String?
     @State private var unlinkingTelegram = false
+    @State private var removingArchive: String?
 
     var body: some View {
         List {
@@ -144,6 +145,18 @@ struct ServerListView: View {
             }
         }
         .confirmationDialog(
+            t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
+            isPresented: Binding(get: { removingArchive != nil }, set: { if !$0 { removingArchive = nil } }),
+            titleVisibility: .visible,
+            presenting: removingArchive
+        ) { id in
+            Button(t("backups.remove"), role: .destructive) {
+                Task { await model.removeArchive(id) }
+            }
+        } message: { _ in
+            Text(t("backups.removeText"))
+        }
+        .confirmationDialog(
             t("telegram.unlink.confirm"),
             isPresented: $unlinkingTelegram,
             titleVisibility: .visible
@@ -188,6 +201,11 @@ struct ServerListView: View {
                 Button(t("telegram.unlink.action"), systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     unlinkingTelegram = true
                 }
+            } else if server.entry.isArchive {
+                // An opened backup has nothing to invite to or sign out of: its menu removes it.
+                Button(t("backups.remove"), systemImage: "trash", role: .destructive) {
+                    removingArchive = id
+                }
             } else {
                 Button(t("invites.title"), systemImage: "link") { inviting = id }
                 Button(t("settings.signOut.action", ["server": server.entry.name]), systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
@@ -210,7 +228,7 @@ private struct ServerRow: View {
             ServerIcon(entry: server.entry, size: 54)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(server.entry.name)
+                    Text(Self.name(server.entry))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Theme.text1)
                         .lineLimit(1)
@@ -255,6 +273,12 @@ private struct ServerRow: View {
         .accessibilityIdentifier(A11y.Servers.row(server.entry.id))
     }
 
+    /// A server's name, or an opened backup's with the day it was made, as the desktop's rail names one.
+    static func name(_ entry: ServerEntry) -> String {
+        guard let archive = entry.archive else { return entry.name }
+        return t("backups.railName", ["name": entry.name, "date": Format.fullDay(archive.createdAt)])
+    }
+
     @ViewBuilder
     private func subtitle(_ latest: ConversationView?) -> some View {
         switch server.connection {
@@ -266,6 +290,8 @@ private struct ServerRow: View {
                 Text(sentence: t("conversations.preview.authorAndText"), drawing: ["author": Text(lead).foregroundStyle(Theme.text1), "text": Text(body).foregroundStyle(Theme.text2)])
             } else if server.entry.isTelegram {
                 Text(t("servers.notEncrypted")).foregroundStyle(Theme.text3)
+            } else if server.entry.isArchive {
+                Text(server.entry.address).foregroundStyle(Theme.text3)
             } else {
                 Text(URL(string: server.entry.url)?.host() ?? server.entry.url).foregroundStyle(Theme.text3)
             }

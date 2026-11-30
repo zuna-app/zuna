@@ -81,6 +81,8 @@ final class ShareCore {
                 if let telegram = telegramServer() { servers.append(telegram) }
                 continue
             }
+            // An opened backup is only read, so nothing is shared to one.
+            if entry.isArchive { continue }
             let session = connection.session(entry.id)
             async let me = session.getSelf()
             async let users = session.getUsers()

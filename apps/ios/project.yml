@@ -325,6 +325,9 @@ targets:
         buildPhase: resources
       - path: ZunaKit/Tests/ZunaHostTests/Fixtures/firefox-round.mp4
         buildPhase: resources
+      # The core's backup of version 1, which a test opens as an archive (docs/BACKUPS_PLAN.md).
+      - path: ../../packages/core/test/fixtures/backup/v1.zunabackup
+        buildPhase: resources
     dependencies:
       - target: Zuna
     settings:

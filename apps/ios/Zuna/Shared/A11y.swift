@@ -92,6 +92,9 @@ enum A11y {
         static let empty = "chatList.empty"
         static let filter = "chatList.filter"
         static let hiddenToggle = "chatList.hiddenToggle"
+        /// What an opened backup is, above its chats, and the title menu's Remove backup.
+        static let archiveNotice = "chatList.archiveNotice"
+        static let removeArchive = "chatList.removeArchive"
         static func row(_ key: String) -> String { "chatList.row.\(key)" }
         static func messageHit(_ id: String) -> String { "chatList.hit.\(id)" }
     }
@@ -193,6 +196,8 @@ enum A11y {
 
     enum Composer {
         static let input = "composer.input"
+        /// What an opened backup has where the message box would be.
+        static let archive = "composer.archive"
         static let send = "composer.send"
         static let slowWait = "composer.slowWait"
         static let attach = "composer.attach"
@@ -248,6 +253,8 @@ enum A11y {
     }
 
     enum Details {
+        /// What an opened backup's chat has where its lock would be.
+        static let archive = "details.archive"
         static let screen = "details.screen"
         static let header = "details.header"
         static let trust = "details.trust"
@@ -372,6 +379,27 @@ enum A11y {
         static let rating = "voice.telegram.rating"
         static func ratingStar(_ stars: Int) -> String { "voice.telegram.rating.\(stars)" }
         static let ratingSend = "voice.telegram.rating.send"
+    }
+
+    /// Making and opening backups (BackupSheet.swift), and the opened ones in Connections.
+    enum Backup {
+        static let make = "backup.make"
+        static let open = "backup.open"
+        static let submit = "backup.submit"
+        static let cancel = "backup.cancel"
+        static let error = "backup.error"
+        static let contents = "backup.contents"
+        static let files = "backup.files"
+        static let key = "backup.key"
+        static let usePassword = "backup.usePassword"
+        static let useKey = "backup.useKey"
+        static let password = "backup.password"
+        static let confirm = "backup.confirm"
+        static let secret = "backup.secret"
+        static let progress = "backup.progress"
+        static let saveToFiles = "backup.saveToFiles"
+        static func opened(_ id: String) -> String { "backup.opened.\(id)" }
+        static func remove(_ id: String) -> String { "backup.remove.\(id)" }
     }
 
     enum Settings {

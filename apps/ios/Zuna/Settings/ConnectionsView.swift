@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import ZunaModels
 
 /// Settings, Connections, as the desktop's (`ui/settings/connections.rs`): every server on this
@@ -11,9 +12,14 @@ struct ConnectionsView: View {
     @Environment(VoiceModel.self) private var voice
     @State private var leaving: String?
     @State private var unlinking = false
+    /// Choosing a backup in Files, and the one chosen, copied in, to open.
+    @State private var choosingBackup = false
+    @State private var opening: BackupSheet.Kind?
+    @State private var removingArchive: String?
 
     var body: some View {
-        let servers = model.order.compactMap { model.servers[$0] }.filter { !$0.entry.isTelegram }
+        let servers = model.order.compactMap { model.servers[$0] }.filter { !$0.entry.isTelegram && !$0.entry.isArchive }
+        let archives = model.order.compactMap { model.servers[$0] }.filter(\.entry.isArchive)
         List {
             if !servers.isEmpty {
                 Section {
@@ -49,6 +55,19 @@ struct ConnectionsView: View {
                 Text(t("settings.connections.otherAccountsHint"))
             }
             .listRowBackground(Theme.bg2)
+            // Backups opened on this device, each read-only with its own entry, and opening another (docs/BACKUPS_PLAN.md).
+            Section {
+                ForEach(archives, id: \.entry.id) { archive in
+                    archiveRow(archive)
+                }
+                Button(t("backups.open.button"), systemImage: "folder") { choosingBackup = true }
+                    .accessibilityIdentifier(A11y.Backup.open)
+            } header: {
+                Text(t("backups.list.title"))
+            } footer: {
+                Text(t("backups.list.hint"))
+            }
+            .listRowBackground(Theme.bg2)
             // Telegram's own "Accept calls" for this device (docs/TELEGRAM_CALLS_PLAN.md, The switch).
             if model.telegram != nil {
                 Section {
@@ -78,6 +97,34 @@ struct ConnectionsView: View {
             Button(t("settings.signOut.confirm"), role: .destructive) {
                 Task { await model.signOut(serverId) }
             }
+        }
+        .fileImporter(isPresented: $choosingBackup, allowedContentTypes: [.data]) { result in
+            if case let .success(url) = result { model.pickedBackup = url }
+        }
+        .onChange(of: model.pickedBackup, initial: true) { _, url in
+            guard let url else { return }
+            model.pickedBackup = nil
+            do {
+                opening = .open(try Self.copyIn(url), name: url.lastPathComponent)
+            } catch {
+                model.toast(ErrorText.describe(error), .error)
+            }
+        }
+        .sheet(item: $opening) { kind in
+            BackupSheet(kind: kind)
+                .presentationBackground(Theme.bg1)
+        }
+        .confirmationDialog(
+            t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
+            isPresented: Binding(get: { removingArchive != nil }, set: { if !$0 { removingArchive = nil } }),
+            titleVisibility: .visible,
+            presenting: removingArchive
+        ) { id in
+            Button(t("backups.remove"), role: .destructive) {
+                Task { await model.removeArchive(id) }
+            }
+        } message: { _ in
+            Text(t("backups.removeText"))
         }
         .confirmationDialog(
             t("telegram.unlink.confirm"),
@@ -119,6 +166,50 @@ struct ConnectionsView: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(A11y.Settings.connectionServer(id))
+    }
+
+    /// An opened backup: its server's picture, name and address, when it was made and whose it is, and Remove.
+    private func archiveRow(_ server: AppModel.ServerState) -> some View {
+        let id = server.entry.id
+        return HStack(spacing: 12) {
+            ServerIcon(entry: server.entry, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(server.entry.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.text1)
+                    .lineLimit(1)
+                Text(verbatim: server.entry.address)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let archive = server.entry.archive {
+                    Text(t("backups.list.made", ["date": Format.fullDay(archive.createdAt), "username": server.entry.username]))
+                        .font(.caption)
+                        .foregroundStyle(Theme.text3)
+                }
+            }
+            Spacer(minLength: 8)
+            Button(t("backups.remove"), role: .destructive) { removingArchive = id }
+                .buttonStyle(.borderless)
+                .font(.subheadline)
+                .accessibilityIdentifier(A11y.Backup.remove(id))
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(A11y.Backup.opened(id))
+    }
+
+    /// A backup chosen in Files, copied into the app's protected cache under its security scope, for
+    /// the core to read once. The copy goes when its sheet closes.
+    static func copyIn(_ url: URL) throws -> WireFile {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("opening", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        let target = folder.appendingPathComponent("\(UUID().uuidString).zunabackup")
+        try FileManager.default.copyItem(at: url, to: target)
+        return WireFile(path: target.path, type: "application/octet-stream")
     }
 
     /// "Signed out", how a connection that isn't up stands, or the server's version once it is.

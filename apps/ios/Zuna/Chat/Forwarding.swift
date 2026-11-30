@@ -172,6 +172,8 @@ struct ForwardSheet: View {
         let places = serverId == telegram ? [telegram] : [serverId] + model.order.filter { $0 != serverId && $0 != telegram }
         return places
             .compactMap { model.servers[$0] }
+            // Nothing goes into an opened backup, which is only read.
+            .filter { !$0.entry.isArchive }
             .map { server in
                 (server, server.allConversations.filter { chat in
                     // Only where it can go: not a group this account left, someone blocked, or an account that's gone.

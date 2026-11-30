@@ -87,6 +87,8 @@ struct ChatListView: View {
     /// A chat whose mute is being chosen, from its swipe action.
     @State private var muting: MutingTarget?
     @State private var deletingChannel: ChannelView?
+    /// An opened backup being removed, from its title's menu.
+    @State private var removingArchive = false
 
     struct MutingTarget: Identifiable {
         let key: String
@@ -143,7 +145,10 @@ struct ChatListView: View {
             }
             ToolbarItem(placement: .principal) { serverMenu }
             ToolbarItem(placement: .topBarTrailing) {
-                if model.showsTelegram {
+                if model.activeServer?.entry.isArchive == true {
+                    // An opened backup is only read: nothing is made in one.
+                    EmptyView()
+                } else if model.showsTelegram {
                     // A Telegram group is made here, or joined by the link its people give out.
                     Menu {
                         Button(t("groups.new.title"), systemImage: "person.3") { sheet = .newGroup }
@@ -199,6 +204,17 @@ struct ChatListView: View {
         .confirmationDialog(muting.map { t("conversations.muteTitle", ["name": $0.title]) } ?? "", isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }), titleVisibility: .visible, presenting: muting) { target in
             MuteButtons(conversationKey: target.key, serverId: target.serverId)
         }
+        .confirmationDialog(
+            t("backups.removeTitle", ["server": model.activeServer?.entry.name ?? ""]),
+            isPresented: $removingArchive,
+            titleVisibility: .visible
+        ) {
+            Button(t("backups.remove"), role: .destructive) {
+                if let id = model.activeServerId { Task { await model.removeArchive(id) } }
+            }
+        } message: {
+            Text(t("backups.removeText"))
+        }
         .confirmationDialog(deletingChannel.map { t("conversations.deleteChannelConfirm", ["channel": $0.title]) } ?? "", isPresented: Binding(get: { deletingChannel != nil }, set: { if !$0 { deletingChannel = nil } }), titleVisibility: .visible, presenting: deletingChannel) { channel in
             Button(t("conversations.deleteChannel"), role: .destructive) {
                 if let serverId = model.activeServerId { model.deleteChannel(channel, on: serverId) }
@@ -228,6 +244,15 @@ struct ChatListView: View {
         let channels = (showsChannels(server) || channelHits) && (filter == .all || filter == .channels)
         let hits = messageHits.filter { passes($0, server) }
         return PullSearchList(query: $query, prompt: t("common.search"), identifier: A11y.ChatList.search, resetKey: model.activeServerId) {
+            if let archive = server.entry.archive, needle.isEmpty {
+                Section {
+                    ArchiveNotice(archive: archive)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
+                        .listRowBackground(Theme.bg0)
+                        .listRowSeparator(.hidden)
+                }
+                .listSectionSeparator(.hidden)
+            }
             Section {
                 // The server's channels first, as on the desktop.
                 if channels {
@@ -321,83 +346,90 @@ struct ChatListView: View {
             .accessibilityAddTraits(open ? .isSelected : [])
             .listRowSeparatorTint(Theme.line)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 76 }
+            // Everything a chat's swipes and menu do changes something, which nothing does in an opened backup.
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                if conversation.unread > 0 || conversation.markedUnread {
-                    Button {
-                        model.markChatRead(conversation.key, on: server.entry.id)
-                    } label: {
-                        Label(t("conversations.swipeRead"), systemImage: "message.fill")
+                if !server.entry.isArchive {
+                    if conversation.unread > 0 || conversation.markedUnread {
+                        Button {
+                            model.markChatRead(conversation.key, on: server.entry.id)
+                        } label: {
+                            Label(t("conversations.swipeRead"), systemImage: "message.fill")
+                        }
+                        .tint(model.settings.accent.color)
+                    } else if conversation.groupId != nil {
+                        Button {
+                            model.setMarkedUnread(conversation.key, true, on: server.entry.id)
+                        } label: {
+                            Label(t("conversations.filters.unread"), systemImage: "message.badge.fill")
+                        }
+                        .tint(model.settings.accent.color)
                     }
-                    .tint(model.settings.accent.color)
-                } else if conversation.groupId != nil {
                     Button {
-                        model.setMarkedUnread(conversation.key, true, on: server.entry.id)
+                        model.toggle(.pinned, conversation.key, on: server.entry.id)
                     } label: {
-                        Label(t("conversations.filters.unread"), systemImage: "message.badge.fill")
+                        Label(conversation.pinned ? t("conversations.menu.unpin") : t("conversations.pin"), systemImage: conversation.pinned ? "pin.slash.fill" : "pin.fill")
                     }
-                    .tint(model.settings.accent.color)
+                    .tint(Theme.green)
                 }
-                Button {
-                    model.toggle(.pinned, conversation.key, on: server.entry.id)
-                } label: {
-                    Label(conversation.pinned ? t("conversations.menu.unpin") : t("conversations.pin"), systemImage: conversation.pinned ? "pin.slash.fill" : "pin.fill")
-                }
-                .tint(Theme.green)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button {
-                    model.toggle(.hidden, conversation.key, on: server.entry.id)
-                } label: {
-                    Label(conversation.hidden ? t("conversations.show") : t("conversations.hide"), systemImage: conversation.hidden ? "eye.fill" : "eye.slash.fill")
-                }
-                .tint(Theme.bg5)
-                Button {
-                    if conversation.muted {
-                        model.unmute(conversation.key, on: server.entry.id)
-                    } else {
-                        muting = MutingTarget(key: conversation.key, title: conversation.title, serverId: server.entry.id)
+                if !server.entry.isArchive {
+                    Button {
+                        model.toggle(.hidden, conversation.key, on: server.entry.id)
+                    } label: {
+                        Label(conversation.hidden ? t("conversations.show") : t("conversations.hide"), systemImage: conversation.hidden ? "eye.fill" : "eye.slash.fill")
                     }
-                } label: {
-                    Label(conversation.muted ? t("conversations.menu.unmute") : t("conversations.menu.mute"), systemImage: conversation.muted ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    .tint(Theme.bg5)
+                    Button {
+                        if conversation.muted {
+                            model.unmute(conversation.key, on: server.entry.id)
+                        } else {
+                            muting = MutingTarget(key: conversation.key, title: conversation.title, serverId: server.entry.id)
+                        }
+                    } label: {
+                        Label(conversation.muted ? t("conversations.menu.unmute") : t("conversations.menu.mute"), systemImage: conversation.muted ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    }
+                    .tint(Theme.amber)
                 }
-                .tint(Theme.amber)
             }
             .contextMenu {
-                if conversation.unread > 0 || conversation.markedUnread {
+                if !server.entry.isArchive {
+                    if conversation.unread > 0 || conversation.markedUnread {
+                        Button {
+                            model.markChatRead(conversation.key, on: server.entry.id)
+                        } label: {
+                            Label(t("conversations.menu.markRead"), systemImage: "checkmark.message")
+                        }
+                    } else if conversation.groupId != nil {
+                        Button {
+                            model.setMarkedUnread(conversation.key, true, on: server.entry.id)
+                        } label: {
+                            Label(t("conversations.menu.markUnread"), systemImage: "message.badge")
+                        }
+                    }
                     Button {
-                        model.markChatRead(conversation.key, on: server.entry.id)
+                        model.toggle(.pinned, conversation.key, on: server.entry.id)
                     } label: {
-                        Label(t("conversations.menu.markRead"), systemImage: "checkmark.message")
+                        Label(conversation.pinned ? t("conversations.menu.unpin") : t("conversations.menu.pin"), systemImage: conversation.pinned ? "pin.slash" : "pin")
                     }
-                } else if conversation.groupId != nil {
+                    if conversation.muted {
+                        Button {
+                            model.unmute(conversation.key, on: server.entry.id)
+                        } label: {
+                            Label(t("conversations.menu.unmute"), systemImage: "speaker.wave.2")
+                        }
+                    } else {
+                        Menu {
+                            MuteButtons(conversationKey: conversation.key, serverId: server.entry.id)
+                        } label: {
+                            Label(t("conversations.menu.mute"), systemImage: "speaker.slash")
+                        }
+                    }
                     Button {
-                        model.setMarkedUnread(conversation.key, true, on: server.entry.id)
+                        model.toggle(.hidden, conversation.key, on: server.entry.id)
                     } label: {
-                        Label(t("conversations.menu.markUnread"), systemImage: "message.badge")
+                        Label(conversation.hidden ? t("conversations.menu.show") : t("conversations.menu.hide"), systemImage: conversation.hidden ? "eye" : "eye.slash")
                     }
-                }
-                Button {
-                    model.toggle(.pinned, conversation.key, on: server.entry.id)
-                } label: {
-                    Label(conversation.pinned ? t("conversations.menu.unpin") : t("conversations.menu.pin"), systemImage: conversation.pinned ? "pin.slash" : "pin")
-                }
-                if conversation.muted {
-                    Button {
-                        model.unmute(conversation.key, on: server.entry.id)
-                    } label: {
-                        Label(t("conversations.menu.unmute"), systemImage: "speaker.wave.2")
-                    }
-                } else {
-                    Menu {
-                        MuteButtons(conversationKey: conversation.key, serverId: server.entry.id)
-                    } label: {
-                        Label(t("conversations.menu.mute"), systemImage: "speaker.slash")
-                    }
-                }
-                Button {
-                    model.toggle(.hidden, conversation.key, on: server.entry.id)
-                } label: {
-                    Label(conversation.hidden ? t("conversations.menu.show") : t("conversations.menu.hide"), systemImage: conversation.hidden ? "eye" : "eye.slash")
                 }
             }
     }
@@ -534,14 +566,20 @@ struct ChatListView: View {
     /// server, joining another starts here; otherwise, from the list of servers.
     private var serverMenu: some View {
         Menu {
-            Button(t("invites.title"), systemImage: "link") { sheet = .invite }
-            Button(t("groups.new.title"), systemImage: "person.2") { sheet = .newGroup }
-            if sidebar, model.activeServer?.isAdmin ?? false {
-                Button(t("conversations.newChannel"), systemImage: "number") { sheet = .channel(.new(.text, category: "")) }
-            }
-            if sidebar, !model.hasServerList {
-                Divider()
-                Button(t("servers.rail.join"), systemImage: "plus") { model.joining = true }
+            // An opened backup has nothing to invite to or make: its menu removes it.
+            if model.activeServer?.entry.isArchive == true {
+                Button(t("backups.remove"), systemImage: "trash", role: .destructive) { removingArchive = true }
+                    .accessibilityIdentifier(A11y.ChatList.removeArchive)
+            } else {
+                Button(t("invites.title"), systemImage: "link") { sheet = .invite }
+                Button(t("groups.new.title"), systemImage: "person.2") { sheet = .newGroup }
+                if sidebar, model.activeServer?.isAdmin ?? false {
+                    Button(t("conversations.newChannel"), systemImage: "number") { sheet = .channel(.new(.text, category: "")) }
+                }
+                if sidebar, !model.hasServerList {
+                    Divider()
+                    Button(t("servers.rail.join"), systemImage: "plus") { model.joining = true }
+                }
             }
         } label: {
             HStack(spacing: 4) {
@@ -817,5 +855,42 @@ struct ChatRouteView: View {
         case let .pins(key): PinnedMessagesView(conversationKey: key)
         case let .media(key, kind): SharedMediaView(conversationKey: key, kind: kind)
         }
+    }
+}
+
+/// What an opened backup is, above its chats, and what it doesn't have: as the desktop's notice
+/// above an archive's conversations says it.
+struct ArchiveNotice: View {
+    let archive: ArchiveInfo
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "externaldrive")
+                .font(.subheadline)
+                .foregroundStyle(Theme.text2)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(lines, id: \.self) { Text($0) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.text2)
+        .padding(12)
+        .background(Theme.bg2, in: .rect(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(A11y.ChatList.archiveNotice)
+    }
+
+    private var lines: [String] {
+        var lines = [t("backups.listNotice", ["date": Format.fullDay(archive.createdAt)])]
+        if archive.incomplete { lines.append(t("backups.incomplete")) }
+        if !archive.files {
+            lines.append(t("backups.filesLeftOut"))
+        } else if archive.filesMissing > 0 {
+            lines.append(t("backups.filesMissing", ["count": archive.filesMissing]))
+        }
+        return lines
     }
 }

@@ -71,6 +71,8 @@ struct ChatActions {
     var deletesAny = false
     /// Edits the channel, for a server admin, from its welcome.
     var editChannel: (() -> Void)?
+    /// In an opened backup, where messages are only read and copied: nothing replies, reacts or changes anything.
+    var readOnly = false
 }
 
 /// The reactions offered first, as on the desktop.
@@ -758,7 +760,8 @@ struct MessageMenu: View {
     private var deleted: Bool { message.deletedAt != nil }
 
     var body: some View {
-        let canAct = message.seq != nil && !deleted && message.status == .sent
+        // Nothing in an opened backup is replied to, reacted to, changed or forwarded: it's only read and copied.
+        let canAct = message.seq != nil && !deleted && message.status == .sent && !actions.readOnly
         // There's no hovering here, so this is where the mark on the time gets explained.
         if message.timeDiffers == true {
             Button(t("message.meta.timeDiffers"), systemImage: "exclamationmark.shield") {}

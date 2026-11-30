@@ -46,7 +46,8 @@ final class ShareInbox {
 
     private func answerTargets() {
         guard listening else { return }
-        let servers = model.order.compactMap { model.servers[$0] }.map { server in
+        // An opened backup is only read, so nothing is shared to one.
+        let servers = model.order.compactMap { model.servers[$0] }.filter { !$0.entry.isArchive }.map { server in
             ShareServer(entry: server.entry, selfId: server.me?.userId, users: server.users, conversations: server.conversations, channels: server.channels, hidden: server.prefs.hidden)
         }
         do {

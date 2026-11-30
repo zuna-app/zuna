@@ -200,10 +200,10 @@ enum Orientation {
 
 /// The screen stays on while a camera or a screen is on it, or this device's camera or screen is
 /// going out, as the desktop's does, and otherwise dims and locks as Auto-Lock says, during a call
-/// that's only heard too.
+/// that's only heard too. It stays on too while a backup is made or opened, which the app has to be open for.
 @MainActor
 enum ScreenAwake {
-    enum Reason { case call, viewer, sending, testing }
+    enum Reason { case call, viewer, sending, testing, backup }
 
     private static var reasons: Set<Reason> = []
 

@@ -242,8 +242,9 @@ struct ChannelRows: View {
         .accessibilityAddTraits(open || connected ? .isSelected : [])
         .accessibilityValue(connected ? t("channels.list.connected") : unread ? t("channels.list.unread") : "")
         .accessibilityIdentifier(A11y.Channels.row(channel.id))
+        // Nothing in an opened backup is read, muted or changed: its channels are only opened.
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if let conversation, conversation.unread > 0 {
+            if let conversation, conversation.unread > 0, !server.entry.isArchive {
                 Button {
                     model.markChatRead(channel.key, on: server.entry.id)
                 } label: {
@@ -253,7 +254,7 @@ struct ChannelRows: View {
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if let conversation {
+            if let conversation, !server.entry.isArchive {
                 Button {
                     if conversation.muted { model.unmute(channel.key, on: server.entry.id) } else { actions.mute(channel) }
                 } label: {
@@ -274,7 +275,7 @@ struct ChannelRows: View {
 
     @ViewBuilder
     private func menu(_ channel: ChannelView) -> some View {
-        if let conversation = channel.conversation {
+        if let conversation = channel.conversation, !server.entry.isArchive {
             if conversation.unread > 0 {
                 Button(t("channels.list.markAsRead"), systemImage: "checkmark.message") { model.markChatRead(channel.key, on: server.entry.id) }
             }
@@ -348,7 +349,8 @@ struct ChannelRows: View {
     }
 
     private func openChannel(_ channel: ChannelView) {
-        guard channel.type == .text else {
+        // An opened backup has no voice: a voice channel there is only its chat, as the file kept it.
+        guard channel.type == .text || server.entry.isArchive else {
             // Tapping a voice channel is coming into it, as in Discord, or opening the call already there.
             guard (server.info?.voice ?? 0) > 0 else {
                 model.toast(t("channels.noMediaServerJoin"))

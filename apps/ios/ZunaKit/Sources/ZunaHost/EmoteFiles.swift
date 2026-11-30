@@ -36,7 +36,9 @@ public final class EmoteFiles: Sendable {
 
     /// A picture's bytes: from disk when it's there, otherwise fetched and kept.
     public func data(_ id: String, _ size: String, serverUrl: String) async -> Data? {
-        guard let file = file(id, size, serverUrl: serverUrl) else { return nil }
+        // An opened backup's entry has no address, so its emotes show by their names: nothing is
+        // fetched for an archive (docs/BACKUPS_PLAN.md).
+        guard !serverUrl.isEmpty, let file = file(id, size, serverUrl: serverUrl) else { return nil }
         if let data = try? Data(contentsOf: file), !data.isEmpty { return data }
         guard let data = try? await fetch(id, size, serverUrl: serverUrl, with: session.session) else { return nil }
         keep(data, at: file)

@@ -241,7 +241,8 @@ struct AvatarView: View {
         switch source {
         case .none: nil
         case let .avatar(avatar, _): avatar.cacheId
-        case let .serverIcon(entry): "icon:\(entry.url)"
+        // An opened backup's picture is in its entry, and nothing is fetched for it.
+        case let .serverIcon(entry): entry.isArchive ? nil : "icon:\(entry.url)"
         case let .serverAt(url, _): "icon:\(url)"
         }
     }
@@ -255,7 +256,9 @@ struct AvatarView: View {
         switch source {
         case .none: return nil
         case let .avatar(avatar, serverId): return await images.avatar(avatar, serverId: serverId, size: size)
-        case let .serverIcon(entry): return entry.hasIcon ? await images.serverIcon(url: entry.url, size: size) : nil
+        case let .serverIcon(entry):
+            if entry.isArchive { return entry.archive?.icon.flatMap(ImageStore.thumbnail) }
+            return entry.hasIcon ? await images.serverIcon(url: entry.url, size: size) : nil
         case let .serverAt(url, hasIcon): return hasIcon ? await images.serverIcon(url: url, size: size) : nil
         }
     }

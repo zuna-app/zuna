@@ -401,6 +401,26 @@ final class AppModel {
 
     private func loadServer(_ entry: ServerEntry) async -> ServerState? {
         let session = core.session(entry.id)
+        // An opened backup never connects, and has nothing to wait for: it's shown as it is, never as connecting.
+        if entry.isArchive {
+            do {
+                async let conversations = session.getConversations()
+                async let channels = session.getChannels()
+                async let users = session.getUsers()
+                async let emotes = session.getEmotes()
+                async let prefs = session.getPreferences()
+                async let me = session.getSelf()
+                return ServerState(
+                    entry: entry, info: nil, connection: .online, me: try await me,
+                    conversations: try await conversations, channels: try await channels, voice: [],
+                    users: Dictionary(uniqueKeysWithValues: try await users.map { ($0.id, $0) }),
+                    emotes: try await emotes, prefs: try await prefs
+                )
+            } catch {
+                toast(t("servers.couldntLoadOne", ["server": entry.name, "error": ErrorText.describe(error)]), .error)
+                return nil
+            }
+        }
         do {
             async let conversations = session.getConversations()
             async let channels = session.getChannels()
@@ -443,7 +463,7 @@ final class AppModel {
         emotePrefetch = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard let self, !Task.isCancelled else { return }
-            for server in servers.values {
+            for server in servers.values where !server.entry.isArchive {
                 let set = "\(server.emotes.setId)/\(server.emotes.emotes.count)"
                 guard prefetchedEmotes[server.entry.id] != set else { continue }
                 prefetchedEmotes[server.entry.id] = set
@@ -467,6 +487,44 @@ final class AppModel {
             toast(ErrorText.describe(error), .error)
         }
     }
+
+    /// Removes an opened backup from this device, as the desktop's "Remove backup" does. The file it was opened from isn't touched.
+    func removeArchive(_ id: String) async {
+        do {
+            try await core.closeArchive(id)
+            removeServer(id)
+        } catch {
+            toast(ErrorText.describe(error), .error)
+        }
+    }
+
+    // --- Backups ---
+
+    /// How far a backup being made or opened is, by the job it was started as (docs/BACKUPS_PLAN.md).
+    struct BackupProgress: Equatable {
+        /// "catching_up", "messages", "files" or "reading".
+        var stage: String
+        var done: Int
+        var total: Int
+
+        /// How far along, from 0 to 1.
+        var fraction: Double { total > 0 ? min(max(Double(done) / Double(total), 0), 1) : 0 }
+
+        /// What's being done, in the person's language.
+        var text: String {
+            switch stage {
+            case "catching_up": t("backups.progress.catchingUp")
+            case "messages": t("backups.progress.messages")
+            case "files": t("backups.progress.files")
+            default: t("backups.progress.reading")
+            }
+        }
+    }
+
+    /// Each backup being made or opened, until the screen that started it lets it go.
+    var backupProgress: [String: BackupProgress] = [:]
+    /// A backup chosen in Files, for Connections to copy in and ask the key or password for.
+    var pickedBackup: URL?
 
     /// Deletes the account on a server, and then this device's copy of it, as the desktop's "Delete account" does.
     func deleteAccount(_ serverId: String, password: String) async throws {
@@ -610,6 +668,11 @@ final class AppModel {
             telegramChanged(link)
             return
         }
+        // A backup being opened goes by an ID of its own until it's read, which no server has.
+        if case let .backupProgress(_, job, stage, done, total) = event {
+            backupProgress[job] = BackupProgress(stage: stage, done: done, total: total)
+            return
+        }
         if servers[event.serverId] == nil, !event.isSignedOut {
             // A server signed in to elsewhere, such as the onboarding screens or a test.
             reloadSoon()
@@ -710,6 +773,8 @@ final class AppModel {
             voice.telegramCallChanged(call)
         case let .telegramCallMedia(_, callId, media):
             voice.telegramCallMedia(callId, media)
+        case .backupProgress:
+            break
         }
     }
 

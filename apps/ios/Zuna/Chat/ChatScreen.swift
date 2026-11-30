@@ -153,7 +153,7 @@ struct ChatScreen: View {
             if server.entry.isTelegram {
                 // The draft Telegram keeps for it, written on another of the account's devices.
                 await model.loadTelegramDraft(conversation.key)
-            } else if let groupId = conversation.groupId {
+            } else if !server.entry.isArchive, let groupId = conversation.groupId {
                 model.catchUpFirst(serverId: serverId, groupId: groupId)
             }
             await model.loadList(serverId, listId, groupId: conversation.groupId)
@@ -163,7 +163,7 @@ struct ChatScreen: View {
         }
         // Files dragged onto the chat go into the composer, as on the desktop.
         .dropDestination(for: DroppedFile.self) { files, _ in
-            guard !((peer?.banned == true || peer?.deleted == true) && !isSaved), !conversation.removed, !conversation.blocked else { return false }
+            guard !server.entry.isArchive, !((peer?.banned == true || peer?.deleted == true) && !isSaved), !conversation.removed, !conversation.blocked else { return false }
             model.pendingAttachments += files.map(\.url)
             return true
         }
@@ -289,7 +289,7 @@ struct ChatScreen: View {
                         ChannelWelcome(channel: channel, edit: editChannel(server, channel))
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     } else if list.items.isEmpty {
-                        EmptyChat(conversation: conversation, isSaved: isSaved, telegram: server.entry.isTelegram)
+                        EmptyChat(conversation: conversation, isSaved: isSaved, telegram: server.entry.isTelegram, archive: server.entry.isArchive)
                     } else {
                         messages(server, conversation, list, listId: listId)
                     }
@@ -336,10 +336,22 @@ struct ChatScreen: View {
                     }
                 }
             }
-            if channel != nil, !conversation.removed, selection == nil {
+            if channel != nil, !conversation.removed, selection == nil, !server.entry.isArchive {
                 ChannelTypingLine(server: server, groupId: conversation.groupId)
             }
-            if conversation.removed {
+            if let archive = server.entry.archive {
+                // An opened backup is read and never written to: a banner where the message box would be.
+                Label(t("backups.banner", ["date": Format.fullDay(archive.createdAt)]), systemImage: "externaldrive")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.text2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(Theme.bg0)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(A11y.Composer.archive)
+            } else if conversation.removed {
                 VStack(spacing: 8) {
                     Text(t("composer.disabled.left"))
                         .font(.subheadline)
@@ -408,7 +420,7 @@ struct ChatScreen: View {
                 }
             },
             react: { messageId, key, emote in
-                guard let groupId = conversation.groupId else { return }
+                guard !server.entry.isArchive, let groupId = conversation.groupId else { return }
                 Task {
                     do {
                         try await model.core.session(serverId).toggleReaction(groupId, messageId: messageId, key: key, emote: emote)
@@ -439,7 +451,10 @@ struct ChatScreen: View {
             delete: { deletingOne = $0 },
             discard: { id in run { try await model.core.session(serverId).discardMessage(listId, id: id) } },
             // Goes to the whole chat, as its messages do, and shows nowhere: the bot answers as it likes.
-            press: { message, row, column in run { try await model.core.session(serverId).pressButton(message.groupId, messageId: message.id, row: row, column: column) } },
+            press: { message, row, column in
+                guard !server.entry.isArchive else { return }
+                run { try await model.core.session(serverId).pressButton(message.groupId, messageId: message.id, row: row, column: column) }
+            },
             pickReaction: { sheet = .react(messageId: $0) },
             prepareReactions: { messageId in prepareReactions(messageId) },
             readers: { message in
@@ -455,7 +470,8 @@ struct ChatScreen: View {
             openChat: { model.openChat($0) },
             isGroupAdmin: conversation.members.first { $0.userId == server.me?.userId }?.role == .admin,
             deletesAny: server.entry.isTelegram,
-            editChannel: server.channel(conversation.key).flatMap { editChannel(server, $0) }
+            editChannel: server.channel(conversation.key).flatMap { editChannel(server, $0) },
+            readOnly: server.entry.isArchive
         )
         return MessageListView(
             input: MessageListController.Input(
@@ -889,6 +905,8 @@ private struct ChatHeader: View {
             if conversation.kind == .dm { return t("chat.typing.dm") }
             return typing.count == 1 ? t("chat.typing.one", ["name": typing[0]]) : t("chat.typing.many", ["count": typing.count])
         }
+        // A chat of an opened backup says so where its person's presence would be: it has none.
+        if server.entry.isArchive, conversation.kind != .group { return t("backups.header") }
         if conversation.kind == .group {
             let count = conversation.members.count
             let online = conversation.members.filter { live.isOnline($0.userId, in: server) }.count
@@ -970,10 +988,12 @@ private struct EmptyChat: View {
     let isSaved: Bool
     /// On the linked Telegram account, whose chats aren't end-to-end encrypted.
     var telegram = false
+    /// In an opened backup, which holds only what it was made with.
+    var archive = false
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: telegram ? "lock.open" : "lock.fill").font(.title3).foregroundStyle(Theme.text2)
+            Image(systemName: archive ? "externaldrive" : telegram ? "lock.open" : "lock.fill").font(.title3).foregroundStyle(Theme.text2)
             Text(title).font(.headline).foregroundStyle(Theme.text1)
             Text(message).font(.subheadline).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
         }
@@ -991,6 +1011,7 @@ private struct EmptyChat: View {
     }
 
     private var message: String {
+        if archive { return t("backups.emptyChat") }
         if telegram { return t("chat.empty.onTelegram") }
         if isSaved { return t("chat.empty.savedText") }
         return conversation.kind == .group ? t("chat.empty.groupText") : t("chat.empty.dmText")

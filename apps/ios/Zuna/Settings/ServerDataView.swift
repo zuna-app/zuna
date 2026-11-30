@@ -11,6 +11,7 @@ struct ServerDataView: View {
     @Environment(AppModel.self) private var model
     @State private var exported: ServerDataExport?
     @State private var busy = false
+    @State private var backingUp = false
 
     var body: some View {
         let name = model.servers[serverId]?.entry.name
@@ -28,6 +29,19 @@ struct ServerDataView: View {
                 }
             }
             .listRowBackground(Color.clear)
+            // A copy of the chats as this device holds them, which only this app and the desktop's make
+            // (docs/BACKUPS_PLAN.md): first, where a long page of the server's answer doesn't hide it.
+            if let name {
+                Section {
+                    Button(t("backups.make.button"), systemImage: "externaldrive.badge.plus") { backingUp = true }
+                        .accessibilityIdentifier(A11y.Backup.make)
+                } header: {
+                    Text(t("backups.make.title"))
+                } footer: {
+                    Text(t("backups.make.lead", ["server": name]))
+                }
+                .listRowBackground(Theme.bg2)
+            }
             if let exported {
                 ForEach(exported.sections) { section in
                     Section {
@@ -60,6 +74,10 @@ struct ServerDataView: View {
                     .accessibilityLabel(t("common.saveAsFile"))
                 }
             }
+        }
+        .sheet(isPresented: $backingUp) {
+            BackupSheet(kind: .make(serverId: serverId))
+                .presentationBackground(Theme.bg1)
         }
         .task(id: serverId) { await load() }
         .refreshable { await load() }

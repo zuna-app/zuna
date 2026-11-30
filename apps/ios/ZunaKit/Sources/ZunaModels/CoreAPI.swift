@@ -50,6 +50,30 @@ extension CoreConnection {
 
     public func session(_ serverId: String) -> SessionCalls { SessionCalls(connection: self, serverId: serverId) }
 
+    // MARK: Backups
+
+    /// Whether this app can make backups: its host writes files a part at a time (docs/BACKUPS_PLAN.md).
+    public func backupsAvailable() async throws -> Bool { try await call("backupsAvailable") }
+    /// A new key for a backup, to show once, as a recovery key is shown.
+    public func newBackupKey() async throws -> String { try await call("newBackupKey") }
+    /// How much a backup of a server would hold, to say before it's made.
+    public func backupEstimate(_ serverId: String) async throws -> BackupEstimate { try await call("backupEstimate", [serverId]) }
+    /// Makes a backup of one server's chats into a new file in the protected cache, which the app
+    /// then hands to wherever the person chooses. `job` names it in its `backupProgress` events and to `cancelBackup`.
+    public func exportBackup(_ serverId: String, secret: BackupSecret, files: Bool, job: String, app: String) async throws -> BackupMade {
+        try await call("exportBackup", [serverId, secret, BackupOptions(files: files, job: job, app: app)])
+    }
+    /// Whether a backup is opened with a password, rather than its own key.
+    public func backupNeedsPassword(_ file: WireFile) async throws -> Bool { try await call("backupNeedsPassword", [file]) }
+    /// Opens a backup to read, as an entry of its own in the list of servers, never merged into a server's chats.
+    public func openBackup(_ file: WireFile, secret: BackupSecret, job: String) async throws -> BackupOpened {
+        try await call("openBackup", [file, secret, job])
+    }
+    /// Removes an opened backup from this device. The file someone saved isn't touched.
+    public func closeArchive(_ id: String) async throws { try await call("closeArchive", [id]) }
+    /// Stops a backup being made or opened, which keeps nothing of it.
+    public func cancelBackup(_ job: String) async throws { try await call("cancelBackup", [job]) }
+
     // MARK: Telegram
 
     /// Whether this app can link a Telegram account: in a build given Telegram's api_id.
@@ -650,4 +674,52 @@ struct TelegramCallSaid: Codable, Sendable, Equatable {
     var muted: Bool
     var camera: Bool
     var screen: Bool
+}
+
+/// What a backup is sealed with: a key of its own, or a password (`BackupSecret` in backup/format.ts).
+public enum BackupSecret: Encodable, Sendable, Equatable {
+    case key(String)
+    case password(String)
+
+    private enum Keys: String, CodingKey { case key, password }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: Keys.self)
+        switch self {
+        case let .key(key): try container.encode(key, forKey: .key)
+        case let .password(password): try container.encode(password, forKey: .password)
+        }
+    }
+}
+
+/// How much a backup of a server would hold: messages, and files with their size in bytes.
+public struct BackupEstimate: Codable, Sendable, Equatable {
+    public var messages: Int
+    public var files: Int
+    public var bytes: Int
+}
+
+/// `exportBackup`'s options.
+struct BackupOptions: Codable, Sendable, Equatable {
+    var files: Bool
+    var job: String
+    var app: String
+}
+
+/// A backup made: its file in the protected cache, and what went in.
+public struct BackupMade: Codable, Sendable, Equatable {
+    public var file: WireFile
+    public var messages: Int
+    public var files: Int
+    /// Files the server no longer had.
+    public var filesMissing: Int
+    /// Whether every conversation was read to its end first.
+    public var caughtUp: Bool
+}
+
+/// A backup opened: its entry's ID, whether it was open already, and how many records failed the checks.
+public struct BackupOpened: Codable, Sendable, Equatable {
+    public var id: String
+    public var already: Bool
+    public var dropped: Int
 }

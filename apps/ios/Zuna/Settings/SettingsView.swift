@@ -17,16 +17,17 @@ struct SettingsView: View {
     /// Closes it, where it's a sheet, as on an iPad, which has no tab bar to leave it by.
     var onDone: (() -> Void)?
 
-    /// Every server whose own sections can be shown, in the list's order: all but Telegram.
+    /// Every server whose own sections can be shown, in the list's order: all but Telegram and
+    /// opened backups, which have none.
     private var servers: [AppModel.ServerState] {
-        model.order.compactMap { model.servers[$0] }.filter { !$0.entry.isTelegram }
+        model.order.compactMap { model.servers[$0] }.filter { !$0.entry.isTelegram && !$0.entry.isArchive }
     }
 
     /// The server the sections are for: the one picked, or else the one in front, unless that's
     /// the Telegram account.
     private var server: AppModel.ServerState? {
-        if let picked, let server = model.servers[picked], !server.entry.isTelegram { return server }
-        return model.activeServer.flatMap { $0.entry.isTelegram ? nil : $0 }
+        if let picked, let server = model.servers[picked], !server.entry.isTelegram, !server.entry.isArchive { return server }
+        return model.activeServer.flatMap { $0.entry.isTelegram || $0.entry.isArchive ? nil : $0 }
     }
 
     var body: some View {
