@@ -68,6 +68,20 @@ function previewFor(message: MessageView | null, users: Record<string, UserView>
   return author ? t("conversations.preview.from", { name: author, text: body }) : body;
 }
 
+/**
+ * Who's typing in a chat, for its row: "typing" in a direct message, and in a group who, as iOS
+ * says it, by first name. Null while nobody is.
+ */
+function typingLine(item: ConversationView, typing: Record<string, unknown> | undefined, users: Record<string, UserView>, selfId: string): string | null {
+  const ids = Object.keys(typing ?? {}).filter((id) => id !== selfId);
+  if (ids.length === 0) return null;
+  if (item.kind === "dm") return t("conversations.row.typing");
+  const names = ids.map((id) => users[id]?.displayName.split(" ")[0] || t("conversations.typing.someone")).sort();
+  if (names.length === 1) return t("conversations.typing.one", { name: names[0]! });
+  if (names.length === 2) return t("conversations.typing.two", { first: names[0]!, second: names[1]! });
+  return t("conversations.typing.many", { count: names.length });
+}
+
 /** The last message is one you sent, to someone who can read it, so it shows its ticks as in Telegram. Notes to yourself never get read. */
 function ownLast(item: ConversationView, selfId: string): boolean {
   const message = item.lastMessage;
@@ -89,7 +103,8 @@ const ConversationRow = memo(function ConversationRow({
   item: ConversationView;
   active: boolean;
   peer: UserView | null;
-  typing: boolean;
+  /** Who's typing in it, said as its row says it, or null. */
+  typing: string | null;
   /** A call is going on in it. */
   call: boolean;
   preview: string;
@@ -137,7 +152,7 @@ const ConversationRow = memo(function ConversationRow({
           <span className={`conv-preview truncate${typing ? " is-typing" : call ? " is-call" : ""}`}>
             {typing ? (
               <>
-                {t("conversations.row.typing")} <TypingDots />
+                {typing} <TypingDots />
               </>
             ) : call ? (
               <>
@@ -337,7 +352,7 @@ export function ConversationList() {
         item={item}
         active={server.activeKey === item.key}
         peer={item.peerId ? (users[item.peerId] ?? null) : null}
-        typing={!!item.groupId && Object.keys(server.typing[item.groupId] ?? {}).length > 0}
+        typing={item.groupId ? typingLine(item, server.typing[item.groupId], users, selfId) : null}
         call={!!item.groupId && !!server.calls[item.groupId]}
         preview={previewFor(item.lastMessage, users, selfId, item.kind)}
         readUpTo={ownLast(item, selfId) ? readUpToOf(item, selfId) : null}
