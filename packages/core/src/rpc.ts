@@ -6,7 +6,8 @@ import { t } from "./i18n";
 import type { ZunaClient } from "./client";
 import type { ServerSession } from "./session";
 import type { TelegramSession } from "./telegram/session";
-import { TELEGRAM_ID, type CoreEvent } from "./types";
+import type { ArchiveSession } from "./archive/session";
+import { ARCHIVE_PREFIX, TELEGRAM_ID, type CoreEvent } from "./types";
 
 type Remote<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
@@ -56,6 +57,16 @@ const CLIENT_METHODS: Record<MethodName<ZunaClient>, true> = {
   deleteAccount: true, findLink: true, forwardMessages: true, leaveServer: true, linkPreview: true, listServers: true, login: true, nudge: true, open: true,
   previewInvite: true, recover: true, register: true, registerBot: true, reload: true, reorderServers: true, resume: true, serverInfo: true, session: true, setActive: true,
   setLanguage: true, stop: true, suspend: true, telegramAvailable: true, linkTelegram: true, unlinkTelegram: true,
+  backupsAvailable: true, backupEstimate: true, cancelBackup: true, exportBackup: true, newBackupKey: true,
+  archive: true, backupNeedsPassword: true, openBackup: true, closeArchive: true,
+};
+// What an opened backup answers, under its entry's ID, which begins with `ARCHIVE_PREFIX`: only
+// what reads (docs/BACKUPS_PLAN.md, "Reading one").
+const ARCHIVE_METHODS: Record<MethodName<ArchiveSession>, true> = {
+  downloadChunk: true, downloadFile: true, emotesIn: true, getCalls: true, getChannels: true, getConnectionState: true, getConversations: true,
+  getEmotes: true, getInfo: true, getNewDevices: true, getPreferences: true, getSelf: true, getSounds: true, getUsers: true, getVoiceMembers: true,
+  loadAround: true, loadMedia: true, loadMessages: true, loadNewer: true, loadPins: true, mediaCounts: true, messageById: true, search: true,
+  searchCoverage: true, serverUrl: true, unreadMentions: true,
 };
 // What a linked Telegram account answers, under the server ID `telegram` (docs/TELEGRAM_PLAN.md).
 const TELEGRAM_METHODS: Record<MethodName<TelegramSession>, true> = {
@@ -95,12 +106,13 @@ export function serveCore(port: RpcPort, getClient: () => ZunaClient | Promise<Z
     if (call.kind !== "call") return;
     try {
       const telegram = call.serverId === TELEGRAM_ID;
-      const methods = telegram ? TELEGRAM_METHODS : call.serverId ? SESSION_METHODS : CLIENT_METHODS;
+      const archive = typeof call.serverId === "string" && call.serverId.startsWith(ARCHIVE_PREFIX);
+      const methods = telegram ? TELEGRAM_METHODS : archive ? ARCHIVE_METHODS : call.serverId ? SESSION_METHODS : CLIENT_METHODS;
       if (typeof call.method !== "string" || !Object.hasOwn(methods, call.method)) {
         throw new Error(t("errors.theCoreHasNoSuch"));
       }
       const client = await getClient();
-      const target: any = telegram ? client.telegramSession : call.serverId ? client.session(call.serverId) : client;
+      const target: any = telegram ? client.telegramSession : archive ? client.archive(call.serverId!) : call.serverId ? client.session(call.serverId) : client;
       const value = await target[call.method](...call.args);
       port.postMessage({ kind: "reply", id: call.id, ok: true, value } satisfies ReplyMessage);
     } catch (error) {

@@ -1005,6 +1005,20 @@ export class Api {
   emoteUrl = (id: string, size: 1 | 2 | 3 | 4 = 2) => `${this.baseUrl}${at`/api/emotes/${id}`}/${size}x.webp`;
   iconUrl = () => `${this.baseUrl}/api/icon`;
 
+  /** The server's picture as it serves it, for a backup, or null if it has none or one over `maxBytes`. */
+  async icon(maxBytes = 1 << 20): Promise<{ bytes: Uint8Array; mime: string } | null> {
+    let response: Response;
+    try {
+      response = await fetch(this.iconUrl());
+    } catch {
+      throw new ApiError(0, "network", t("errors.downloadNetwork"));
+    }
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const mime = (response.headers.get("Content-Type") ?? "").split(";")[0]!.trim();
+    return bytes.length > 0 && bytes.length <= maxBytes && /^image\/(png|jpeg|webp|gif)$/.test(mime) ? { bytes, mime } : null;
+  }
+
   // The soundboard
   sounds = async () => (await this.request<{ sounds: ApiSound[] }>("GET", "/api/sounds")).sounds;
   createSound = (id: string, details: Uint8Array, fileId: string) => this.request<{ sound: ApiSound }>("POST", "/api/sounds", { id, details, file_id: fileId });

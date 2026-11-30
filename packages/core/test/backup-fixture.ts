@@ -30,7 +30,6 @@ export function fixtureRecords(): { records: BackupRecord[]; fileKey: string; fi
         server: { name: "Fixture server", url: "https://zuna.example", icon: null, iconMime: null },
         account: { userId: "a".repeat(32), username: "alice" },
         files: true,
-        filesMissing: 0,
         offline: false,
         coverage: [{ group: "1".repeat(32), held: 3, total: 3 }],
       },
@@ -64,7 +63,7 @@ export function fixtureRecords(): { records: BackupRecord[]; fileKey: string; fi
         pinnedBy: "a".repeat(32),
         body: { text: "Hi Alice, here's a picture", replyTo: "c1".repeat(16), attachments: [attachment], reactions: [{ key: "👍", userIds: ["a".repeat(32)] }] },
       },
-      { t: "file", id: attachment.fileId, chunks: 1, size: plain.length + 16 },
+      { t: "file", id: attachment.fileId, chunks: 1 },
     ],
   };
 }

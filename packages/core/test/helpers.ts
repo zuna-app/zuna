@@ -24,6 +24,7 @@ import { SEND_LABEL } from "../src/crypto";
 import { allowLocalLinks, type WebAdapter } from "../src/links";
 import { rotationTiming, tokenTiming } from "../src/session";
 import type { CoreEvent } from "../src/types";
+import { blobFiles, type FileAdapter } from "../src/files";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
@@ -365,6 +366,24 @@ export class TestApp {
   readonly pinned: [url: string, pin: string][] = [];
   /** The connections its requests that name nobody go down, apart from its session's, as the apps' hosts keep them. */
   sealedAgent: Agent = pinnedAgent();
+  /** Every file this app wrote a part at a time, as a backup is, and whether it was finished or taken back. */
+  readonly sinks: { parts: Uint8Array[]; finished: boolean; aborted: boolean }[] = [];
+  /** Files as blobs, with a sink in memory, as the apps' hosts write a backup to the disk. */
+  files: FileAdapter = {
+    ...blobFiles,
+    sink: async (_extension, mime) => {
+      const sink = { parts: [] as Uint8Array[], finished: false, aborted: false };
+      this.sinks.push(sink);
+      return {
+        append: async (bytes) => void sink.parts.push(bytes.slice()),
+        finish: async () => ((sink.finished = true), new Blob(sink.parts as BlobPart[], { type: mime })),
+        abort: async () => {
+          sink.aborted = true;
+          sink.parts = [];
+        },
+      };
+    },
+  };
 
   /** Given a folder, the app keeps its data there and can be reopened by a later process. */
   constructor(
@@ -381,6 +400,7 @@ export class TestApp {
       deviceKey: this.deviceKey,
       deviceName: this.name,
       onEvent: (event) => this.events.push(event),
+      files: this.files,
       web: this.web,
       channels: this.channels,
       calls: this.calls,

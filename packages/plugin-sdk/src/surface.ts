@@ -11,7 +11,7 @@
 // themselves, the disk. A method that fetches a URL through the core is "never" too, as it
 // would reach the internet around `network` and its hosts.
 
-import type { CoreEvent, ServerSession, TelegramSession, ZunaClient } from "@zuna/core";
+import type { ArchiveSession, CoreEvent, ServerSession, TelegramSession, ZunaClient } from "@zuna/core";
 import { PERMISSIONS, type Permission } from "./manifest.ts";
 
 type MethodName<T> = { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T] & string;
@@ -43,6 +43,16 @@ export const CLIENT: Record<MethodName<ZunaClient>, Rule> = {
   telegramAvailable: "never",
   linkTelegram: "never",
   unlinkTelegram: "never",
+  // Backups hold everything a server's chats say, sealed with a key the person keeps: never a plugin's.
+  backupsAvailable: "never",
+  backupEstimate: "never",
+  cancelBackup: "never",
+  exportBackup: "never",
+  newBackupKey: "never",
+  archive: "never",
+  backupNeedsPassword: "never",
+  openBackup: "never",
+  closeArchive: "never",
 };
 
 export const SESSION: Record<MethodName<ServerSession>, Rule> = {
@@ -234,6 +244,7 @@ export const EVENTS: Record<CoreEvent["type"], Rule> = {
   telegram: "never",
   telegram_call: "never",
   telegram_call_media: "never",
+  backup_progress: "never",
 };
 
 /**
@@ -256,6 +267,18 @@ export const TELEGRAM: Record<MethodName<TelegramSession>, "never"> = {
   resume: "never", saveDraft: "never", search: "never", sendMessage: "never", sendNow: "never", sendSticker: "never", sendTyping: "never", sendWithAttachments: "never",
   serverUrl: "never", setActive: "never", setMarkedUnread: "never", setPinned: "never", setPinnedChats: "never", start: "never", stop: "never", suspend: "never",
   toggleReaction: "never", unlink: "never", unmute: "never", unreadMentions: "never", updateGroupMeta: "never", updatePreferences: "never",
+};
+
+/**
+ * An opened backup's session, every method of which is "never": a plugin reaches no archive, as
+ * none reaches Telegram (docs/BACKUPS_PLAN.md). The broker also refuses any call for one, and tells
+ * no plugin of its events, by its server ID, which begins with `archive-`.
+ */
+export const ARCHIVE: Record<MethodName<ArchiveSession>, "never"> = {
+  downloadChunk: "never", downloadFile: "never", emotesIn: "never", getCalls: "never", getChannels: "never", getConnectionState: "never", getConversations: "never",
+  getEmotes: "never", getInfo: "never", getNewDevices: "never", getPreferences: "never", getSelf: "never", getSounds: "never", getUsers: "never", getVoiceMembers: "never",
+  loadAround: "never", loadMedia: "never", loadMessages: "never", loadNewer: "never", loadPins: "never", mediaCounts: "never", messageById: "never", search: "never",
+  searchCoverage: "never", serverUrl: "never", unreadMentions: "never",
 };
 
 /** The table as the broker reads it. */

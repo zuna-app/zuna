@@ -1,11 +1,12 @@
 export { ZunaClient, type ZunaClientOptions } from "./client";
 export { ServerSession } from "./session";
 export { TelegramSession } from "./telegram/session";
+export { ArchiveSession } from "./archive/session";
 export type { TelegramAdapter } from "./telegram/engine";
 export { parseInviteLink, inviteLink, type AccountState, type BotSetup } from "./account";
 export { ApiError, normalizeServerUrl } from "./api";
 export { migrate, type DbProvider, type LocalDb, type SqlValue } from "./db";
-export { blobFiles, type FileAdapter } from "./files";
+export { blobFiles, type FileAdapter, type FileSink } from "./files";
 export { findLink, type WebAdapter } from "./links";
 export { readYouTubeLink, watchPosition, WATCH_RATES } from "./watch";
 export { plainText } from "./plain-text";

@@ -933,7 +933,8 @@ public struct MediaCounts: Codable, Sendable, Equatable {
 }
 
 public struct ServerEntry: Codable, Sendable, Equatable, Identifiable {
-    /// "server", or "telegram" for the Telegram account linked on this device (docs/TELEGRAM_PLAN.md).
+    /// "server", "telegram" for the Telegram account linked on this device (docs/TELEGRAM_PLAN.md),
+    /// or "archive" for a backup opened to read (docs/BACKUPS_PLAN.md).
     public var kind: String?
     public var id: String
     public var url: String
@@ -946,9 +947,30 @@ public struct ServerEntry: Codable, Sendable, Equatable, Identifiable {
     public var role: Role
     /// The server ended this device's session, and why. What's on this device stays until you decide.
     public var signedOut: String?
+    /// Set for an opened backup, and only for one.
+    public var archive: ArchiveInfo?
+}
+
+/// What an opened backup says of itself, for its entry and its banner (`ArchiveInfo` in types.ts).
+public struct ArchiveInfo: Codable, Sendable, Equatable {
+    /// When the backup was made (ms).
+    public var createdAt: Int
+    /// Whether files' chunks are in it.
+    public var files: Bool
+    /// The device that made it hadn't read every conversation to its end, or couldn't reach the server.
+    public var incomplete: Bool
+    /// Files that were to be in it but aren't.
+    public var filesMissing: Int
+    /// The server's picture as a data URL, or nil.
+    public var icon: String?
 }
 
 extension ServerEntry {
+    /// A backup opened to read, which never connects (docs/BACKUPS_PLAN.md).
+    public var isArchive: Bool { kind == "archive" }
+    /// What every archive's ID begins with (`ARCHIVE_PREFIX` in types.ts).
+    public static let archivePrefix = "archive-"
+
     /// The Telegram account linked on this device, which goes by `ServerEntry.telegram` and isn't end-to-end encrypted.
     public var isTelegram: Bool { kind == "telegram" }
     /// The server ID a linked Telegram account goes by, everywhere a server's does (`TELEGRAM_ID` in types.ts).
@@ -1145,6 +1167,8 @@ public enum CoreEvent: Sendable, Equatable {
     case telegramCall(serverId: String, call: TelegramCallView?)
     /// Something that call's peer connection is to do.
     case telegramCallMedia(serverId: String, callId: Int, media: TelegramCallMedia)
+    /// How far a backup being made or opened is, by the job the app named. `stage` is "catching_up", "messages", "files" or "reading".
+    case backupProgress(serverId: String, job: String, stage: String, done: Int, total: Int)
 }
 
 extension CoreEvent {
@@ -1157,7 +1181,8 @@ extension CoreEvent {
              let .presence(serverId, _, _, _), let .typing(serverId, _, _), let .read(serverId, _, _, _),
              let .settings(serverId, _), let .emotes(serverId), let .sounds(serverId), let .sound(serverId, _, _, _), let .watch(serverId, _, _), let .preferences(serverId),
              let .signedOut(serverId, _), let .signedIn(serverId), let .security(serverId, _, _), let .newDevices(serverId, _), let .notify(serverId, _, _, _, _, _, _),
-             let .activity(serverId, _), let .telegram(serverId, _), let .telegramCall(serverId, _), let .telegramCallMedia(serverId, _, _):
+             let .activity(serverId, _), let .telegram(serverId, _), let .telegramCall(serverId, _), let .telegramCallMedia(serverId, _, _),
+             let .backupProgress(serverId, _, _, _, _):
             serverId
         }
     }
@@ -1171,6 +1196,7 @@ extension CoreEvent: Codable {
     private enum Keys: String, CodingKey {
         case type, serverId, state, message, isNew, groupId, id, fromGroupId, userId, online, lastSeenAt, seq, info, reason, title, body, conversationKey, elsewhere, messageId, inUse
         case channelId, deviceId, member, call, soundId, devices, watch, link, replaces, callId, media
+        case job, stage, done, total
     }
 
     public init(from decoder: Decoder) throws {
@@ -1232,6 +1258,11 @@ extension CoreEvent: Codable {
         case "telegram_call": self = .telegramCall(serverId: serverId, call: try c.decodeIfPresent(TelegramCallView.self, forKey: .call))
         case "telegram_call_media":
             self = .telegramCallMedia(serverId: serverId, callId: try c.decode(Int.self, forKey: .callId), media: try c.decode(TelegramCallMedia.self, forKey: .media))
+        case "backup_progress":
+            self = .backupProgress(
+                serverId: serverId, job: try c.decode(String.self, forKey: .job), stage: try c.decode(String.self, forKey: .stage),
+                done: try c.decode(Int.self, forKey: .done), total: try c.decode(Int.self, forKey: .total)
+            )
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown core event \(other)")
         }
     }
@@ -1305,6 +1336,9 @@ extension CoreEvent: Codable {
             try c.encode("telegram_call", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encodeIfPresent(call, forKey: .call)
         case let .telegramCallMedia(serverId, callId, media):
             try c.encode("telegram_call_media", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(callId, forKey: .callId); try c.encode(media, forKey: .media)
+        case let .backupProgress(serverId, job, stage, done, total):
+            try c.encode("backup_progress", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(job, forKey: .job)
+            try c.encode(stage, forKey: .stage); try c.encode(done, forKey: .done); try c.encode(total, forKey: .total)
         }
     }
 }

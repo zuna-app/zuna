@@ -707,7 +707,8 @@ pub struct SearchResult {
 #[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ServerEntry {
-    /// "server", or "telegram" for the Telegram account linked on this device.
+    /// "server", "telegram" for the Telegram account linked on this device, or "archive" for a
+    /// backup opened to read (docs/BACKUPS_PLAN.md).
     pub kind: String,
     pub id: String,
     pub url: String,
@@ -718,13 +719,39 @@ pub struct ServerEntry {
     pub user_id: String,
     pub role: String,
     pub signed_out: Option<String>,
+    /// Set for an opened backup, and only for one.
+    pub archive: Option<ArchiveInfo>,
 }
 
 impl ServerEntry {
     pub fn is_telegram(&self) -> bool {
         self.kind == "telegram"
     }
+
+    /// A backup opened to read, which never connects and changes nothing.
+    pub fn is_archive(&self) -> bool {
+        self.kind == "archive"
+    }
 }
+
+/// What an opened backup says of itself, for its entry and its banner (`ArchiveInfo` in types.ts).
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ArchiveInfo {
+    /// When the backup was made (ms).
+    pub created_at: f64,
+    /// Whether files' chunks are in it.
+    pub files: bool,
+    /// The device that made it hadn't read every conversation to its end, or couldn't reach the server.
+    pub incomplete: bool,
+    /// Files that were to be in it but aren't.
+    pub files_missing: u32,
+    /// The server's picture as a data URL.
+    pub icon: Option<String>,
+}
+
+/// What every archive's ID begins with (`ARCHIVE_PREFIX` in types.ts).
+pub const ARCHIVE_PREFIX: &str = "archive-";
 
 /// Where linking a Telegram account stands (`TelegramLink` in types.ts).
 #[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]

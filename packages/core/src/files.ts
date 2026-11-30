@@ -8,6 +8,20 @@ export interface FileAdapter {
   type(source: Blob): string;
   read(source: Blob, start: number, end: number): Promise<Uint8Array>;
   assemble(parts: Uint8Array[], mime: string): Promise<Blob>;
+  /**
+   * A new file in the app's protected cache, written a part at a time, for what's too large to
+   * hold at once, as a backup is. A host without one, as the web app, makes no backups.
+   */
+  sink?(extension: string, mime: string): Promise<FileSink>;
+}
+
+/** A file being written, a part at a time. */
+export interface FileSink {
+  append(bytes: Uint8Array): Promise<void>;
+  /** The file as written, for the app to move where the person chose. */
+  finish(): Promise<Blob>;
+  /** Removes what was written. */
+  abort(): Promise<void>;
 }
 
 export const blobFiles: FileAdapter = {

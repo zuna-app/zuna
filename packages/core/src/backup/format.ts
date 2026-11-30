@@ -194,7 +194,14 @@ export class BackupWriter {
 
   private async flushRecords(): Promise<void> {
     if (this.records.length === 0) return;
-    const plain = concat(new Uint8Array([FRAME_RECORDS]), ...this.records);
+    // Copied one by one: a frame of many small records is more parts than a call takes arguments.
+    const plain = new Uint8Array(1 + this.recordBytes);
+    plain[0] = FRAME_RECORDS;
+    let at = 1;
+    for (const part of this.records) {
+      plain.set(part, at);
+      at += part.length;
+    }
     this.records = [];
     this.recordBytes = 0;
     await this.frame(plain);

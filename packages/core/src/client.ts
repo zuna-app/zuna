@@ -19,12 +19,18 @@ import { migrate, type DbProvider, type LocalDb, type SqlValue } from "./db";
 import type { FileAdapter } from "./files";
 import { findLink, makeLinkPreview, makeVideoPreview, type WebAdapter } from "./links";
 import { ServerSession } from "./session";
+import { BACKUP, backupId, writeBackup } from "./backup/export";
+import { BackupReader, newBackupKey, type BackupSecret, type ByteSource } from "./backup/format";
+import { ArchiveSeal, importBackup, type ArchiveMeta } from "./archive/import";
+import { ArchiveSession } from "./archive/session";
 import type { TelegramAdapter } from "./telegram/engine";
 import { TELEGRAM_ID, TelegramSession } from "./telegram/session";
-import type { CoreEvent, InvitePreview, LinkPreview, MessageBody, Profile, ServerEntry, ServerInfo } from "./types";
+import { ARCHIVE_PREFIX, type CoreEvent, type InvitePreview, type LinkPreview, type MessageBody, type Profile, type ServerEntry, type ServerInfo } from "./types";
+import { blobFiles } from "./files";
 
 export const INDEX_DB = "zuna-index";
 export const label = (text: string) => utf8(`zuna/local/${text}`);
+const toHexId = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** The key a server's local data is sealed with, derived from the device key. */
 export const serverKeyFor = (deviceKey: Uint8Array, serverId: string) =>
@@ -32,6 +38,13 @@ export const serverKeyFor = (deviceKey: Uint8Array, serverId: string) =>
 
 /** A server's local database. */
 export const serverDbName = (serverId: string) => `zuna-server-${serverId}`;
+
+/** The key an archive's database and its row in the index are sealed with, derived from the device key. */
+export const archiveKeyFor = (deviceKey: Uint8Array, archiveId: string) =>
+  wasm.hkdfSha256(deviceKey, new Uint8Array(0), utf8(`zuna/local/archive/${archiveId}`), 32);
+
+/** An archive's local database. */
+export const archiveDbName = (archiveId: string) => `zuna-${archiveId}`;
 
 function encodeAccount(account: AccountState): string {
   return JSON.stringify({
@@ -179,6 +192,10 @@ export class ZunaClient {
   private shownServer: string | null = null;
   private previews = new Map<string, Promise<LinkPreview | null>>();
   private telegram: TelegramSession | null = null;
+  /** Backups being made or opened, by the job the app named, and whether each was cancelled. */
+  private backupJobs = new Map<string, { cancelled: boolean }>();
+  /** The backups opened here, read-only, by their entries' IDs. */
+  private archives = new Map<string, ArchiveSession>();
 
   constructor(private readonly options: ZunaClientOptions) {}
 
@@ -205,6 +222,17 @@ export class ZunaClient {
     // Whether a Telegram account is linked on this device, and where its icon sits among the
     // servers': nothing of Telegram's own, which stays in its engine.
     this.index.run("CREATE TABLE IF NOT EXISTS telegram (position INTEGER NOT NULL)");
+    // The backups opened to read, each with what it says of itself, sealed (docs/BACKUPS_PLAN.md).
+    this.index.run("CREATE TABLE IF NOT EXISTS archives (id TEXT PRIMARY KEY, position INTEGER NOT NULL, meta BLOB NOT NULL)");
+    // The provider keeps each database open by its name, so one read again is the same.
+    this.archives.clear();
+    for (const row of this.index.all<{ id: string; meta: Uint8Array }>("SELECT id, meta FROM archives")) {
+      try {
+        await this.openArchive(row.id, this.openArchiveMeta(row.id, row.meta));
+      } catch (error) {
+        console.warn(`[zuna] an archive couldn't be opened (${row.id})`, error);
+      }
+    }
     if (this.index.get("SELECT position FROM telegram") && this.options.telegram && !this.telegram) this.startTelegram(false);
     const rows = this.index.all<{ id: string; account: Uint8Array; signed_out_at: number | null }>("SELECT id, account, signed_out_at FROM servers ORDER BY position");
     for (const row of rows) {
@@ -304,6 +332,13 @@ export class ZunaClient {
     this.index.run("UPDATE servers SET name = ?, has_icon = ? WHERE id = ?", [info.name, info.has_icon ? 1 : 0, serverId]);
   }
 
+  /** Where a new icon goes in the rail: after every other. */
+  private nextPosition(): number {
+    return Math.max(
+      ...["servers", "telegram", "archives"].map((table) => this.index.get<{ next: number }>(`SELECT COALESCE(MAX(position), 0) + 1 AS next FROM ${table}`)?.next ?? 1),
+    );
+  }
+
   private async addAccount(account: AccountState, isNewDevice: boolean, plan?: RotationPlan): Promise<string> {
     const existing = this.listServers().find((server) => server.url === account.serverUrl);
     if (existing) {
@@ -316,10 +351,7 @@ export class ZunaClient {
     const serverId = randomId();
     const sealed = wasm.aeadSeal(this.serverKey(serverId), utf8(encodeAccount(account)), label("account"));
     const info = await new Api(account.serverUrl).info();
-    const position = Math.max(
-      this.index.get<{ next: number }>("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM servers")?.next ?? 1,
-      this.index.get<{ next: number }>("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM telegram")?.next ?? 1,
-    );
+    const position = this.nextPosition();
     this.index.run("INSERT INTO servers(id, position, account, name, has_icon) VALUES(?, ?, ?, ?, ?)", [
       serverId,
       position,
@@ -442,13 +474,34 @@ export class ZunaClient {
       const self = this.telegram.getSelf();
       servers.push({ kind: "telegram", id: TELEGRAM_ID, url: "", address: "", name: "Telegram", hasIcon: false, username: self.username, userId: self.userId, role: "member", signedOut: null, position: linked.position });
     }
+    for (const row of this.index.all<{ id: string; position: number }>("SELECT id, position FROM archives")) {
+      const archive = this.archives.get(row.id);
+      if (!archive) continue;
+      const { meta } = archive;
+      servers.push({
+        kind: "archive",
+        id: row.id,
+        url: "",
+        address: meta.url,
+        name: meta.name,
+        hasIcon: false,
+        username: meta.account.username,
+        userId: meta.account.userId,
+        role: "member",
+        signedOut: null,
+        archive: { createdAt: meta.createdAt, files: meta.files, incomplete: meta.incomplete || meta.offline, filesMissing: meta.filesMissing, icon: meta.icon },
+        position: row.position,
+      });
+    }
     return servers.sort((a, b) => a.position - b.position).map(({ position: _, ...entry }) => entry);
   }
 
   reorderServers(ids: string[]): void {
     this.index.transaction(() => {
       ids.forEach((id, position) =>
-        id === TELEGRAM_ID ? this.index.run("UPDATE telegram SET position = ?", [position]) : this.index.run("UPDATE servers SET position = ? WHERE id = ?", [position, id]),
+        id === TELEGRAM_ID
+          ? this.index.run("UPDATE telegram SET position = ?", [position])
+          : this.index.run(`UPDATE ${id.startsWith(ARCHIVE_PREFIX) ? "archives" : "servers"} SET position = ? WHERE id = ?`, [position, id]),
       );
     });
   }
@@ -457,6 +510,13 @@ export class ZunaClient {
     const session = this.sessions.get(serverId);
     if (!session) throw new Error(t("errors.thatServerIsntConnected"));
     return session;
+  }
+
+  /** An opened backup's session, which `rpc.ts` reaches under its entry's ID. */
+  archive(id: string): ArchiveSession {
+    const archive = this.archives.get(id);
+    if (!archive) throw new Error(t("errors.backupNotOpen"));
+    return archive;
   }
 
   /** The linked Telegram account's session, which `rpc.ts` reaches under `TELEGRAM_ID`. */
@@ -594,6 +654,134 @@ export class ZunaClient {
     }
   }
 
+  // --- Backups ---
+
+  /** A new key for a backup, to show once, as a recovery key is shown. */
+  newBackupKey(): string {
+    return newBackupKey();
+  }
+
+  /** Whether this app can make backups: its host writes files a part at a time. */
+  backupsAvailable(): boolean {
+    return !!this.options.files?.sink;
+  }
+
+  /** How much a backup of a server would hold, to say before it's made: messages, and files with their size. */
+  backupEstimate(serverId: string): { messages: number; files: number; bytes: number } {
+    const estimate = this.session(serverId)[BACKUP]().estimate();
+    return { messages: estimate.messages, files: estimate.files.length, bytes: estimate.bytes };
+  }
+
+  /**
+   * Makes a backup of one server's chats (docs/BACKUPS_PLAN.md), sealed with its own key or a
+   * password, into a new file in the app's protected cache, which the app then moves where the
+   * person chose. It catches up on every conversation first, where it can. `job` names it in its
+   * `backup_progress` events and to `cancelBackup`, which removes what was written.
+   */
+  async exportBackup(serverId: string, secret: BackupSecret, options: { files: boolean; job: string; app: string }): Promise<{ file: Blob; messages: number; files: number; filesMissing: number; caughtUp: boolean }> {
+    const files = this.options.files;
+    if (!files?.sink) throw new Error(t("errors.backupNotHere"));
+    const source = this.session(serverId)[BACKUP]();
+    const job = { cancelled: false };
+    this.backupJobs.set(options.job, job);
+    try {
+      const sink = await files.sink("zunabackup", "application/octet-stream");
+      const result = await writeBackup(source, sink, secret, backupId(wasm.randomBytes(16)), {
+        files: options.files,
+        app: options.app,
+        cancelled: () => job.cancelled,
+        progress: (stage, done, total) => this.options.onEvent({ type: "backup_progress", serverId, job: options.job, stage, done, total }),
+      });
+      return { file: await sink.finish(), ...result };
+    } finally {
+      this.backupJobs.delete(options.job);
+    }
+  }
+
+  /** Whether a backup is opened with a password, rather than its own key, which the app asks for accordingly. */
+  async backupNeedsPassword(source: Blob): Promise<boolean> {
+    return BackupReader.needsPassword(this.byteSource(source));
+  }
+
+  /**
+   * Opens a backup to read, as an entry of its own in the sidebar, never merged into a server's
+   * chats. Every record is checked as it comes in, and one that fails is left out and counted.
+   * The same backup opened again is the one entry it already has (`already`). Nothing of the key
+   * or password is kept, and nothing is fetched or sent: an archive opens no connection.
+   */
+  async openBackup(source: Blob, secret: BackupSecret, job: string): Promise<{ id: string; already: boolean; dropped: number }> {
+    const bytes = this.byteSource(source);
+    const reader = await BackupReader.open(bytes, secret);
+    const running = { cancelled: false };
+    this.backupJobs.set(job, running);
+    // Its ID comes from its meta, which is only known once it's read, so it's read into a database of its own first.
+    const staging = `${ARCHIVE_PREFIX}${toHexId(wasm.randomBytes(16))}`;
+    const key = archiveKeyFor(this.options.deviceKey, staging);
+    const db: LocalDb = await this.options.db.open(archiveDbName(staging));
+    try {
+      const meta = await importBackup(
+        reader,
+        bytes.size,
+        db,
+        new ArchiveSeal(key),
+        (done, total) => this.options.onEvent({ type: "backup_progress", serverId: staging, job, stage: "reading", done, total }),
+        () => running.cancelled,
+        () => new Error(t("errors.backupCancelled")),
+      );
+      const id = `${ARCHIVE_PREFIX}${meta.id}`;
+      if (this.archives.has(id)) {
+        await this.options.db.remove(archiveDbName(staging));
+        return { id, already: true, dropped: meta.dropped };
+      }
+      // Kept under the staging name's key: the archive's ID is the backup's own, which says nothing of where it's kept.
+      this.index.run("INSERT INTO archives(id, position, meta) VALUES(?, ?, ?)", [id, this.nextPosition(), this.sealArchiveMeta(id, { ...meta, store: staging })]);
+      this.archives.set(id, new ArchiveSession(id, meta, this.pausable(db), key, this.options.files ?? blobFiles));
+      return { id, already: false, dropped: meta.dropped };
+    } catch (error) {
+      await this.options.db.remove(archiveDbName(staging));
+      throw error;
+    } finally {
+      this.backupJobs.delete(job);
+    }
+  }
+
+  /** Removes an opened backup from this device: its entry and what it read in. The file someone saved isn't touched. */
+  async closeArchive(id: string): Promise<void> {
+    const row = this.index.get<{ meta: Uint8Array }>("SELECT meta FROM archives WHERE id = ?", [id]);
+    this.archives.delete(id);
+    this.index.run("DELETE FROM archives WHERE id = ?", [id]);
+    if (!row) return;
+    try {
+      await this.options.db.remove(archiveDbName(this.openArchiveMeta(id, row.meta).store));
+    } catch (error) {
+      console.warn("[zuna] removing an archive's data", error);
+    }
+  }
+
+  private byteSource(source: Blob): ByteSource {
+    const files = this.options.files ?? blobFiles;
+    return { size: files.size(source), read: (start, end) => files.read(source, start, end) };
+  }
+
+  private sealArchiveMeta(id: string, meta: ArchiveMeta & { store: string }): Uint8Array {
+    return wasm.aeadSeal(this.serverKey(id), utf8(JSON.stringify(meta)), label("archive"));
+  }
+
+  private openArchiveMeta(id: string, sealed: Uint8Array): ArchiveMeta & { store: string } {
+    return JSON.parse(fromUtf8(wasm.aeadOpen(this.serverKey(id), sealed, label("archive"))));
+  }
+
+  private async openArchive(id: string, meta: ArchiveMeta & { store: string }): Promise<void> {
+    const db = this.pausable(await this.options.db.open(archiveDbName(meta.store)));
+    this.archives.set(id, new ArchiveSession(id, meta, db, archiveKeyFor(this.options.deviceKey, meta.store), this.options.files ?? blobFiles));
+  }
+
+  /** Stops a backup being made or opened, which keeps nothing of it. */
+  cancelBackup(job: string): void {
+    const running = this.backupJobs.get(job);
+    if (running) running.cancelled = true;
+  }
+
   /**
    * Signs out of a server and erases everything stored for it on this device.
    * This, and signing in again, are the only things that erase it: the person's
@@ -631,7 +819,7 @@ export class ZunaClient {
    */
   setLanguage(tag: string, catalog: unknown): void {
     useCatalog(tag, catalog);
-    const servers = [...this.sessions.keys(), ...(this.telegram ? [TELEGRAM_ID] : [])];
+    const servers = [...this.sessions.keys(), ...(this.telegram ? [TELEGRAM_ID] : []), ...this.archives.keys()];
     for (const serverId of servers) {
       this.options.onEvent({ type: "conversations", serverId });
       this.options.onEvent({ type: "users", serverId });

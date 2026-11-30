@@ -1,7 +1,8 @@
 // What a backup's frames say, record by record (docs/BACKUPS_PLAN.md, "The file"): `meta` first,
-// then `user`s, `group`s, each group's `message`s by sequence number, and a `file` before each
-// file's chunks. Version 1 of the format. Everything here is what the exporting device held, as it
-// opened it; a reader checks every record (import.ts) as it would a message that came decrypted.
+// then `user`s, `group`s, each group's `message`s by sequence number, a `file` before each file's
+// chunks, and `missing` last where files couldn't be had. Version 1 of the format. Everything here
+// is what the exporting device held, as it opened it; a reader checks every record (import.ts) as
+// it would a message that came decrypted.
 
 import type { AvatarRef, BotInfo, ChannelType, GroupKind, GroupRole, Profile, Role } from "../types";
 import type { StoredBody } from "../session/shared";
@@ -31,8 +32,6 @@ export interface MetaRecord {
   account: { userId: string; username: string };
   /** Whether files' chunks are in it. Without them, each file is its name and size. */
   files: boolean;
-  /** Files that were to go in but the server no longer had. */
-  filesMissing: number;
   /** The device couldn't reach the server, or was signed out, so it didn't catch up first. */
   offline: boolean;
   coverage: Coverage[];
@@ -86,11 +85,15 @@ export interface FileRecord {
   t: "file";
   id: string;
   chunks: number;
-  /** All its chunks together, as they're written. */
-  size: number;
 }
 
-export type BackupRecord = MetaRecord | UserRecord | GroupRecord | MessageRecord | FileRecord;
+/** How many files were to go in that the server no longer had, which is known only at the end. */
+export interface MissingRecord {
+  t: "missing";
+  files: number;
+}
+
+export type BackupRecord = MetaRecord | UserRecord | GroupRecord | MessageRecord | FileRecord | MissingRecord;
 
 /** The keys of a stored body a backup keeps, in the order they're written. */
 export const BODY_KEYS = ["text", "replyTo", "emotes", "attachments", "mentions", "preview", "forwarded", "sentAt", "location", "buttons", "reactions", "system"] as const;
@@ -99,5 +102,7 @@ export const BODY_KEYS = ["text", "replyTo", "emotes", "attachments", "mentions"
 export function backupBody(body: StoredBody): BackupBody {
   const out: Record<string, unknown> = {};
   for (const key of BODY_KEYS) if (body[key] !== undefined) out[key] = body[key];
+  // The secret a file was made with lets whoever holds it hand the file on at its server, which an archive never does.
+  if (body.attachments) out.attachments = body.attachments.map(({ share: _, ...attachment }) => attachment);
   return out as BackupBody;
 }

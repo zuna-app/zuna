@@ -816,8 +816,25 @@ export type TelegramCallMedia =
 /** The server ID a linked Telegram account goes by, everywhere a server's does. */
 export const TELEGRAM_ID = "telegram";
 
-/** What a rail icon is: a server, or the Telegram account linked on this device. */
-export type ServerKind = "server" | "telegram";
+/** What a rail icon is: a server, the Telegram account linked on this device, or a backup opened to read. */
+export type ServerKind = "server" | "telegram" | "archive";
+
+/** What every archive's ID begins with, so that it's never taken for a server's (`rpc.ts`). */
+export const ARCHIVE_PREFIX = "archive-";
+
+/** What an opened backup says of itself, for its entry in the sidebar and its banner. */
+export interface ArchiveInfo {
+  /** When the backup was made (ms). */
+  createdAt: number;
+  /** Whether files' chunks are in it. */
+  files: boolean;
+  /** The device that made it hadn't read every conversation to its end, or couldn't reach the server. */
+  incomplete: boolean;
+  /** Files that were to be in it but aren't. */
+  filesMissing: number;
+  /** The server's picture as a data URL, or null. */
+  icon: string | null;
+}
 
 export interface ServerEntry {
   kind: ServerKind;
@@ -832,6 +849,8 @@ export interface ServerEntry {
   role: Role;
   /** The server ended this device's session, and why. What's on this device stays until you decide. */
   signedOut: string | null;
+  /** Set for an opened backup, and only for one. */
+  archive?: ArchiveInfo;
 }
 
 export type ConnectionState = "connecting" | "syncing" | "online" | "offline";
@@ -912,5 +931,7 @@ export type CoreEvent =
   | { type: "telegram"; serverId: string; link: TelegramLink }
   /** The linked Telegram account's call changed, or there's none any more (null). One that ended comes once more, as over, first. */
   | { type: "telegram_call"; serverId: string; call: TelegramCallView | null }
+  /** How far a backup being made or opened is (`exportBackup`, `openBackup`), by the job the app named. */
+  | { type: "backup_progress"; serverId: string; job: string; stage: "catching_up" | "messages" | "files" | "reading"; done: number; total: number }
   /** What the Telegram call's peer connection is to do next. */
   | { type: "telegram_call_media"; serverId: string; callId: number; media: TelegramCallMedia };
