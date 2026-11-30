@@ -201,7 +201,7 @@ impl SidePanel {
             )
     }
 
-    /// A message found or pinned. A pinned one shows its first photo beside it.
+    /// A message found or pinned. A pinned one shows its first photo under the name, above its text.
     fn result_row(&self, message: &MessageView, server: &ServerState, photo: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let sender = server.users.get(&message.sender_id).cloned();
@@ -212,7 +212,8 @@ impl SidePanel {
         });
         let state = self.state.clone();
         let (group, id) = (message.group_id.clone(), message.id.clone());
-        let thumb = if photo { shared_media::photo_thumb(&self.state, server, message, 44., cx) } else { None };
+        let photo = if photo { shared_media::pinned_photo(&self.state, server, message, 220., 180., cx) } else { None };
+        let text = plain_text(&message.text);
         div()
             .id(SharedString::from(format!("result-{}", message.id)))
             .flex()
@@ -239,9 +240,9 @@ impl SidePanel {
                             .child(div().flex_1().one_line().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(name))
                             .child(div().text_size(px(11.5)).text_color(theme.text3).child(format_list_time(message.created_at))),
                     )
-                    .child(div().text_size(px(13.)).text_color(theme.text2).child(clamped(plain_text(&message.text), 3))),
+                    .when_some(photo, |el, photo| el.child(div().mt(px(4.)).mb(px(2.)).child(photo)))
+                    .when(!text.is_empty(), |el| el.child(div().text_size(px(13.)).text_color(theme.text2).child(clamped(text, 3)))),
             )
-            .children(thumb)
             .into_any_element()
     }
 }

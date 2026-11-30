@@ -214,10 +214,11 @@ pub fn content(state: &Entity<AppState>, server: &ServerState, kind: SharedKind,
     parts
 }
 
-/// The first photo in a message, as a small square beside it in the pins drawer: its tiny
-/// preview, then the photo itself once it's here, loaded by itself only if it's small enough
-/// to be (`PinThumb` in `SidePanel.tsx`).
-pub fn photo_thumb(state: &Entity<AppState>, server: &ServerState, message: &MessageView, size: f32, cx: &mut App) -> Option<AnyElement> {
+/// The first photo in a message, in its own shape, as large as fits in `max_width` by
+/// `max_height`, where its text would be in the pins drawer: its tiny preview, then the
+/// photo itself once it's here, loaded by itself only if it's small enough to be
+/// (`PinnedPhoto` in `SidePanel.tsx`).
+pub fn pinned_photo(state: &Entity<AppState>, server: &ServerState, message: &MessageView, max_width: f32, max_height: f32, cx: &mut App) -> Option<AnyElement> {
     let attachment = message.attachments.iter().find(|attachment| attachment_kind(attachment) == SharedKind::Photo)?;
     let theme = theme(cx);
     let key = format!("file:{}", attachment.cache_id());
@@ -229,17 +230,24 @@ pub fn photo_thumb(state: &Entity<AppState>, server: &ServerState, message: &Mes
         None
     };
     let thumb = attachment.thumb.as_ref().and_then(|thumb| super::message::data_url_image(thumb));
-    let longest = (size * 2.) as u32;
+    let shape = match (attachment.width, attachment.height) {
+        (Some(width), Some(height)) if width > 0. && height > 0. => (width / height) as f32,
+        _ => 1.,
+    };
+    let width = max_width.min(max_height * shape);
+    let height = width / shape;
+    let longest = (width.max(height) * 2.) as u32;
     Some(
         div()
             .relative()
             .flex_none()
-            .size(px(size))
-            .rounded(px(6.))
+            .w(px(width))
+            .h(px(height))
+            .rounded(RADIUS_M)
             .overflow_hidden()
             .bg(theme.bg3)
-            .when_some(thumb, |el, thumb| el.child(cover(thumb, 1., longest, cx).absolute().inset_0().size_full().rounded(px(6.))))
-            .when_some(picture, |el, picture| el.child(cover(picture, 1., longest, cx).absolute().inset_0().size_full().rounded(px(6.))))
+            .when_some(thumb, |el, thumb| el.child(cover(thumb, shape, longest, cx).absolute().inset_0().size_full().rounded(RADIUS_M)))
+            .when_some(picture, |el, picture| el.child(cover(picture, shape, longest, cx).absolute().inset_0().size_full().rounded(RADIUS_M)))
             .into_any_element(),
     )
 }
