@@ -426,6 +426,8 @@ async function runIn(name) {
     await viewer.locator('img[alt="lake-2.png"]').waitFor({ timeout: 10_000 });
     const place = viewer.locator(".image-count");
     check("the viewer says which picture of how many", (await place.innerText()) === "2 of 2", await place.innerText());
+    const caption = await viewer.locator(".image-caption").innerText();
+    check("the viewer says who sent the picture and when", caption.startsWith("You") && /Today at/.test(caption), caption);
     await page.keyboard.press("ArrowLeft");
     await viewer.locator('img[alt="lake-1.png"]').waitFor({ timeout: 10_000 });
     check("the left arrow key goes to the one before, the first", (await place.innerText()) === "1 of 2" && (await viewer.locator(".image-nav.is-before").count()) === 0);
