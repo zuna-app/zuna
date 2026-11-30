@@ -353,7 +353,7 @@ mod windows_emoji {
                 let named = |id| {
                     ["Inter", "Twemoji Mozilla", "Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI"]
                         .into_iter()
-                        .filter(|family| text_system.font_id(&gpui::font(family)).ok() == Some(id))
+                        .filter(|family| text_system.font_id(&gpui::font(*family)).ok() == Some(id))
                         .collect::<Vec<_>>()
                 };
                 let metrics = |id| text_system.font_metrics(id);
