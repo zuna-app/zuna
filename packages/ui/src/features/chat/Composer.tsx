@@ -25,6 +25,8 @@ export interface ComposerHandle {
 }
 
 const drafts = new Map<string, string>();
+/** What was being written when an edit started, by list, back in the box once it's saved or let go, as on iOS. */
+const beforeEdit = new Map<string, { text: string; dismissedLink: string | null }>();
 const MAX_SUGGESTIONS = 8;
 /** How long typing pauses before a link's page is fetched. */
 const PREVIEW_DELAY_MS = 400;
@@ -137,7 +139,17 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
     drafts.set(conversation.key, text);
   }, [text, conversation.key]);
 
+  const editingBefore = useRef(editing);
   useEffect(() => {
+    const was = editingBefore.current;
+    editingBefore.current = editing;
+    if (editing && !was) beforeEdit.set(listId, { text, dismissedLink });
+    if (!editing && was) {
+      const saved = beforeEdit.get(listId);
+      beforeEdit.delete(listId);
+      setText(saved?.text ?? "");
+      setDismissedLink(saved?.dismissedLink ?? null);
+    }
     if (editing) {
       setText(editing.text);
       setTimeout(() => {
@@ -280,7 +292,6 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
         void session().editMessage(editing.groupId, editing.id, value, emotesInText(value), mentionsIn(value, activeServerNow()?.users ?? NO_USERS));
       }
       setEditing(listId, null);
-      setText("");
       focusComposer();
       return;
     }
@@ -474,7 +485,6 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
     if (event.key === "Escape") {
       if (editing) {
         setEditing(listId, null);
-        setText("");
       } else if (replyTo) {
         setReply(listId, null);
       } else if (panel) {
@@ -571,7 +581,6 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
                 onClick={() => {
                   if (editing) {
                     setEditing(listId, null);
-                    setText("");
                   } else {
                     setReply(listId, null);
                   }

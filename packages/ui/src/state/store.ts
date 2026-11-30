@@ -116,6 +116,8 @@ export interface AppState {
   jumpTarget: { groupId: string; messageId: string; nonce: number } | null;
   replyTo: Record<string, MessageView | null>;
   editing: Record<string, MessageView | null>;
+  /** The message being answered when an edit started, answered again once the edit is saved or let go, as on iOS. */
+  replyBeforeEdit: Record<string, MessageView | null>;
   /** Messages picked in a chat to act on together, by message ID in the order picked. */
   selection: { listId: string; ids: string[] } | null;
   onboarding: { open: boolean };
@@ -310,6 +312,7 @@ export const useApp = create<AppState>((set, get) => {
     jumpTarget: null,
     replyTo: {},
     editing: {},
+    replyBeforeEdit: {},
     selection: null,
     onboarding: { open: false },
 
@@ -405,6 +408,7 @@ export const useApp = create<AppState>((set, get) => {
           lists: without(state.lists, gone),
           replyTo: without(state.replyTo, gone),
           editing: without(state.editing, gone),
+          replyBeforeEdit: without(state.replyBeforeEdit, gone),
           activeServerId: state.activeServerId === serverId ? (order[0] ?? null) : state.activeServerId,
           panel: null,
           overlay: null,
@@ -470,14 +474,28 @@ export const useApp = create<AppState>((set, get) => {
       set((state) => ({
         replyTo: { ...state.replyTo, [listId]: message },
         editing: message ? { ...state.editing, [listId]: null } : state.editing,
+        replyBeforeEdit: message ? { ...state.replyBeforeEdit, [listId]: null } : state.replyBeforeEdit,
       }));
     },
 
     setEditing(listId, message) {
-      set((state) => ({
-        editing: { ...state.editing, [listId]: message },
-        replyTo: message ? { ...state.replyTo, [listId]: null } : state.replyTo,
-      }));
+      set((state) => {
+        const wasEditing = !!state.editing[listId];
+        if (message) {
+          return {
+            editing: { ...state.editing, [listId]: message },
+            replyTo: { ...state.replyTo, [listId]: null },
+            // Only as the first edit starts: a second one in its place keeps what the first set aside.
+            replyBeforeEdit: wasEditing ? state.replyBeforeEdit : { ...state.replyBeforeEdit, [listId]: state.replyTo[listId] ?? null },
+          };
+        }
+        if (!wasEditing) return { editing: { ...state.editing, [listId]: null } };
+        return {
+          editing: { ...state.editing, [listId]: null },
+          replyTo: { ...state.replyTo, [listId]: state.replyBeforeEdit[listId] ?? null },
+          replyBeforeEdit: { ...state.replyBeforeEdit, [listId]: null },
+        };
+      });
     },
 
     toggleSelected(listId, id) {
