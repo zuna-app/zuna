@@ -300,7 +300,7 @@ impl Render for ConversationList {
         let telegram = server.entry.is_telegram();
         let server_id = server.entry.id.clone();
         let name_width = {
-            let font = gpui::Font { weight: FontWeight::SEMIBOLD, ..gpui::font(crate::theme::FONT_UI) };
+            let font = gpui::Font { weight: FontWeight::SEMIBOLD, ..crate::theme::font(crate::theme::FONT_UI) };
             let run = gpui::TextRun { len: server.entry.name.len(), font, color: theme.text1, background_color: None, underline: None, strikethrough: None };
             f32::from(window.text_system().shape_line(server.entry.name.clone().into(), px(15.), &[run], None).width)
         };

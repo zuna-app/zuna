@@ -58,7 +58,7 @@ pub fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-up", PreviousConversation, None),
     ]);
 }
-use crate::theme::{self, RAIL_WIDTH, RADIUS_L, RADIUS_M, TITLEBAR_HEIGHT};
+use crate::theme::{self, RAIL_WIDTH, RADIUS_L, RADIUS_M, TITLEBAR_HEIGHT, UiFont};
 use components::*;
 use motion::{Enter, Motion};
 use text_input::TabScope;
@@ -553,7 +553,7 @@ impl Render for Root {
             .flex_col()
             .bg(theme.bg0)
             .text_color(theme.text1)
-            .font_family(theme::FONT_UI)
+            .ui_font()
             .text_size(px(14.))
             .line_height(gpui::relative(1.45))
             .when(crate::platform::draws_title_bar(window), |el| el.child(self.title_bar(window, cx)))

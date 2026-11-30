@@ -2,6 +2,7 @@
 //! the time and ticks at its end.
 
 use super::*;
+use crate::theme::UiFont;
 
 pub(super) fn meta_element(message: &MessageView, own: bool, is_deleted: bool, read_up_to: f64, color: Hsla, overlay: bool, theme: &Theme, window: &mut Window) -> gpui::Div {
     let color = if overlay { gpui::white() } else { color };
@@ -67,7 +68,7 @@ pub(super) fn meta_element(message: &MessageView, own: bool, is_deleted: bool, r
 /// as wide as `meta_element` draws it, 12 px from the text as `.msg-meta`'s margin, less the 2 px
 /// it reaches into the bubble's padding.
 pub(super) fn meta_padding(message: &MessageView, own: bool, theme: &Theme, window: &mut Window) -> String {
-    let small = TextRun { len: 0, font: gpui::font(FONT_UI), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let small = TextRun { len: 0, font: crate::theme::font(FONT_UI), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     let mut label = format_time(message.created_at);
     if message.edited_at.is_some() {
         // Measured as it's drawn: the word, the gap and the time.
@@ -98,12 +99,12 @@ pub(super) fn meta_padding(message: &MessageView, own: bool, theme: &Theme, wind
 pub(super) fn runs_for(rich: &Rich, own: bool, revealed: bool, theme: &Theme, base: Hsla) -> Vec<TextRun> {
     let mut runs = Vec::new();
     let mut position = 0;
-    let plain_font = gpui::font(FONT_UI);
+    let plain_font = crate::theme::font(FONT_UI);
     for (range, style) in &rich.spans {
         if range.start > position {
             runs.push(TextRun { len: range.start - position, font: plain_font.clone(), color: base, background_color: None, underline: None, strikethrough: None });
         }
-        let mut font = if style.code { gpui::font(FONT_MONO) } else { plain_font.clone() };
+        let mut font = if style.code { crate::theme::font(FONT_MONO) } else { plain_font.clone() };
         if style.bold {
             font.weight = FontWeight::BOLD;
         }
@@ -230,7 +231,7 @@ pub(super) fn flow_text(
     if trailing {
         // Room for the time, which wraps to a line of its own when the last one is full.
         let padding = meta_padding(message, own, theme, window);
-        let run = TextRun { len: padding.len(), font: gpui::font(FONT_UI), color: gpui::transparent_black(), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun { len: padding.len(), font: crate::theme::font(FONT_UI), color: gpui::transparent_black(), background_color: None, underline: None, strikethrough: None };
         row = row.child(StyledText::new(SharedString::from(padding)).with_runs(vec![run]));
     }
     row.into_any_element()
@@ -570,7 +571,7 @@ impl Render for EmoteCard {
         let (large, small) = (format!("{}/3x.webp", self.address), format!("{}/2x.webp", self.address));
         let image = self.state.update(cx, |state, cx| state.remote_picture(&large, cx).or_else(|| state.remote_picture(&small, cx)));
         let measure = |text: &str, size: f32, weight: FontWeight, window: &mut Window| {
-            let run = TextRun { len: text.len(), font: gpui::Font { weight, ..gpui::font(FONT_UI) }, color: theme.text1, background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: text.len(), font: gpui::Font { weight, ..crate::theme::font(FONT_UI) }, color: theme.text1, background_color: None, underline: None, strikethrough: None };
             f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(size), &[run], None).width)
         };
         let owner = self.owner.as_ref().map(|owner| tr!("message.emote.by", name = owner));
@@ -604,7 +605,7 @@ impl Render for EmoteCard {
             .border_color(theme.line_strong)
             .rounded(theme::RADIUS_L)
             .shadow(shadow_m())
-            .font_family(FONT_UI)
+            .ui_font()
             .child(match image {
                 Some(image) => img(image).id("emote-card-picture").size(px(56.)).flex_none().object_fit(gpui::ObjectFit::Contain).into_any_element(),
                 None => div().size(px(56.)).flex_none().into_any_element(),

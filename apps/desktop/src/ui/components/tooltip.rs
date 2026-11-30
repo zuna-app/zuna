@@ -1,6 +1,7 @@
 //! Tooltips, placed beside their element as the web's `Tooltip` places them.
 
 use super::*;
+use crate::theme::UiFont;
 
 /// `.tooltip`'s look: 12 px text at the body's 1.45, 8 px across and 4 px down.
 pub(super) const TIP_LINE: f32 = 17.4;
@@ -14,7 +15,7 @@ pub(super) fn tooltip_box(text: SharedString, theme: &Theme) -> Div {
         .rounded(RADIUS_S)
         .bg(theme.bg5)
         .shadow(shadow_s())
-        .font_family(theme::FONT_UI)
+        .ui_font()
         .text_size(px(12.))
         .line_height(px(TIP_LINE))
         .text_color(theme.text1)
@@ -70,7 +71,7 @@ impl Render for AnchoredTooltip {
         if !target.contains(&mouse) || pressed {
             return div();
         }
-        let run = gpui::TextRun { len: self.text.len(), font: gpui::font(theme::FONT_UI), color: theme.text1, background_color: None, underline: None, strikethrough: None };
+        let run = gpui::TextRun { len: self.text.len(), font: theme::font(theme::FONT_UI), color: theme.text1, background_color: None, underline: None, strikethrough: None };
         let width = window.text_system().shape_line(self.text.clone(), px(12.), &[run], None).width + px(TIP_PAD_X * 2.);
         let height = px(TIP_LINE + TIP_PAD_Y * 2.);
         let center = target.center();

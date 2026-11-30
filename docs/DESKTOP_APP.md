@@ -15,7 +15,7 @@ What the app asks of the system is in `apps/desktop/src/platform`: the tray's ic
 
 Voice channels, calls and screen shares go through LiveKit's Rust SDK, so frames are encrypted as livekit-client encrypts them and the web and the iPhone open them. Its prebuilt libwebrtc uses the static C runtime on Windows, so the whole app does (`apps/desktop/.cargo/config.toml`). The microphone goes through WebRTC's own processing and RNNoise, in `apps/desktop/src/voice`, and the sound devices through cpal on Windows and macOS and PipeWire on Linux. A screen share is captured and encoded on the GPU in the app's own process, by its `zuna-screenshare` crate (`apps/desktop/screenshare`, [SCREEN_SHARE.md](SCREEN_SHARE.md)). Voice and video messages, videos and sound files go through Media Foundation on Windows and FFmpeg on Linux and macOS.
 
-The interface in `apps/desktop/src/ui` follows the web's styles in `packages/ui`: the same colors, sizes, spacing, fonts (Inter and JetBrains Mono) and icons (Lucide's, written out by `apps/desktop/scripts/icons.mjs`).
+The interface in `apps/desktop/src/ui` follows the web's styles in `packages/ui`: the same colors, sizes, spacing, fonts (Inter and JetBrains Mono, and on Windows Twemoji for the emoji its Segoe UI Emoji lacks) and icons (Lucide's, written out by `apps/desktop/scripts/icons.mjs`).
 
 GPUI comes from Zuna's fork of Zed: Zed's v1.27.0 with Zuna's changes, on the `zuna/v1.27.0` branch of [zuna-app/zed](https://github.com/zuna-app/zed), whose `ZUNA.md` lists them. `apps/desktop/Cargo.toml` pins it to a commit.
 

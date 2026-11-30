@@ -1,6 +1,8 @@
 //! The web's design tokens (packages/ui/src/styles/tokens.css), as GPUI colors.
 
-use gpui::{Hsla, Rgba, px, Pixels};
+use std::sync::LazyLock;
+
+use gpui::{Font, FontFallbacks, Hsla, Pixels, Rgba, Styled, px};
 
 /// A color from 0xRRGGBB.
 pub const fn hex(value: u32) -> Rgba {
@@ -124,6 +126,30 @@ pub const RAIL_WIDTH: Pixels = px(64.);
 
 pub const FONT_UI: &str = "Inter";
 pub const FONT_MONO: &str = "JetBrains Mono";
+
+/// What text falls back to for a character its own font lacks. Windows 10's Segoe UI Emoji stopped
+/// gaining emoji years ago, and one it lacks, such as 🥹, drew as a box of hex digits, so on Windows
+/// the app carries Twemoji (`assets.rs`) for those. Segoe UI Emoji comes first, so every emoji it
+/// has keeps its look. The other systems' emoji fonts keep up with Unicode, and fall back as before.
+static FALLBACKS: LazyLock<Option<FontFallbacks>> =
+    LazyLock::new(|| cfg!(windows).then(|| FontFallbacks::from_fonts(vec!["Segoe UI Emoji".into(), "Twemoji Mozilla".into()])));
+
+/// A family with the app's fallbacks, for text laid out by hand rather than inherited from an element.
+pub fn font(family: &'static str) -> Font {
+    Font { fallbacks: FALLBACKS.clone(), ..gpui::font(family) }
+}
+
+/// The interface's font, with the app's fallbacks, for a window's root: every child's text inherits both.
+pub trait UiFont: Styled + Sized {
+    fn ui_font(mut self) -> Self {
+        let text = self.text_style();
+        text.font_family = Some(FONT_UI.into());
+        text.font_fallbacks = FALLBACKS.clone();
+        self
+    }
+}
+
+impl<E: Styled> UiFont for E {}
 
 impl Theme {
     pub fn new(accent: Accent, size: TextSize) -> Theme {
@@ -295,5 +321,37 @@ mod tests {
         assert_eq!(theme.bg0, color(Rgba { a: 128. / 255., ..hex(0x102030) }));
         assert_eq!((theme.bg1, theme.bg2), (before.bg1, before.bg2));
         assert!(theme.neutral, "a theme without an accent of its own made the neutral accent a color");
+    }
+}
+
+/// What only DirectWrite shows: Windows' text system, with the app's fonts, and no window.
+#[cfg(all(test, windows))]
+mod windows_emoji {
+    use std::borrow::Cow;
+
+    use gpui::{FontFallbacks, FontRun, px};
+
+    use super::{FONT_UI, font};
+
+    /// 🥹, which Windows 10's Segoe UI Emoji lacks, is laid out in a color font, in Twemoji when the
+    /// fallbacks name only that, as the system's own fallbacks never reach a font the app added.
+    #[test]
+    fn emoji_fall_back_to_the_apps_twemoji() {
+        let text_system = gpui_platform::current_platform(true).text_system();
+        let fonts = crate::assets::FONTS.iter().chain(crate::assets::EMOJI).map(|bytes| Cow::Borrowed(*bytes)).collect();
+        text_system.add_fonts(fonts).unwrap();
+        let inter = text_system.font_id(&gpui::font(FONT_UI)).unwrap();
+        let twemoji = text_system.font_id(&gpui::font("Twemoji Mozilla")).unwrap();
+        let only_twemoji = gpui::Font { fallbacks: Some(FontFallbacks::from_fonts(vec!["Twemoji Mozilla".into()])), ..gpui::font(FONT_UI) };
+        for (descriptor, in_twemoji) in [(only_twemoji, true), (font(FONT_UI), false)] {
+            let font_id = text_system.font_id(&descriptor).unwrap();
+            let layout = text_system.layout_line("🥹", px(14.), &[FontRun { len: "🥹".len(), font_id }]);
+            let run = layout.runs.iter().find(|run| !run.glyphs.is_empty()).expect("🥹 has no glyph");
+            assert_ne!(run.font_id, inter, "Inter has no 🥹");
+            assert!(run.glyphs.iter().all(|glyph| glyph.is_emoji && glyph.id.0 != 0), "🥹 isn't in color, in {descriptor:?}");
+            if in_twemoji {
+                assert_eq!(run.font_id, twemoji, "the fallback didn't reach the app's Twemoji");
+            }
+        }
     }
 }

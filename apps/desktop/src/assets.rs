@@ -31,7 +31,7 @@ pub fn static_icon(name: &str) -> Option<&'static str> {
     ICONS.iter().find_map(|(path, _)| path.strip_prefix("icons/").and_then(|rest| rest.strip_suffix(".svg")).filter(|stem| *stem == name))
 }
 
-const FONTS: &[&[u8]] = &[
+pub(crate) const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../assets/fonts/Inter-Medium.ttf"),
     include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
@@ -45,8 +45,15 @@ const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
 ];
 
+/// Twemoji, for the emoji Windows 10's Segoe UI Emoji lacks (`theme::font`). It's COLR version 0,
+/// the one color format GPUI draws on Windows.
+#[cfg(windows)]
+pub(crate) const EMOJI: &[&[u8]] = &[include_bytes!("../assets/fonts/TwemojiMozilla.ttf")];
+#[cfg(not(windows))]
+pub(crate) const EMOJI: &[&[u8]] = &[];
+
 pub fn load_fonts(cx: &mut App) {
-    let fonts = FONTS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect();
+    let fonts = FONTS.iter().chain(EMOJI).map(|bytes| Cow::Borrowed(*bytes)).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         log::error!("the fonts didn't load: {error}");
     }

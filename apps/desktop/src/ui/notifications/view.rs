@@ -1,6 +1,7 @@
 //! The notifications window: what draws its cards.
 
 use super::*;
+use crate::theme::UiFont;
 
 pub struct NotificationsView {
     center: Entity<NotificationCenter>,
@@ -55,7 +56,7 @@ impl NotificationsView {
             .bg(theme.bg2)
             .border_1()
             .border_color(theme.bg5)
-            .font_family(theme::FONT_UI)
+            .ui_font()
             .text_size(px(13.))
             .line_height(px(18.))
             .text_color(theme.text1)
@@ -89,7 +90,7 @@ impl NotificationsView {
                     .top(px(29.))
                     .w(px(206.))
                     .max_h(px(36.))
-                    .font_family(theme::FONT_UI)
+                    .ui_font()
                     .text_color(theme.text2)
                     // Two lines at most, the second ending in an ellipsis, as `-webkit-line-clamp`.
                     .child(clamped(format!("{author}{body}"), 2).colored(vec![(author.len(), theme.accent_text)])),
@@ -211,7 +212,7 @@ impl Render for NotificationsView {
                     .bg(theme.bg3)
                     .border_1()
                     .border_color(theme.bg5)
-                    .font_family(theme::FONT_UI)
+                    .ui_font()
                     .text_size(px(13.))
                     .text_color(theme.accent_text)
                     .font_weight(FontWeight::SEMIBOLD)

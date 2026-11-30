@@ -415,7 +415,7 @@ fn paint_shapes(shapes: &[crate::plugins::view::Shape], bounds: gpui::Bounds<gpu
                 }
             }
             "text" => {
-                let run = gpui::TextRun { len: shape.text.len(), font: gpui::font(theme::FONT_UI), color, background_color: None, underline: None, strikethrough: None };
+                let run = gpui::TextRun { len: shape.text.len(), font: theme::font(theme::FONT_UI), color, background_color: None, underline: None, strikethrough: None };
                 let line = window.text_system().shape_line(shape.text.clone().into(), px(shape.size), &[run], None);
                 line.paint(at, px(shape.size * 1.3), gpui::TextAlign::Left, None, window, cx).ok();
             }
