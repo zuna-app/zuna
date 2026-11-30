@@ -1,7 +1,8 @@
 import type { ConversationView, MessageView } from "@zuna/core";
 import { Ban, BadgeCheck, Bell, BellOff, Bookmark, Copy, Forward, Hash, Lock, PanelRight, Pencil, Phone, Pin, Search, ShieldAlert, Timer, Trash2, Upload, Users, Video, Volume2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Avatar, PopupMenu, Tooltip, TypingDots, useAction } from "@/components/ui";
+import { AnimatePresence } from "motion/react";
+import { Avatar, Confirm, PopupMenu, Tooltip, TypingDots, useAction } from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
 import { useEscape } from "@/lib/escape";
 import { timerText } from "@/lib/disappearing";
@@ -285,6 +286,7 @@ function SelectionBar({ conversation, listId }: { conversation: ConversationView
   const picked = items.filter((item) => ids.includes(item.id));
   const isAdmin = conversation.members.find((member) => member.userId === selfId)?.role === "admin";
   const canDelete = picked.length > 0 && picked.every((item) => item.senderId === selfId || (conversation.kind !== "dm" && isAdmin));
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const stop = () => toggleSelected(listId, null);
   useEscape(stop);
 
@@ -324,16 +326,29 @@ function SelectionBar({ conversation, listId }: { conversation: ConversationView
         <button
           className="btn btn-danger"
           disabled={busy}
-          onClick={() =>
-            run(async () => {
-              await session().deleteMessages(conversation.groupId!, picked.map((item) => item.id));
-              stop();
-            })
-          }
+          onClick={() => setConfirmingDelete(true)}
         >
           <Trash2 size={15} /> {t("message.action.deleteForEveryone")}
         </button>
       )}
+      <AnimatePresence>
+        {confirmingDelete && (
+          <Confirm
+            title={t("message.action.deleteForEveryone")}
+            action={t("common.delete")}
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={() => {
+              setConfirmingDelete(false);
+              void run(async () => {
+                await session().deleteMessages(conversation.groupId!, picked.map((item) => item.id));
+                stop();
+              });
+            }}
+          >
+            {t("message.delete.confirmMany", { count: picked.length })}
+          </Confirm>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -22,7 +22,7 @@ import { AnimatePresence } from "motion/react";
 import { plainText } from "@zuna/core/plain-text";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { Emote } from "@/components/Emote";
-import { Avatar, PopupMenu, Spinner, Tooltip, useAction, useContextMenu, type MenuEntry } from "@/components/ui";
+import { Avatar, Confirm, PopupMenu, Spinner, Tooltip, useAction, useContextMenu, type MenuEntry } from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
 import { formatFull, formatStamp, formatTime, nameColor } from "@/lib/format";
 import { emoteFor, jumboSize, renderMarkup } from "@/lib/markup";
@@ -94,6 +94,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
   const blockedSender = useServerField((server) => !own && (server.prefs.blocked?.includes(message.senderId) ?? false), false);
   const blockedReply = useServerField((server) => !!message.reply && (server.prefs.blocked?.includes(message.reply.senderId) ?? false), false);
   const [revealed, setRevealed] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const editingHere = useApp((state) => channel && state.editing[listId]?.id === message.id);
 
   const selfId = baseContext.selfId;
@@ -258,7 +259,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
         ]
       : []),
     ...(canAct && canDelete
-      ? [{ separator: true }, { label: t("message.action.deleteForEveryone"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void run(() => session().deleteMessage(message.groupId, message.id)) }]
+      ? [{ separator: true }, { label: t("message.action.deleteForEveryone"), icon: <Trash2 size={15} />, danger: true, onSelect: () => setConfirmingDelete(true) }]
       : []),
   ];
 
@@ -336,6 +337,20 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
             else toggleReaction(pick.name, { id: pick.id, animated: pick.animated, zeroWidth: pick.zeroWidth, owner: pick.owner });
           }}
         />
+      )}
+      {confirmingDelete && (
+        <Confirm
+          key="delete-confirm"
+          title={t("message.action.deleteForEveryone")}
+          action={t("common.delete")}
+          onCancel={() => setConfirmingDelete(false)}
+          onConfirm={() => {
+            setConfirmingDelete(false);
+            void run(() => session().deleteMessage(message.groupId, message.id));
+          }}
+        >
+          {t("message.delete.confirm")}
+        </Confirm>
       )}
     </AnimatePresence>
   );
