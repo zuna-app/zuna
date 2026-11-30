@@ -3,7 +3,7 @@
 // a protected cache, so large files never have to fit in JavaScript memory.
 // In-memory blobs (from tests) still work.
 
-import type { FileAdapter } from "@zuna/core";
+import type { FileAdapter, FileSink } from "@zuna/core";
 import { BlobPolyfill } from "./polyfills";
 
 /** A file on disk, by absolute path. */
@@ -49,3 +49,18 @@ export const nativeFiles: FileAdapter = {
     return new NativeFile(path, mime) as unknown as Blob;
   },
 };
+
+// A file written a part at a time, where the host can, which the core then makes backups with.
+if (__zunaHost.fileCreate && __zunaHost.fileAppend && __zunaHost.fileDone) {
+  nativeFiles.sink = async (extension, mime): Promise<FileSink> => {
+    const path = __zunaHost.fileCreate!(extension);
+    return {
+      append: async (bytes) => __zunaHost.fileAppend!(path, bytes),
+      finish: async () => {
+        __zunaHost.fileDone!(path, true);
+        return new NativeFile(path, mime) as unknown as Blob;
+      },
+      abort: async () => __zunaHost.fileDone!(path, false),
+    };
+  };
+}

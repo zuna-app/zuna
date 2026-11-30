@@ -229,6 +229,20 @@ fn values_cross_both_ways() {
           out.missingSize = H.fileSize(path + '.missing');
           try {{ H.fileRead(path + '.missing', 0, 1); }} catch (error) {{ out.missingRead = error.message.startsWith("Couldn't read"); }}
           out.pins = [H.pinServer('http://server.example', 'pin'), H.pinServer('not an address', 'pin')];
+          // A file written a part at a time, as a backup is, which only ever takes what the host made.
+          const written = H.fileCreate('zunabackup');
+          H.fileAppend(written, enc('one '));
+          H.fileAppend(written, new Uint8Array([116, 119, 111]));
+          out.written = [written.endsWith('.zunabackup'), H.fileSize(written), H.utf8Decode(H.fileRead(written, 0, 7))];
+          H.fileDone(written, true);
+          try {{ H.fileAppend(written, enc('more')); }} catch (error) {{ out.afterDone = true; }}
+          out.kept = H.fileSize(written);
+          try {{ H.fileAppend(path, enc('x')); }} catch (error) {{ out.notMade = true; }}
+          out.assembledSize = H.fileSize(path);
+          const dropped = H.fileCreate('');
+          H.fileAppend(dropped, enc('gone'));
+          H.fileDone(dropped, false);
+          out.discarded = [dropped.endsWith('.bin'), H.fileSize(dropped)];
           return out;
         }})()"#
     ));
@@ -245,6 +259,12 @@ fn values_cross_both_ways() {
     assert_eq!(result["missingSize"], 0);
     assert_eq!(result["missingRead"], true);
     assert_eq!(result["pins"], json!([false, false]));
+    assert_eq!(result["written"], json!([true, 7, "one two"]));
+    assert_eq!(result["afterDone"], true, "a finished file takes no more: {result}");
+    assert_eq!(result["kept"], 7);
+    assert_eq!(result["notMade"], true, "only a file fileCreate made is added to: {result}");
+    assert_eq!(result["assembledSize"], 7);
+    assert_eq!(result["discarded"], json!([true, 0]));
 
     // What the UI sends goes in, and what the core posts comes out.
     script.tasks.send(Task::Receive { channel: 3, json: r#"{"kind":"call"}"#.into() }).unwrap();

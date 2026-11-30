@@ -65,6 +65,9 @@ struct Host {
     requests: HashMap<u32, AbortHandle>,
     sockets: HashMap<u32, (UnboundedSender<SocketCommand>, AbortHandle)>,
     files: PathBuf,
+    /// The files `fileCreate` made that are still being written, the only ones `fileAppend` and
+    /// `fileDiscard` touch.
+    writing: std::collections::HashSet<PathBuf>,
     post: Arc<dyn Fn(u32, String) + Send + Sync>,
     data_dir: PathBuf,
     /// This device's key, from when the core boots, which the Telegram engine's database key is sealed with.
@@ -112,6 +115,7 @@ pub fn run(tasks: Sender<Task>, inbox: Receiver<Task>, options: Options) {
         requests: HashMap::new(),
         sockets: HashMap::new(),
         files,
+        writing: std::collections::HashSet::new(),
         post: options.post.clone(),
         data_dir: options.data_dir.clone(),
         device_key: None,
@@ -616,6 +620,40 @@ fn install_host<'js>(ctx: &Ctx<'js>, host: Rc<RefCell<Host>>, test_hooks: bool) 
             return Err(error);
         }
         string(&c, &path.to_string_lossy())
+    });
+
+    // A file written a part at a time, as a backup is (docs/BACKUPS_PLAN.md): made empty in the
+    // protected cache, and only ever added to or removed by the core while it's being written.
+    host_fn!(object, ctx, host, "fileCreate", |c, h, a| {
+        let extension: String = string_arg(&a, 0).chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
+        let name = format!("{}.{}", hex(&zuna_crypto::primitives::random_bytes(12).unwrap_or_default()), if extension.is_empty() { "bin".into() } else { extension });
+        let path = h.borrow().files.join(name);
+        std::fs::File::create_new(&path).map_err(|error| fail(&c, tr!("media.saveFailed", error = error)))?;
+        h.borrow_mut().writing.insert(path.clone());
+        string(&c, &path.to_string_lossy())
+    });
+
+    host_fn!(object, ctx, host, "fileAppend", |c, h, a| {
+        use std::io::Write;
+        let path = PathBuf::from(string_arg(&a, 0));
+        if !h.borrow().writing.contains(&path) {
+            return Err(fail(&c, tr!("media.saveFailed", error = "not a file being written")));
+        }
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).map_err(|error| fail(&c, tr!("media.saveFailed", error = error)))?;
+        if let Some(bytes) = a.get(1) {
+            with_bytes(bytes, |bytes| file.write_all(bytes)).transpose().map_err(|error| fail(&c, tr!("media.saveFailed", error = error)))?;
+        }
+        Ok(Value::new_undefined(c))
+    });
+
+    // Ends a file's writing: `keep` leaves it for the app, and otherwise it goes.
+    host_fn!(object, ctx, host, "fileDone", |c, h, a| {
+        let path = PathBuf::from(string_arg(&a, 0));
+        let keep = a.get(1).and_then(|value| value.as_bool()).unwrap_or(false);
+        if h.borrow_mut().writing.remove(&path) && !keep {
+            std::fs::remove_file(&path).ok();
+        }
+        Ok(Value::new_undefined(c))
     });
 
     // Link previews' pages and pictures, under the address rules every host keeps (web.rs).

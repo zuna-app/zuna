@@ -37,6 +37,15 @@ declare const __zunaHost: {
   fileRead(path: string, start: number, end: number): Uint8Array;
   /** Writes the parts to a new file in the protected cache and returns its path. */
   fileAssemble(parts: Uint8Array[], extension: string): string;
+  /**
+   * A new, empty file in the protected cache, to be written a part at a time, as a backup is
+   * (docs/BACKUPS_PLAN.md). Its path. The native desktop app gives these three; the iPhone's host doesn't yet.
+   */
+  fileCreate?(extension: string): string;
+  /** Adds to a file `fileCreate` made, and no other. */
+  fileAppend?(path: string, bytes: Uint8Array): void;
+  /** Ends a file's writing: `keep` leaves it for the app, and otherwise it's removed. */
+  fileDone?(path: string, keep: boolean): void;
   /** Fetches a page or picture for a link preview; the result comes back through __zunaWebDone. */
   webFetch(id: number, url: string, maxBytes: number): void;
   /** Shrinks a picture to fit within maxSize pixels, as a JPEG data URL. */
