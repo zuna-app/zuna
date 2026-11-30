@@ -41,7 +41,7 @@
 .result-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: var(--radius-m); cursor: pointer; }
 .result-row:hover { background: var(--hover); }
 .result-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
-.result-thumb { position: relative; flex: none; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; background: var(--bg-3); }
+.result-photo { position: relative; display: block; max-width: 100%; margin: 4px 0 2px; border-radius: var(--radius-m); overflow: hidden; background: var(--bg-3); }
 
 /* Modal content */
 .modal-flow { position: relative; padding: 24px; overflow-y: auto; }

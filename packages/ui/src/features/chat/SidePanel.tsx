@@ -580,7 +580,7 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
   );
 }
 
-/** A message found or pinned. A pinned one shows its first photo beside it. */
+/** A message found or pinned. A pinned one shows its first photo under the name, above its text. */
 function ResultRow({ message, onOpen, action, photo = false }: { message: MessageView; onOpen: () => void; action?: React.ReactNode; photo?: boolean }) {
   const server = useActiveServer();
   const sender = server?.users[message.senderId];
@@ -593,20 +593,24 @@ function ResultRow({ message, onOpen, action, photo = false }: { message: Messag
           <span className="truncate" style={{ fontWeight: 600, fontSize: 13, color: nameColor(message.senderId) }}>{sender?.displayName ?? t("chat.unknown")}</span>
           <span className="faint" style={{ fontSize: 11 }} title={formatFull(message.createdAt)}>{formatListTime(message.createdAt)}</span>
         </span>
-        <span className="result-text">{plainText(message.text) || message.attachments[0]?.name || t("message.reply.attachment")}</span>
+        {picture && <PinnedPhoto attachment={picture} />}
+        {(!picture || plainText(message.text)) && <span className="result-text">{plainText(message.text) || message.attachments[0]?.name || t("message.reply.attachment")}</span>}
       </span>
-      {picture && <PhotoThumb attachment={picture} />}
       {action}
     </div>
   );
 }
 
-/** A photo's tiny preview, then the photo itself once it's here, loaded by itself only if it's small enough to be. */
-function PhotoThumb({ attachment }: { attachment: Attachment }) {
+/**
+ * A photo in its own shape, as large as fits in 220 by 180 px: its tiny preview, then the photo
+ * itself once it's here, loaded by itself only if it's small enough to be.
+ */
+function PinnedPhoto({ attachment }: { attachment: Attachment }) {
   const serverId = useApp((state) => state.activeServerId);
   const { url } = useDecryptedUrl(serverId, attachment, loadsByItself(attachment));
+  const shape = attachment.width && attachment.height ? attachment.width / attachment.height : 1;
   return (
-    <span className="result-thumb">
+    <span className="result-photo" style={{ width: Math.min(220, 180 * shape), aspectRatio: shape }}>
       {attachment.thumb && <img className="shared-tile-thumb" src={attachment.thumb} alt="" draggable={false} />}
       {url && <img className="shared-tile-full" src={url} alt="" draggable={false} />}
     </span>
