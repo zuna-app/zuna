@@ -164,6 +164,9 @@ pub enum Overlay {
     Channel { channel_id: Option<String>, category: Option<String> },
     /// Asking before a channel is deleted, from the channel list's menu.
     DeleteChannel { channel_id: String, name: String },
+    /// Asking before messages are deleted for everyone, from a message's menu or the messages
+    /// picked in a list, whose picking ends with it.
+    DeleteMessages { group_id: String, ids: Vec<String>, list_id: Option<String> },
     /// Asking before an update restarts the app in the middle of a call.
     InstallUpdate,
     /// Asking before this device first contacts YouTube, for a video its room watches together,

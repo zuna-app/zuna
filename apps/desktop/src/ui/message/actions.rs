@@ -146,11 +146,11 @@ pub(in crate::ui) fn menu_entries(message: &MessageView, own: bool, can_act: boo
         // which the app then says.
         entries.push(MenuEntry::separator());
         let (state, group, id) = (state.clone(), group.clone(), id.clone());
-        entries.push(MenuEntry::new(t("common.delete"), "trash", move |_, cx| state.update(cx, |state, cx| state.delete_telegram_message(group.clone(), id.clone(), cx))).danger());
+        entries.push(MenuEntry::new(t("common.delete"), "trash", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::DeleteMessages { group_id: group.clone(), ids: vec![id.clone()], list_id: None }), cx))).danger());
     } else if can_act && (own || (context.is_group && context.is_group_admin)) {
         entries.push(MenuEntry::separator());
         let (state, group, id) = (state.clone(), group.clone(), id.clone());
-        entries.push(MenuEntry::new(t("message.action.deleteForEveryone"), "trash", move |_, cx| state.update(cx, |state, cx| state.act("deleteMessage", vec![json!(group), json!(id)], cx))).danger());
+        entries.push(MenuEntry::new(t("message.action.deleteForEveryone"), "trash", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::DeleteMessages { group_id: group.clone(), ids: vec![id.clone()], list_id: None }), cx))).danger());
     }
     entries
 }

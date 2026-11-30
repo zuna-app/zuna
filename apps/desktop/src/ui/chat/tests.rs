@@ -514,7 +514,8 @@ fn every_messages_menu(cx: &mut TestAppContext) {
             offered.insert(label.clone());
             // Forwarding opens a dialog, after which the test window's right clicks reach no message
             // (a dialog opened and closed any other way does the same), so it's chosen once, last.
-            if label == "Forward" {
+            // Deleting asks first, in a dialog too, which `deleting_asks_first` chooses.
+            if label == "Forward" || label == "Delete for everyone" {
                 continue;
             }
             // Open again for each choice, as each closes it.
@@ -547,8 +548,51 @@ fn every_messages_menu(cx: &mut TestAppContext) {
     }
     assert!(!app.calls_of("toggleReaction").is_empty());
     assert!(!app.calls_of("setPinned").is_empty());
-    assert!(!app.calls_of("deleteMessage").is_empty());
     assert!(!app.calls_of("retryMessage").is_empty());
+}
+
+#[gpui::test]
+fn deleting_asks_first(cx: &mut TestAppContext) {
+    let (app, chat) = open_chat(cx, &World::new("delete-asks"), &format!("user:{BOB}"));
+    app.settle(cx, |state| state.lists.get(DM).is_some_and(|list| list.loaded));
+    app.answer("deleteMessage", |_| Ok(Value::Null));
+    app.answer("deleteMessages", |_| Ok(Value::Null));
+    crate::ui::motion::set_reduced(true);
+    let rows = cx.read(|cx| chat.read(cx).rows.len());
+    let index = (0..rows).rev().find(|index| right_click_row(&app, &chat, cx, *index).iter().any(|label| label == "Delete for everyone")).expect("a message of this account's");
+    let id = cx.read(|cx| chat.read(cx).rows[index].0.clone());
+    right_click_row(&app, &chat, cx, index);
+    assert!(choose(&app, cx, "Delete for everyone"));
+    assert_eq!(app.read(cx, |state| state.overlay.clone()), Some(crate::state::Overlay::DeleteMessages { group_id: DM.into(), ids: vec![id.clone()], list_id: None }));
+    assert!(app.calls_of("deleteMessage").is_empty(), "nothing's deleted before the answer");
+    app.click(cx, "confirm-cancel");
+    assert_eq!(app.read(cx, |state| state.overlay.clone()), None);
+    assert!(app.calls_of("deleteMessage").is_empty());
+
+    app.update(cx, |state, cx| state.set_overlay(Some(crate::state::Overlay::DeleteMessages { group_id: DM.into(), ids: vec![id.clone()], list_id: None }), cx));
+    app.click(cx, "confirm-action");
+    assert_eq!(app.calls_of("deleteMessage"), vec![vec![json!(DM), json!(id)]]);
+    assert_eq!(app.read(cx, |state| state.overlay.clone()), None);
+
+}
+
+/// Apart from `deleting_asks_first`, as a click after a dialog in the test window reaches nothing.
+#[gpui::test]
+fn deleting_picked_messages_asks_first(cx: &mut TestAppContext) {
+    let (app, _) = open_chat(cx, &World::new("delete-picked"), &format!("user:{BOB}"));
+    app.settle(cx, |state| state.lists.get(DM).is_some_and(|list| list.loaded));
+    app.answer("deleteMessages", |_| Ok(Value::Null));
+    crate::ui::motion::set_reduced(true);
+    let id = "m13".to_string();
+    // Picked ones are asked about together, and let go of once deleted.
+    app.update(cx, |state, cx| state.toggle_selected(DM, Some(&id), cx));
+    app.run(cx);
+    app.click(cx, "delete-selection");
+    assert_eq!(app.read(cx, |state| state.overlay.clone()), Some(crate::state::Overlay::DeleteMessages { group_id: DM.into(), ids: vec![id.clone()], list_id: Some(DM.into()) }));
+    assert!(app.calls_of("deleteMessages").is_empty());
+    app.click(cx, "confirm-action");
+    assert_eq!(app.calls_of("deleteMessages"), vec![vec![json!(DM), json!([id])]]);
+    assert!(app.read(cx, |state| state.selection.is_none()));
 }
 
 #[gpui::test]

@@ -199,10 +199,8 @@ impl ChatView {
             let (ids, group, list_id) = (picked_ids.clone(), group.clone(), list_id.clone());
             cx.listener(move |view, _, _, cx| {
                 let Some(group_id) = group.clone() else { return };
-                view.state.update(cx, |state, cx| {
-                    state.act("deleteMessages", vec![json!(group_id), json!(ids)], cx);
-                    state.toggle_selected(&list_id, None, cx);
-                });
+                let overlay = crate::state::Overlay::DeleteMessages { group_id, ids: ids.clone(), list_id: Some(list_id.clone()) };
+                view.state.update(cx, |state, cx| state.set_overlay(Some(overlay), cx));
             })
         };
         div()

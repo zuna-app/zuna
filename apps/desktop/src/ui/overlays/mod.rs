@@ -56,6 +56,7 @@ pub fn open(overlay: &Overlay, state: Entity<AppState>, window: &mut Window, cx:
         Overlay::AddMembers { group_id } => cx.new(|cx| Dialog::new(state, DialogKind::AddMembers(group_id), window, cx)).into(),
         Overlay::Channel { channel_id, category } => cx.new(|cx| Dialog::new(state, DialogKind::Channel { channel_id, kind: category }, window, cx)).into(),
         Overlay::DeleteChannel { channel_id, name } => cx.new(|cx| Dialog::new(state, DialogKind::DeleteChannel { channel_id, name }, window, cx)).into(),
+        Overlay::DeleteMessages { group_id, ids, list_id } => cx.new(|cx| Dialog::new(state, DialogKind::DeleteMessages { group_id, ids, list_id }, window, cx)).into(),
         Overlay::Settings { .. } | Overlay::ServerSettings { .. } => return None,
         Overlay::ScreenPicker => cx.new(|cx| super::screen_picker::ScreenPicker::new(state, window, cx)).into(),
         Overlay::Plugin(handle) => cx.new(|cx| super::plugins::dialog::PluginDialog::new(state, handle, window, cx)).into(),
@@ -136,6 +137,8 @@ enum DialogKind {
     Channel { channel_id: Option<String>, kind: Option<String> },
     /// Only the question before a channel is deleted, as the channel list's menu asks it.
     DeleteChannel { channel_id: String, name: String },
+    /// Only the question before messages are deleted for everyone.
+    DeleteMessages { group_id: String, ids: Vec<String>, list_id: Option<String> },
     WatchConsent { then_link: bool },
     WatchLink,
     Proxy,
@@ -300,7 +303,7 @@ impl Dialog {
             people_search.focus_handle(cx).focus(window, cx);
         }
         let focus = cx.focus_handle();
-        if matches!(kind, DialogKind::MoveVoice(_) | DialogKind::InstallUpdate | DialogKind::WatchConsent { .. } | DialogKind::DeleteChannel { .. }) {
+        if matches!(kind, DialogKind::MoveVoice(_) | DialogKind::InstallUpdate | DialogKind::WatchConsent { .. } | DialogKind::DeleteChannel { .. } | DialogKind::DeleteMessages { .. }) {
             window.focus(&focus, cx);
         }
         let deleting_channel = match &kind {
@@ -335,6 +338,50 @@ impl Dialog {
             }
         })
         .detach();
+    }
+
+    /// Asks before messages are deleted for everyone, as iOS does; on Telegram, before one is
+    /// deleted as Telegram allows, for everyone or for this account alone.
+    fn delete_messages_question(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let DialogKind::DeleteMessages { ids, .. } = &self.kind else { return None };
+        let telegram = self.state.read(cx).active_server.as_deref() == Some(crate::telegram::SERVER_ID);
+        let (title, text) = match (telegram, ids.len()) {
+            (true, 1) => (t("common.delete").to_string(), t("message.delete.confirmTelegram").to_string()),
+            (true, count) => (t("common.delete").to_string(), tr!("message.delete.confirmManyTelegram", count = count)),
+            (false, 1) => (t("message.action.deleteForEveryone").to_string(), t("message.delete.confirm").to_string()),
+            (false, count) => (t("message.action.deleteForEveryone").to_string(), tr!("message.delete.confirmMany", count = count)),
+        };
+        let (cancel, delete) = (cx.entity().downgrade(), cx.entity().downgrade());
+        Some(confirm(
+            title,
+            &t("common.delete"),
+            text,
+            move |_, cx| {
+                cancel.update(cx, |dialog, cx| dialog.close(cx)).ok();
+            },
+            move |_, cx| {
+                delete.update(cx, |dialog, cx| dialog.delete_messages(cx)).ok();
+            },
+            cx,
+        ))
+    }
+
+    fn delete_messages(&mut self, cx: &mut Context<Self>) {
+        let DialogKind::DeleteMessages { group_id, ids, list_id } = &self.kind else { return };
+        let (group_id, ids, list_id) = (group_id.clone(), ids.clone(), list_id.clone());
+        self.state.update(cx, |state, cx| {
+            state.set_overlay(None, cx);
+            if let Some(list_id) = &list_id {
+                state.toggle_selected(list_id, None, cx);
+            }
+            if state.active_server.as_deref() == Some(crate::telegram::SERVER_ID) && ids.len() == 1 {
+                state.delete_telegram_message(group_id, ids[0].clone(), cx);
+            } else if list_id.is_some() {
+                state.act("deleteMessages", vec![json!(group_id), json!(ids)], cx);
+            } else if let Some(id) = ids.first() {
+                state.act("deleteMessage", vec![json!(group_id), json!(id)], cx);
+            }
+        });
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -671,7 +718,7 @@ impl Render for Dialog {
                 self.channel(channel_id, cx)
             }
             // Nothing but the question, which this holds focus under, for Escape.
-            DialogKind::DeleteChannel { .. } => div()
+            DialogKind::DeleteChannel { .. } | DialogKind::DeleteMessages { .. } => div()
                 .absolute()
                 .inset_0()
                 .track_focus(&self.focus)
@@ -686,7 +733,7 @@ impl Render for Dialog {
                 self.forward(server_id, group_id, ids, cx)
             }
         };
-        match self.bot_question(cx).or_else(|| self.delete_channel_question(cx)) {
+        match self.bot_question(cx).or_else(|| self.delete_channel_question(cx)).or_else(|| self.delete_messages_question(cx)) {
             Some(question) => div().absolute().inset_0().child(dialog).child(question).into_any_element(),
             None => dialog,
         }
