@@ -156,6 +156,8 @@ pub struct Root {
     toast_list: Vec<(crate::state::Toast, Option<std::time::Instant>)>,
     /// The server in the rail under the pointer, whose pill grows and icon brightens.
     rail_hovered: Option<String>,
+    /// The server being dragged to another place on the rail.
+    rail_dragging: Option<String>,
     /// While the sidebar is being resized: where the pointer started, the width then, and now.
     resizing: Option<(f32, f32, f32)>,
     menu: Entity<menu::MenuLayer>,
@@ -215,7 +217,7 @@ impl Root {
             root.update(cx, |root, cx| root.key_with_selection(&event.keystroke, window, cx)).ok();
         })
         .detach();
-        Root { state, onboarding, unlock: None, conversations, chat: None, stage: None, voice, settings: None, overlay: None, closing: None, settings_closing: None, toast_list: Vec::new(), rail_hovered: None, resizing: None, menu, picker, focus, covered: false, prompt_focus: cx.focus_handle(), prompting: false }
+        Root { state, onboarding, unlock: None, conversations, chat: None, stage: None, voice, settings: None, overlay: None, closing: None, settings_closing: None, toast_list: Vec::new(), rail_hovered: None, rail_dragging: None, resizing: None, menu, picker, focus, covered: false, prompt_focus: cx.focus_handle(), prompting: false }
     }
 
 }

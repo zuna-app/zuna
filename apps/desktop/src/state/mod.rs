@@ -541,6 +541,28 @@ impl AppState {
 
     /// Calls a method of the active server's session, showing a failure as a toast.
     /// An opened backup is only read: whatever would change something isn't asked of it.
+    /// Moves the server being dragged on the rail to where another is, once the pointer is past
+    /// that one's middle the way it's going, as motion's `Reorder` moves the web's rail.
+    pub fn drag_server_over(&mut self, dragged: &str, target: &str, past_middle: f32, cx: &mut Context<Self>) {
+        let (Some(from), Some(to)) = (self.order.iter().position(|id| id == dragged), self.order.iter().position(|id| id == target)) else { return };
+        if from == to || (from < to && past_middle < 0.) || (from > to && past_middle > 0.) {
+            return;
+        }
+        let moved = self.order.remove(from);
+        self.order.insert(to, moved);
+        cx.notify();
+    }
+
+    /// Keeps the rail's order, as `saveServerOrder` does once a server is let go of.
+    pub fn save_server_order(&mut self, cx: &mut Context<Self>) {
+        let order = self.order.clone();
+        self.call(None, "reorderServers", vec![json!(order)], cx, |state, result, cx| {
+            if result.is_err() {
+                state.toast(crate::i18n::t("servers.orderNotSaved"), ToastKind::Error, cx);
+            }
+        });
+    }
+
     pub fn act(&self, method: &str, args: Vec<Value>, cx: &mut Context<Self>) {
         let Some(server) = self.active_server.clone() else { return };
         if server.starts_with(ARCHIVE_PREFIX) {

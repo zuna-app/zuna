@@ -163,9 +163,28 @@ impl Root {
             let hover_id = id.clone();
             let select_state = state_entity.clone();
             let select_id = id.clone();
+            let dragging = self.rail_dragging.as_deref() == Some(id.as_str());
+            let drag = ServerDrag { id: id.clone(), name: server.name.clone(), seed: if server.telegram || archived.is_some() { id.clone() } else { server.url.clone() }, image: icon_image.clone() };
+            let (over_state, target) = (state_entity.clone(), id.clone());
             list = list.child(
                 div()
                     .id(gpui::ElementId::Name(format!("rail-item-{id}").into()))
+                    // Dragged over, the server dragged takes this one's place once the pointer
+                    // is past its middle, and the others make way, as on the web.
+                    .on_drag_move(cx.listener(move |root, event: &gpui::DragMoveEvent<ServerDrag>, _, cx| {
+                        let position = event.event.position;
+                        if !event.bounds.contains(&position) {
+                            return;
+                        }
+                        let dragged = event.drag(cx).id.clone();
+                        if root.rail_dragging.as_deref() != Some(dragged.as_str()) {
+                            root.rail_dragging = Some(dragged.clone());
+                            cx.notify();
+                        }
+                        let past_middle = f32::from(position.y - event.bounds.center().y);
+                        over_state.update(cx, |state, cx| state.drag_server_over(&dragged, &target, past_middle, cx));
+                    }))
+                    .when(dragging, |el| el.opacity(0.4))
                     .group(group.clone())
                     .relative()
                     .w_full()
@@ -201,6 +220,7 @@ impl Root {
                                 Side::Right,
                             )
                             .on_click(move |_, _, cx| select_state.update(cx, |state, cx| state.select_server(&select_id, cx)))
+                            .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                             // Telegram's picture can be one the person chose, and put back.
                             .when(server.telegram, |button| {
                                 let (state, custom) = (state_entity.clone(), telegram_icon.is_some());
@@ -385,8 +405,53 @@ impl Root {
             .bg(theme.bg0)
             .border_r_1()
             .border_color(theme.line)
-            .child(div().id("rail-list").flex_1().min_h_0().w_full().overflow_y_scroll().child(list))
+            .child(
+                div()
+                    .id("rail-list")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    // A dragged server stays where it was dragged to, wherever it's let go of.
+                    .on_drop(cx.listener(|root, _: &ServerDrag, _, cx| root.drop_server(cx)))
+                    .on_mouse_up_out(
+                        gpui::MouseButton::Left,
+                        cx.listener(|root, _, _, cx| {
+                            if root.rail_dragging.is_some() {
+                                root.drop_server(cx);
+                            }
+                        }),
+                    )
+                    .child(list),
+            )
             .child(footer)
+    }
+}
+
+impl Root {
+    /// Keeps the order a server was dragged into once it's let go of.
+    pub(super) fn drop_server(&mut self, cx: &mut Context<Self>) {
+        if self.rail_dragging.take().is_none() {
+            return;
+        }
+        cx.notify();
+        self.state.update(cx, |state, cx| state.save_server_order(cx));
+    }
+}
+
+/// A server being dragged to another place on the rail, and its icon, which follows the mouse.
+#[derive(Clone)]
+pub(super) struct ServerDrag {
+    pub(super) id: String,
+    name: String,
+    seed: String,
+    image: Option<std::sync::Arc<gpui::Image>>,
+}
+
+impl Render for ServerDrag {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme(cx);
+        div().rounded(RADIUS_L).shadow(shadow_m()).child(avatar(AvatarProps { name: self.name.clone(), seed: self.seed.clone(), image: self.image.clone(), size: 42., online: false, rounded: true, dot_border: theme.bg0 }, cx))
     }
 }
 
@@ -406,5 +471,52 @@ pub(super) fn telegram_icon_view(image: Option<std::sync::Arc<gpui::Image>>, siz
             .bg(theme.bg3)
             .child(gpui::svg().path("icons/messages-square.svg").size(px(size / 2.)).text_color(theme.text1))
             .into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{TestAppContext, VisualTestContext};
+    use serde_json::{Value, json};
+
+    use crate::testing::{App as Running, World};
+
+    #[gpui::test]
+    fn servers_are_dragged_into_another_order(cx: &mut TestAppContext) {
+        crate::ui::motion::set_reduced(true);
+        let app = Running::open(cx, &World::new("rail-drag"));
+        app.answer("reorderServers", |_| Ok(Value::Null));
+        app.settle(cx, |state| state.order.len() >= 2);
+        let order = app.read(cx, |state| state.order.clone());
+        // Dragged as the channels are in their test, since a simulated drag starts none here:
+        // over the second, not yet past its middle, then past it.
+        app.update(cx, |state, cx| state.drag_server_over(&order[0], &order[1], -5., cx));
+        assert_eq!(app.read(cx, |state| state.order.clone()), order, "nothing moves before the middle");
+        app.update(cx, |state, cx| state.drag_server_over(&order[0], &order[1], 5., cx));
+        let mut moved = order.clone();
+        moved.swap(0, 1);
+        assert_eq!(app.read(cx, |state| state.order.clone()), moved, "the second makes way");
+        // Back over where it was, past the middle the other way.
+        app.update(cx, |state, cx| state.drag_server_over(&order[0], &order[1], 5., cx));
+        assert_eq!(app.read(cx, |state| state.order.clone()), moved, "past the middle the way it isn't going, it stays");
+        assert!(app.calls_of("reorderServers").is_empty(), "kept only once it's let go of");
+        // Let go of, the order is kept, once.
+        app.window
+            .update(cx, |root, _, cx| {
+                root.rail_dragging = Some(order[0].clone());
+                root.drop_server(cx);
+                root.drop_server(cx);
+            })
+            .unwrap();
+        app.run(cx);
+        assert_eq!(app.calls_of("reorderServers"), vec![vec![json!(moved)]]);
+        // One that can't be kept says so.
+        app.answer("reorderServers", |_| Err(crate::testing::refused("No.")));
+        app.update(cx, |state, cx| state.save_server_order(cx));
+        app.run(cx);
+        assert!(app.toasts(cx).contains(&"Couldn't save the order of your servers.".to_string()));
+        // Every icon on the rail can be dragged, which needs it drawn.
+        let selector: &'static str = Box::leak(format!("rail-button-{}", moved[0]).into_boxed_str());
+        assert!(VisualTestContext::from_window(app.window.into(), cx).debug_bounds(selector).is_some());
     }
 }
