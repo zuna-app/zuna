@@ -317,6 +317,25 @@ fn answering_and_editing_from_the_box(cx: &mut TestAppContext) {
     type_in(&app, cx, "draft");
     keys(&app, cx, "up");
     assert!(app.read(cx, |state| !state.editing.contains_key(DM)));
+
+    // What was being written, and what it answered, wait aside while a message is edited, and
+    // come back once the edit is let go or saved, as on iOS.
+    let own = app.read(cx, |state| state.lists[DM].items.iter().find(|message| message.id == "m13").cloned().unwrap());
+    app.update(cx, |state, cx| state.set_reply(DM, Some(first.clone()), cx));
+    app.update(cx, |state, cx| state.set_editing(DM, Some(own.clone()), cx));
+    app.run(cx);
+    assert_eq!(typed(&chat, cx), "Pinned and :Kappa:");
+    assert!(app.read(cx, |state| !state.reply_to.contains_key(DM)));
+    keys(&app, cx, "escape");
+    assert_eq!(typed(&chat, cx), "draft");
+    assert_eq!(app.read(cx, |state| state.reply_to.get(DM).map(|message| message.id.clone())), Some("m01".to_string()));
+    app.update(cx, |state, cx| state.set_editing(DM, Some(own.clone()), cx));
+    app.run(cx);
+    type_in(&app, cx, "!");
+    keys(&app, cx, "enter");
+    assert_eq!(app.calls_of("editMessage").len(), 2);
+    assert_eq!(typed(&chat, cx), "draft");
+    assert_eq!(app.read(cx, |state| state.reply_to.get(DM).map(|message| message.id.clone())), Some("m01".to_string()));
 }
 
 #[gpui::test]
@@ -479,6 +498,9 @@ fn right_click_row(app: &App, chat: &Entity<ChatView>, cx: &mut TestAppContext, 
     // Jumped to, as a reply's quote or a search result does, which brings it into view.
     let id = cx.read(|cx| chat.read(cx).rows[index].0.clone());
     app.update(cx, |state, cx| state.jump_to_message(DM, &id, cx));
+    // Drawn again where the jump put it, so its bounds are this frame's.
+    cx.update(|cx| app.window.update(cx, |_, window, _| window.refresh()).unwrap());
+    app.run(cx);
     let Some(point) = cx.read(|cx| chat.read(cx).row_bounds.borrow().get(&index).map(|bounds| bounds.center())) else { return Vec::new() };
     let mut window = VisualTestContext::from_window(app.window.into(), cx);
     // The pointer comes to it first, so the window knows what's under it.

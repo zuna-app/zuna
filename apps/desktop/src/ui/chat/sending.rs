@@ -167,9 +167,6 @@ impl ChatView {
                         cx.notify();
                     }
                 });
-                if editing {
-                    self.composer.update(cx, |input, cx| input.set_text("", cx));
-                }
             }
             InputEvent::Tab if !self.suggestions.is_empty() => {
                 self.apply_suggestion(self.selected.unwrap_or(0), cx);
@@ -575,8 +572,8 @@ impl ChatView {
                 let args = vec![json!(editing.group_id), json!(editing.id), json!(value), json!(emotes), json!(mentions)];
                 self.state.update(cx, |state, cx| state.act("editMessage", args, cx));
             }
+            // What was written before the edit comes back as the chat draws again.
             self.state.update(cx, |state, cx| state.set_editing(&list_id, None, cx));
-            self.composer.update(cx, |input, cx| input.set_text("", cx));
             return;
         }
         // What's written stays until it may go.
@@ -691,13 +688,25 @@ impl ChatView {
     /// message's text, with the caret at its end, and focus, however the editing began.
     pub(super) fn sync_composer_editing(&mut self, conversation: &ConversationView, window: &mut Window, cx: &mut Context<Self>) {
         let editing = if conversation.kind == "channel" { None } else { self.state.read(cx).editing.get(&conversation.list_id()).cloned() };
+        let list_id = conversation.list_id();
         match editing {
             Some(message) if self.composer_editing.as_deref() != Some(message.id.as_str()) => {
+                // What was written goes aside as the first edit starts, and not again for another
+                // in its place, or as the chat opens again in the middle of one.
+                if !self.state.read(cx).draft_before_edit.contains_key(&list_id) {
+                    let aside = (self.composer_markup(cx), self.dismissed_link.clone());
+                    self.state.update(cx, |state, _| state.draft_before_edit.insert(list_id.clone(), aside));
+                }
                 self.composer_editing = Some(message.id.clone());
                 self.set_composer(message.text.clone(), cx);
                 self.composer.focus_handle(cx).focus(window, cx);
             }
-            None if self.composer_editing.is_some() => self.composer_editing = None,
+            None if self.composer_editing.is_some() => {
+                self.composer_editing = None;
+                let (draft, dismissed) = self.state.update(cx, |state, _| state.draft_before_edit.remove(&list_id)).unwrap_or_default();
+                self.set_composer(draft, cx);
+                self.dismissed_link = dismissed;
+            }
             _ => {}
         }
     }

@@ -127,7 +127,6 @@ impl ChatView {
                 if !plain.is_empty() { plain } else { context.attachments.first().map(|a| a.name.clone()).unwrap_or_else(|| t("message.reply.attachment").into()) }
             };
             let state = self.state.clone();
-            let composer = self.composer.clone();
             let is_editing = editing.is_some();
             let list = list_id.clone();
             area = area.child(
@@ -158,9 +157,6 @@ impl ChatView {
                                     state.set_reply(&list, None, cx);
                                 }
                             });
-                            if is_editing {
-                                composer.update(cx, |input, cx| input.set_text("", cx));
-                            }
                         })),
                 )
                 .enter("composer-context", Enter::Fade, 100),

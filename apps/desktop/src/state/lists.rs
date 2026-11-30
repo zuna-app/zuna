@@ -230,6 +230,7 @@ impl AppState {
         match message {
             Some(message) => {
                 self.editing.remove(list_id);
+                self.reply_before_edit.remove(list_id);
                 self.reply_to.insert(list_id.to_string(), message);
             }
             None => {
@@ -242,11 +243,23 @@ impl AppState {
     pub fn set_editing(&mut self, list_id: &str, message: Option<MessageView>, cx: &mut Context<Self>) {
         match message {
             Some(message) => {
-                self.reply_to.remove(list_id);
+                // Only as the first edit starts: a second in its place keeps what the first set
+                // aside. The message box sets its draft aside as it takes the message's text.
+                if !self.editing.contains_key(list_id) {
+                    self.draft_before_edit.remove(list_id);
+                    match self.reply_to.remove(list_id) {
+                        Some(reply) => self.reply_before_edit.insert(list_id.to_string(), reply),
+                        None => self.reply_before_edit.remove(list_id),
+                    };
+                }
                 self.editing.insert(list_id.to_string(), message);
             }
             None => {
-                self.editing.remove(list_id);
+                if self.editing.remove(list_id).is_some()
+                    && let Some(reply) = self.reply_before_edit.remove(list_id)
+                {
+                    self.reply_to.insert(list_id.to_string(), reply);
+                }
             }
         }
         cx.notify();

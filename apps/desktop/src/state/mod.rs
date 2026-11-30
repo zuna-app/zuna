@@ -351,6 +351,11 @@ pub struct AppState {
     /// Notified while something plays, in place of the whole state, so only the chat draws again.
     pub media_clock: Entity<MediaClock>,
     pub editing: HashMap<String, MessageView>,
+    /// What was being written in a list's message box when an edit started there, its markup and
+    /// the link whose preview was let go, back in the box once the edit is saved or let go, as on iOS.
+    pub draft_before_edit: HashMap<String, (String, Option<String>)>,
+    /// The message being answered when an edit started, answered again once it ends.
+    pub reply_before_edit: HashMap<String, MessageView>,
     /// A message to scroll to and highlight: (groupId, messageId, nonce).
     pub jump_target: Option<(String, String, u64)>,
     pub pictures: HashMap<String, Picture>,
@@ -497,6 +502,8 @@ impl AppState {
             media_tick: None,
             media_clock: cx.new(|_| MediaClock),
             editing: HashMap::new(),
+            draft_before_edit: HashMap::new(),
+            reply_before_edit: HashMap::new(),
             jump_target: None,
             pictures: HashMap::new(),
             pending: HashSet::new(),
@@ -774,6 +781,8 @@ impl AppState {
             self.lists.retain(|id, _| !lists.contains(id));
             self.reply_to.retain(|id, _| !lists.contains(id));
             self.editing.retain(|id, _| !lists.contains(id));
+            self.draft_before_edit.retain(|id, _| !lists.contains(id));
+            self.reply_before_edit.retain(|id, _| !lists.contains(id));
             self.drafts.retain(|key, _| !keys.contains(key));
         }
         self.servers.remove(server_id);
