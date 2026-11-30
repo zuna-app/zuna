@@ -245,7 +245,12 @@ impl VideoPlayer {
                 self.start(0., cx);
                 return None;
             }
+            // At its end, so playing it again starts over. Its last frame shows one frame before
+            // its length, and the length is its sound's, which runs on past the picture, as
+            // Windows decodes AAC's priming with it, so where the clock stopped isn't the end.
             self.playing = false;
+            self.position = self.position.max(self.length());
+            self.from = self.position;
             player::stop(&self.key);
             cx.notify();
             return None;
@@ -549,5 +554,34 @@ impl Render for VideoPlayer {
                     }),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn played_to_its_end_it_plays_again_from_the_start(cx: &mut gpui::TestAppContext) {
+        // No sound, so nothing is heard, and a file that can't be read, so its pictures end at once.
+        let source = VideoSource { server_id: "s".into(), list_id: "g".into(), attachment: Attachment::default() };
+        let path = std::env::temp_dir().join(format!("zuna-video-end-{}.mp4", std::process::id()));
+        let player = cx.new(|cx| VideoPlayer::new("video-end".into(), path, false, 10., None, source, cx));
+        // Its last frame came a little before its length, as a video's does.
+        player.update(cx, |player, _| {
+            player.from = 9.9;
+            player.origin = Instant::now();
+        });
+        for _ in 0..200 {
+            if !player.update(cx, |player, cx| player.tick(cx).is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!cx.read(|cx| player.read(cx).is_playing()), "it ended");
+        assert_eq!(cx.read(|cx| player.read(cx).position()), 10., "at its end");
+        player.update(cx, |player, cx| player.toggle_pause(cx));
+        assert!(cx.read(|cx| player.read(cx).is_playing()));
+        assert_eq!(cx.read(|cx| player.read(cx).position()), 0., "from the start, not its last moment");
     }
 }
