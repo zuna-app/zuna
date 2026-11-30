@@ -95,6 +95,9 @@ public final class CoreRuntime: @unchecked Sendable {
     /// Calls' pushes that came before the bridge was made.
     private var telegramCallPushes: [(payload: String, done: @Sendable (Bool) -> Void)] = []
     private var timers: [Int: DispatchSourceTimer] = [:]
+    /// The files `fileCreate` made that are still being written, the only ones `fileAppend` and
+    /// `fileDone` touch, each with its handle, kept open until it's done.
+    private var writing: [String: FileHandle] = [:]
     private var channels: [Int: Channel] = [:]
     private var nextChannel = 1
 
@@ -402,6 +405,41 @@ public final class CoreRuntime: @unchecked Sendable {
             return JSValue(object: url.path, in: context)
         }
         host.setObject(fileAssemble, forKeyedSubscript: "fileAssemble" as NSString)
+
+        // A file written a part at a time, as a backup is (docs/BACKUPS_PLAN.md): made empty in the
+        // protected cache, and only ever added to or removed by the core while it's being written.
+        let fileCreate: @convention(block) (String) -> JSValue = { [unowned self] fileExtension in
+            let context = JSContext.current()!
+            let kept = String(fileExtension.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII }.prefix(16))
+            let url = options.cacheDirectory.appendingPathComponent("\(UUID().uuidString).\(kept.isEmpty ? "bin" : kept)")
+            guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.complete]),
+                  let handle = FileHandle(forWritingAtPath: url.path) else {
+                return throwError("Couldn't make a file to write.", in: context)
+            }
+            writing[url.path] = handle
+            return JSValue(object: url.path, in: context)
+        }
+        host.setObject(fileCreate, forKeyedSubscript: "fileCreate" as NSString)
+
+        let fileAppend: @convention(block) (String, JSValue) -> JSValue = { [unowned self] path, bytes in
+            let context = JSContext.current()!
+            guard let handle = writing[path] else { return throwError("Couldn't write to a file: it isn't one being written.", in: context) }
+            do {
+                if let data = JSBytes.read(bytes) { try handle.write(contentsOf: data) }
+            } catch {
+                return throwError("Couldn't write to a file: \(error.localizedDescription)", in: context)
+            }
+            return JSValue(undefinedIn: context)
+        }
+        host.setObject(fileAppend, forKeyedSubscript: "fileAppend" as NSString)
+
+        // Ends a file's writing: `keep` leaves it for the app, and otherwise it goes.
+        let fileDone: @convention(block) (String, Bool) -> Void = { [unowned self] path, keep in
+            guard let handle = writing.removeValue(forKey: path) else { return }
+            try? handle.close()
+            if !keep { try? FileManager.default.removeItem(atPath: path) }
+        }
+        host.setObject(fileDone, forKeyedSubscript: "fileDone" as NSString)
     }
 
     /// A linked Telegram account's engine: started, asked and stopped by the core's adapter,

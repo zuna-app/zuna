@@ -48,19 +48,16 @@ export const nativeFiles: FileAdapter = {
     const path = __zunaHost.fileAssemble(parts, EXTENSIONS[mime] ?? "bin");
     return new NativeFile(path, mime) as unknown as Blob;
   },
-};
-
-// A file written a part at a time, where the host can, which the core then makes backups with.
-if (__zunaHost.fileCreate && __zunaHost.fileAppend && __zunaHost.fileDone) {
-  nativeFiles.sink = async (extension, mime): Promise<FileSink> => {
-    const path = __zunaHost.fileCreate!(extension);
+  /** A file written a part at a time, which the core makes backups with. */
+  sink: async (extension, mime): Promise<FileSink> => {
+    const path = __zunaHost.fileCreate(extension);
     return {
-      append: async (bytes) => __zunaHost.fileAppend!(path, bytes),
+      append: async (bytes) => __zunaHost.fileAppend(path, bytes),
       finish: async () => {
-        __zunaHost.fileDone!(path, true);
+        __zunaHost.fileDone(path, true);
         return new NativeFile(path, mime) as unknown as Blob;
       },
-      abort: async () => __zunaHost.fileDone!(path, false),
+      abort: async () => __zunaHost.fileDone(path, false),
     };
-  };
-}
+  },
+};

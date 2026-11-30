@@ -94,6 +94,26 @@ final class CoreRuntimeTests: XCTestCase {
         XCTAssertTrue(path.hasSuffix(".bin"), path)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), Data([1, 2, 3]))
 
+        // A file written a part at a time, as a backup is, which only ever takes what the host made.
+        let written = await evaluate("""
+            const H = __zunaHost, out = [];
+            const written = H.fileCreate('zuna/backup');
+            H.fileAppend(written, new Uint8Array([1, 2]));
+            H.fileAppend(written, new Uint8Array([3]));
+            out.push(written.endsWith('.zunabackup'), H.fileSize(written), H.fileRead(written, 0, 9).join(','));
+            H.fileDone(written, true);
+            try { H.fileAppend(written, new Uint8Array([4])); out.push('appended') } catch (error) { out.push('done') }
+            out.push(H.fileSize(written));
+            try { H.fileAppend('\(path)', new Uint8Array([4])); out.push('appended') } catch (error) { out.push('not made here') }
+            const dropped = H.fileCreate('');
+            H.fileAppend(dropped, new Uint8Array([5]));
+            H.fileDone(dropped, false);
+            out.push(dropped.endsWith('.bin'), H.fileSize(dropped), written.startsWith('\(runtime.options.cacheDirectory.path)'));
+            out.join('|')
+            """)
+        XCTAssertEqual(written, "true|3|1,2,3|done|3|not made here|true|0|true")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), Data([1, 2, 3]))
+
         // The cache is emptied each time the core starts again.
         let again = try CoreRuntime(options: runtime.options)
         try await again.start()
