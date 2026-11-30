@@ -1,6 +1,10 @@
 # Encrypted backups, on the desktop and the iPhone: plan
 
-This is the plan for whoever builds it, written on 2026-11-30 from a reading of the code, with nothing built and nothing run. Where it says "check", it wasn't.
+This is the plan for whoever builds it, written on 2026-11-30 from a reading of the code. Where it says "check", it wasn't.
+
+## Where it stands
+
+Steps 1 to 5 of "Order" were built on 2026-11-30, and run on Linux alone: the format, export and archives in the core, the desktop host's natives, and the desktop's interface, with the docs of step 7 that concern them. Windows and macOS weren't built. Step 6, the iPhone's interface, and `ZunaHost`'s natives are a Known gap in `.agents/FEATURE_PARITY.md`. Where the code turned out to disagree with this plan, the plan below says what was built instead, marked **Built:**.
 
 ## What it is
 
@@ -69,7 +73,7 @@ frames                             u32 length, then stream_seal(...) of up to 1 
 - **The key.** `backup key` is the 32 random bytes shown as the key, or `Argon2id(NFKC(password), salt)` at an account's cost (`DEFAULT_KDF`: 64 MiB, 3 passes), with a password as long as an account's has to be (`MIN_PASSWORD`, 8, which each app holds, in `apps/desktop/src/format.rs` on the desktop: the core checks it too for a backup, as the file is all that guards it). `frame key = HKDF-SHA-256(backup key, salt = SHA-256(magic || length || header), "zuna backup v1")`, so a changed header gives a key that opens nothing.
 - **Frames** are `stream_seal(frame key, prefix, index, last, plaintext)`, the STREAM construction files in chats already use (`crypto/src/primitives.rs`), with the index counting up from 0 and `last` on the final frame. A frame moved, dropped, repeated or cut off the end doesn't open. A reader refuses a length over 2 MiB before reading it.
 - **A frame's first byte is its kind.** `0`: records, as length-prefixed JSON, any number of them. `1`: one chunk of one file, `file id`, `chunk index`, then the chunk as the server holds it.
-- **Records, in order:** `meta` first (the backup's own random id, the server, the account, when, the app's version, whether files are in, and how much of each conversation the device held: "Making one"), then `user`s, `group`s, each group's `message`s by sequence number, and a `file` for each file whose chunks follow, with its size and chunk count.
+- **Records, in order:** `meta` first (the backup's own random id, the server, the account, when, the app's version, whether files are in, and how much of each conversation the device held: "Making one"), then `user`s, `group`s, each group's `message`s by sequence number, and a `file` for each file whose chunks follow, with its size and chunk count. **Built:** a `file` has no size, which is only known once its chunks are written, and how many files the server no longer had goes in a `missing` record at the end, for the same reason (`packages/core/src/backup/records.ts`).
 - **Nothing new in `crypto/`:** Argon2id, HKDF, SHA-256 and STREAM are all bound for every host already.
 
 **Versions.** `v` goes up with any change a reader of the old one couldn't follow. A backup is kept for years, so from the first stable release that carries this, every version ever written stays readable, with a file of each kept in `packages/core/test/fixtures/backup/`. Before that release, "No backward compatibility until the first stable release" holds, and a nightly's backups may stop opening.
@@ -80,26 +84,26 @@ frames                             u32 length, then stream_seal(...) of up to 1 
 
 1. **Catch up first.** A device holds a conversation's whole history only once its feed is read to the end (`syncedSeq` against `group.seq`, as `searchCoverage` counts). Export reads every group's feed to its end before it writes, and says how far along it is.
 2. **A server that can't be reached, or a signed-out one,** is exported as the device has it. `meta` says how much of each conversation that was, and the app says so before writing and in the archive.
-3. **One read transaction's view** of the database for the records, so a message that comes during the export is whole or absent.
+3. **One read transaction's view** of the database for the records, so a message that comes during the export is whole or absent. **Built:** each conversation's messages are read a page of 500 at a time, by sequence number and row, as a transaction can't be held open across the writes to the sink, which every other write would wait on. A message is still whole or absent, as each row is read at once.
 4. **Files** are fetched as chunks (`api` as `downloadChunk` does, without opening them) and written as they come, one frame each. One the server no longer has is left out and counted.
 5. **Written through a sink** the host gives, a part at a time: a new file in the app's protected cache, which the app then moves to where the person chose. `FileAdapter` gains `sink?()`, with `append(bytes)`, `finish()` and `abort()`; a host without one, as the web's `blobFiles`, has no export.
-6. **Progress and the end** come as `CoreEvent`s (`backup-progress`), and cancelling removes the partial file.
+6. **Progress and the end** come as `CoreEvent`s (`backup-progress`), and cancelling removes the partial file. **Built:** the event is `backup_progress`, with the `job` the app named, which `cancelBackup(job)` takes. `ZunaClient.newBackupKey()` makes the key the app shows, `backupEstimate(serverId)` says how much there is before it's made, and blocked people's messages are left out, as the archive keeps no list of whom: the person chose not to see them.
 
-**What a host adds:** `fileCreate(extension)` and `fileAppend(path, bytes)` beside `fileAssemble` in `apps/ios/core-bundle/src/natives.d.ts`, in `ZunaHost` and in `apps/desktop/src/host/runtime.rs`, both only for paths the host itself made.
+**What a host adds:** `fileCreate(extension)` and `fileAppend(path, bytes)` beside `fileAssemble` in `apps/ios/core-bundle/src/natives.d.ts`, in `ZunaHost` and in `apps/desktop/src/host/runtime.rs`, both only for paths the host itself made. **Built:** and `fileDone(path, keep)`, which ends a file's writing and removes it unless it's kept, as a cancelled or failed backup leaves nothing. The three are optional in `natives.d.ts`, and the shared `files.ts` gives a sink only where the host has them, which the desktop's does and `ZunaHost` doesn't yet.
 
 ## Opening one
 
 `ZunaClient.openBackup(source, secret)`, where `source` is the file as `FileAdapter.read` reads any file.
 
-1. The app copies the chosen file into its own data first (`archives/<random>.zunabackup`), as the archive goes on reading it. On the iPhone that's in the App Group, protected and left out of the phone's backups as the databases are: check.
+1. The app copies the chosen file into its own data first (`archives/<random>.zunabackup`), as the archive goes on reading it. On the iPhone that's in the App Group, protected and left out of the phone's backups as the databases are: check. **Built:** no copy is kept, and the file is read where it is, once: each file's chunks go into the archive's database with the rest (see 3), as the core has no way to keep a reference to a file across restarts on every host (`FileAdapter` deals in blobs), and an archive then needs nothing outside its database.
 2. The core reads the header, makes the key, and opens the first frame. A wrong key or password is said there, and nothing is kept.
-3. **One pass over every frame.** Records go into a database of the archive's own (`archive-<id>` through `DbProvider`), sealed with a key from the device key as a server's is (`serverKey`, `sealLocal`), so a device password and the iPhone's lock cover it. Each file chunk's offset and length is noted, and the chunk stays in the file.
+3. **One pass over every frame.** Records go into a database of the archive's own (`archive-<id>` through `DbProvider`), sealed with a key from the device key as a server's is (`serverKey`, `sealLocal`), so a device password and the iPhone's lock cover it. Each file chunk's offset and length is noted, and the chunk stays in the file. **Built:** each chunk is kept in the database, as the server held it, sealed with its file's own key; the database is named by a random ID of its own (`zuna-archive-<random>`), as the archive's ID is only known once `meta` is read, and its key is made from the device key and that name (`archiveKeyFor` in `client.ts`). A file whose chunks don't all come is kept as missing.
 4. **Everything in it is untrusted,** whoever made it: each record goes through `validate.ts` as a message that arrived decrypted does, ids are held to their shapes, a message is kept only in a group the file names and from a user it names, counts and sizes are bounded, and one record that fails is dropped and counted, not the whole backup.
 5. **Search and media lists** are built as the messages go in (`indexMessage`), under the archive's own search key.
 6. A frame that doesn't open, or a file that ends without its last frame, ends the import, removes what was written, and says the file is damaged.
-7. The `frame key` is kept in the archive's database, sealed, for reading files later. The backup key or password isn't.
+7. The `frame key` is kept in the archive's database, sealed, for reading files later. The backup key or password isn't. **Built:** with the chunks in the database, nothing of the backup's keys is kept at all.
 8. The archive is added to the index (`archives` beside `servers` and `telegram` in `INDEX_DB`: id, position, name, picture, sealed `meta`) and listed by `listServers()` with `kind: "archive"`, where `reorderServers` moves it as it does the others.
-9. **The same backup opened twice** is one entry: its id is the backup's own, from `meta`, and the second time the app says it's already open and shows it.
+9. **The same backup opened twice** is one entry: its id is the backup's own, from `meta`, and the second time the app says it's already open and shows it. **Built:** the entry's ID is `archive-` and that id (`ARCHIVE_PREFIX` in `types.ts`), which `rpc.ts` and the native app's broker tell from a server's by. `listServers()` gives an archive's entry `url: ""`, its server's address as `address`, and `archive: { createdAt, files, incomplete, filesMissing, icon }`, the picture as a data URL.
 
 `ZunaClient.closeArchive(id)` removes the entry, its database and the copy of the file.
 
@@ -108,10 +112,10 @@ frames                             u32 length, then stream_seal(...) of up to 1 
 `ArchiveSession`, in `packages/core/src/archive/`, reached over RPC under its entry's id as a server's session is.
 
 - **It has only what reads:** `getSelf`, `getConversations`, `loadMessages`, `loadAround`, `loadNewer`, `messageById`, `loadPins`, `search`, `searchCoverage`, `mediaCounts`, `loadMedia`, `downloadFile`, `downloadChunk`, and what the details panel reads of people and groups, each with the name and result `ServerSession` gives it, so the apps' screens call them unchanged. Nothing that sends, changes, joins or connects exists on it.
-- **Rows become views with the code a server's do.** `toMessageView` and the queries behind the methods above move out of the session's parts into functions both call. Check how much of them leans on a live session (`this.groups`, the people's cache, blocks) before choosing between that and a second, smaller copy.
+- **Rows become views with the code a server's do.** `toMessageView` and the queries behind the methods above move out of the session's parts into functions both call. Check how much of them leans on a live session (`this.groups`, the people's cache, blocks) before choosing between that and a second, smaller copy. **Built:** a second, smaller copy, in `ArchiveSession` itself, as the session's lean on its caches, preferences, blocks, the MLS tree and the network throughout; the archive's own tables are fewer and already checked.
 - **A file** is read from the kept backup file by its noted offsets, each frame opened with the `frame key`, then the chunk with the file's own key as a download's is. One that isn't there says so.
-- **It emits the events a server does** for its lists, under its own id, so the apps' state takes them as it takes a server's: check `apps/desktop/src/state/events.rs` and `AppModel` for what assumes a connection.
-- **`rpc.ts`** gets `ARCHIVE_METHODS: Record<MethodName<ArchiveSession>, true>`, chosen by the id as `TELEGRAM_METHODS` is, and `exportBackup`, `openBackup`, `closeArchive` in `CLIENT_METHODS`.
+- **It emits the events a server does** for its lists, under its own id, so the apps' state takes them as it takes a server's: check `apps/desktop/src/state/events.rs` and `AppModel` for what assumes a connection. **Built:** an archive never changes, so it emits nothing but its `conversations` and `users` when the language changes; its `getConnectionState()` is "offline", `getInfo()` null, and its voice, calls, sounds, emotes and new devices are empty.
+- **`rpc.ts`** gets `ARCHIVE_METHODS: Record<MethodName<ArchiveSession>, true>`, chosen by the id as `TELEGRAM_METHODS` is, and `exportBackup`, `openBackup`, `closeArchive` in `CLIENT_METHODS`. **Built:** with `newBackupKey`, `backupEstimate`, `backupNeedsPassword`, `cancelBackup`, `backupsAvailable` and `archive`. What a server's session gives export is a symbol's method (`ServerSession[BACKUP]`), which neither `rpc.ts` nor the plugin surface can name.
 
 **How it looks, in both apps:**
 
@@ -127,7 +131,7 @@ frames                             u32 length, then stream_seal(...) of up to 1 
 
 - **Making one:** "Back up this server" on the server's Your data page (`ui/settings/server_data.rs`), which already saves a file with `prompt_for_new_path`. A sheet: files on or off with sizes, the key shown with Copy, or "Use a password instead", then where to save, then progress with Cancel.
 - **Opening one:** "Open a backup…" in Settings' Connections (`ui/settings/connections.rs`), with `prompt_for_paths`, then the key or password, then progress. The entry shows when it's done.
-- **The entry:** `ServerEntry::is_archive()` in `models.rs` beside `is_telegram()`, which 22 places branch on today: each is read for what an archive should do there. The rail draws it (`ui/rail.rs`), and the main area the banner (`ui/main_area.rs`, where a signed-out server already replaces the chat).
+- **The entry:** `ServerEntry::is_archive()` in `models.rs` beside `is_telegram()`, which 22 places branch on today: each is read for what an archive should do there. The rail draws it (`ui/rail.rs`), and the main area the banner (`ui/main_area.rs`, where a signed-out server already replaces the chat). **Built:** the banner is where the message box is drawn (`ui/chat/composer.rs`), "Make" and "Open" are one dialog over Settings (`ui/settings/backup.rs`), removing one goes through the dialog that leaves a server, which says it's a backup and calls `closeArchive`, and `act` and `act_filtered` in `state/mod.rs` ask nothing of an archive, so whatever would change something can't reach one by any path. Emotes show by name, as `remote_picture` fetches nothing without a server's address.
 - **Settings** has no server sections for an archive, as for Telegram (`has_server` in `ui/settings/mod.rs`).
 
 **iPhone and iPad.**

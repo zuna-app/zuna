@@ -36,6 +36,7 @@ It isn't told who sent each message, but it can often work that out from address
 - **To hide your IP address from servers,** set a SOCKS5 proxy in Settings, Proxy, in the desktop app or the iPhone app.
 - **If your password or recovery key may have been stolen,** change them, and remove any device you don't recognize in Settings.
 - **Paste invite links into the app** rather than opening them in a browser.
+- **To keep a copy of a server's chats,** make a backup from the server's Your data page in the desktop app. Keep its key or password safe: it's all that opens the file, and nothing can reset it.
 - **To keep what's on a computer closed while Zuna isn't running,** turn on a device password when you add your first server, or later in Settings, Privacy on this device, in the desktop app or the web app. It's asked each time Zuna starts, and nothing can reset it: a forgotten one means erasing the device and signing in again. It doesn't help against a program running while Zuna is open.
 
 ## Limits
@@ -43,6 +44,7 @@ It isn't told who sent each message, but it can often work that out from address
 - **Your password or recovery key opens your history.** Anyone who has either can read everything you can. That's the price of seeing your old messages on a new device.
 - **Until you compare emoji, you're trusting the server a little.** In a first chat, a malicious server could hand you a fake key for someone. Zuna makes that hard to hide, but only comparing emoji proves it didn't happen.
 - **Deleting is best effort.** "Delete for everyone" and disappearing messages remove a message from the server and from everyone's app, but a screenshot or a modified app can keep it.
+- **A backup is only as safe as its key or password.** Anyone with the file and either reads everything in it, and it keeps what was deleted later. One opened in the app shows what its file says, which proves nothing about who wrote what.
 - **Bots read the chats they're in,** and so can whoever runs them. A bot always shows a badge.
 - **Plugins read what you let them.** A plugin you allow to read your messages can read them. Plugins Zuna hasn't checked sit behind a warning.
 - **Channels are only as private as the server.** Everyone on it can join them, and one for admins only is kept from the others by the server alone.

@@ -220,6 +220,10 @@ Rules the core depends on:
 | What the Linux build needs (`scripts/linux-build-deps.sh`) | Nothing else: `release.yml`, `ci.yml`, `coverage.yml` and `codeql.yml` all run it |
 | What the native app's Cargo workspace needs before Cargo can read it, as `scripts/webrtc-sys.mjs` is | The `rust` job in `.github/workflows/codeql.yml`, which runs it before CodeQL reads the workspace, as `coverage.yml`'s `desktop` job does |
 | Where tests, checks, tooling run by hand or code fetched for a build go: a new folder or naming | `paths-ignore` in `.github/codeql/codeql-config.yml` |
+| The backup's format: the header, the key, frames, records (`packages/core/src/backup/`) | `BACKUP_VERSION`, a fixture of the new version in `packages/core/test/fixtures/backup/` kept beside the old ones (`UPDATE_BACKUP_FIXTURES=1`), the importer's checks in `packages/core/src/archive/import.ts`, and "Backups" in `docs/SECURITY_DETAILS.md` |
+| What a server's database holds that a person would miss (`MIGRATIONS` in `db.ts`) | Whether it goes in a backup: `ServerSession[BACKUP]` in `session.ts`, and "What goes in, and what doesn't" in `docs/BACKUPS_PLAN.md` |
+| A public `ArchiveSession` method (`packages/core/src/archive/session.ts`) | `ARCHIVE_METHODS` in `rpc.ts`, `ARCHIVE` in `packages/plugin-sdk/src/surface.ts`, every one `"never"`, and its callers in `apps/desktop/src`, which an archive answers only what reads |
+| `ServerKind`, or `ServerEntry.archive` | `models.rs` (`is_archive`) and `Models.swift` (`isArchive`), and every place the native app branches on `is_telegram()`, which reads `is_archive()` beside it |
 | An update signing key | The public key in `apps/desktop/src/platform/updates.rs`, the environment's `UPDATE_SIGNING_KEY` secret, or `UPDATE_SIGNING_KEY_PQ` for an ML-DSA-65 one, and the offline copy, in that order: an app must carry the new key before anything is signed with it |
 
 ## Feature parity
@@ -256,6 +260,7 @@ Rules the core depends on:
 | iOS state and screens | `apps/ios/Zuna/State/AppModel.swift`, which mirrors `store.ts`, and `apps/ios/Zuna/{Chat,Shell,Details,Settings}` |
 | Bots: accounts a program runs | `docs/BOTS.md`, `server/internal/api/bots.go`, `server/internal/store/bots.go`, `// --- Bots ---` in `session/server.ts`, `apps/bot`, `examples/simple-bot`, `packages/ui/src/features/bots`, `apps/desktop/src/ui/server_settings/bots.rs` |
 | Adding the test server's people, who answer by themselves, or data to a server | `packages/core/test/dev-bots.ts` |
+| Encrypted backups: the file, making one, opening one as an archive | `docs/BACKUPS_PLAN.md`, `packages/core/src/backup` (`format.ts`, `records.ts`, `export.ts`), `packages/core/src/archive` (`import.ts`, `session.ts`), `ServerSession[BACKUP]` in `session.ts`, `apps/desktop/src/ui/settings/backup.rs` |
 | Install and deploy | `deploy/`, `apps/site/public/install.sh` (`curl -fsSL https://zuna.chat/install.sh \| sudo sh`), `docs/LINUX.md`, `docs/SELF_HOSTING.md`, and `docs/WEB.md` for the web app |
 | The landing page, zuna.chat, with the privacy policy and terms of use the App Store asks for | `apps/site`, `docs/SITE.md` |
 | The server App Review signs in to, applereview.zuna.chat, and its people | "On the App Store" in `docs/IOS.md`, `packages/core/test/dev-bots.ts` |
@@ -276,6 +281,7 @@ Rules the core depends on:
 - Channels are the open places: everyone on a server can see and join them, and only server admins make them. The one exception is an admin-only channel, which only the server's admins see and join, kept from everyone else by the server, whose word who's an admin is, and never given to a bot. There are no other private channels, since a group is that.
 - One voice channel at a time, on one device, across all servers. A call on the linked Telegram account is the device's one voice room too: starting or answering one leaves a voice channel or a call of Zuna's, and the other way, and a second Telegram call during one is declined as busy.
 - A Telegram call goes through Telegram's relays alone, at the addresses Telegram publishes, never device to device, so the other person never learns the device's address. Its media runs in the app, on the WebRTC LiveKit's SDK links, and its signalling is written once, in the core, from what the protocol puts on the wire: it's the one thing of Telegram's whose data is parsed in the app's own process, and no code of Telegram's is in the app (`docs/TELEGRAM_CALLS_PLAN.md`).
+- A backup is one server's chats as a device holds them, sealed with a key of its own, never the account's (`docs/BACKUPS_PLAN.md`). One opened is always an entry of its own in the sidebar, read-only and connecting nowhere, never merged into a server's chats, and isn't a device restored. Only the native app and the iPhone make and open them, never the web app or `zuna-bot`, by the owner's decisions of 2026-11-30.
 - Each server's admins pick one 7TV emote set. People can't add their own.
 - The web app is served by its own host, `zuna-web`, never by a chat server, and on an origin of its own ("The web app" in `SECURITY.md`).
 - Pinned messages live in the pins drawer, with no bar above the chat.

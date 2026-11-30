@@ -163,6 +163,8 @@ On the iPhone and iPad the databases are in the App Group, where the notificatio
 
 Search uses an FTS5 table holding keyed hashes of words and their prefixes, which supports prefix search without readable text on disk. A second table counts each message's photos, videos, files, audio files, voice messages and links, for the lists in a chat's details, and marks the ones that mention you or reply to you, for jumping to unread mentions, naming each kind by a keyed hash the same way.
 
+A backup opened to read is a database of its own beside the servers' (`zuna-archive-<random>`), sealed the same way with a key from the device key and its name, holding what its file said, checked as it came in, with each file's chunks as the server held them, and listed in the index's `archives` table. Nothing of the backup's key is kept ([BACKUPS_PLAN.md](BACKUPS_PLAN.md)).
+
 ## Emotes
 
 Admins pick one 7TV set. The server fetches it from `7tv.io`, prefetches the images from `cdn.7tv.app`, and serves them under `/api/emotes/{id}/{file}`. Only emotes that have been in the server's set are served, so it can't be used as an open proxy.

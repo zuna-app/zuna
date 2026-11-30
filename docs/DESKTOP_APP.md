@@ -63,6 +63,10 @@ A copy in Applications, signed by Zuna's team as a release is, updates itself as
 
 `node apps/desktop/test/mac-voice-check.mjs` checks it there: two copies built with the `test-control` feature, against a test server and a LiveKit of its own, driven over the test control's socket (`src/test_control.rs`), so it asks nothing of the system and leaves the pointer alone. It covers onboarding, a voice channel and calls with a tone in place of a microphone, a video watched together, a screen share past macOS's picker, voice and video messages, and a second device coming into the voice channel.
 
+## Backups
+
+"Back up this server…" on a server's Your data page makes a backup of its chats, as this device holds them, into one file sealed with a key of its own, shown once, or a password ([BACKUPS_PLAN.md](BACKUPS_PLAN.md)): the core writes it into the app's cache through `fileCreate` and `fileAppend` (`src/host/runtime.rs`), and the app moves it where the person chose. "Open a backup…" in Settings, Connections, reads one into an entry of its own in the rail, read-only, with a banner where the message box would be (`src/ui/settings/backup.rs`, `src/state/backup.rs`). Every place the app treats a server and Telegram apart reads `is_archive()` too.
+
 ## What's missing
 
 - A share has no browser to fall back on when the native capture can't start one, so it says why instead, and the settings for sharing through a browser aren't there.
