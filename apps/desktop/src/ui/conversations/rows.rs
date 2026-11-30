@@ -139,6 +139,10 @@ impl ConversationList {
                     let state = menu_state.read(cx);
                     let Some(server) = state.servers.get(&menu_server) else { return };
                     let Some(item) = server.find_conversation(&menu_key) else { return };
+                    // Everything a chat's menu does changes something, which nothing does in an opened backup.
+                    if server.entry.is_archive() {
+                        return;
+                    }
                     let telegram = server.entry.is_telegram();
                     let own = item.peer_id.as_deref() == Some(server.self_id());
                     let mut entries = row_entries(item, &server.prefs, telegram, own, menu_state.clone());

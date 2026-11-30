@@ -12,6 +12,8 @@ impl ChatView {
         let is_saved = conversation.peer_id.as_deref() == Some(server.self_id());
         // A chat of the Telegram account linked here, which says so wherever a Zuna chat has its lock.
         let telegram = server.entry.is_telegram();
+        // A chat of a backup opened here, which says so where a Zuna chat has its lock, and nothing of anyone's presence.
+        let archive = server.entry.is_archive();
         let typing: Vec<String> = conversation.group_id.as_ref().and_then(|group| server.typing.get(group)).map(|typing| typing.keys().cloned().collect()).unwrap_or_default();
         let status: AnyElement = if !typing.is_empty() {
             let names: Vec<String> = typing.iter().map(|id| server.users.get(id).map(|u| u.display_name.split(' ').next().unwrap_or("").to_string()).unwrap_or_else(|| t("notify.someone").into())).collect();
@@ -25,6 +27,8 @@ impl ChatView {
             div().flex().items_center().gap(px(5.)).text_color(theme.text1).child(label).child(typing_dots(theme.text1)).into_any_element()
         } else if conversation.kind == "group" && telegram {
             div().text_color(theme.text3).child(t("chat.header.telegramGroup")).into_any_element()
+        } else if archive && conversation.kind != "group" {
+            div().text_color(theme.text3).child(t("backups.header")).into_any_element()
         } else if conversation.kind == "group" {
             let online = conversation.members.iter().filter(|member| server.users.get(&member.user_id).is_some_and(|u| u.online)).count();
             let count = conversation.members.len();
@@ -89,6 +93,20 @@ impl ChatView {
                     .child("Telegram"),
             );
         }
+        if archive {
+            title = title.child(
+                named_div("archive-mark")
+                    .flex_none()
+                    .px(px(6.))
+                    .rounded(px(4.))
+                    .bg(theme.bg3)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text2)
+                    .tip(t("backups.markTip"), Side::Bottom)
+                    .child(t("backups.mark")),
+            );
+        }
         if conversation.disappear_after > 0. {
             title = title.child(div().id("timer-icon").tip(tr!("chat.header.disappearAfter", time = timer_text(conversation.disappear_after)), Side::Bottom).child(icon("timer", 14., theme.text2)));
         }
@@ -96,7 +114,7 @@ impl ChatView {
         let has_group = conversation.group_id.is_some();
         // A Telegram chat with a person can be called on Telegram (voice/telegram), and no plugin reaches its chats.
         let call_buttons: Vec<_> = crate::ui::voice::call_buttons(&self.state, &self.server_id, conversation, cx).into_iter().collect();
-        let plugin_buttons = if telegram { Vec::new() } else { crate::ui::plugins::header_buttons(cx).into_iter().collect() };
+        let plugin_buttons = if telegram || archive { Vec::new() } else { crate::ui::plugins::header_buttons(cx).into_iter().collect() };
         div()
             .flex()
             .flex_none()

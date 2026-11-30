@@ -642,8 +642,11 @@ impl ChatView {
         let is_saved = server.is_some_and(|s| conversation.peer_id.as_deref() == Some(s.self_id()));
         let peer = conversation.peer_id.as_ref().and_then(|id| server.and_then(|s| s.users.get(id))).cloned();
         let telegram = server.is_some_and(|s| s.entry.is_telegram());
+        let archive = server.is_some_and(|s| s.entry.is_archive());
         // As `EmptyChat` words it. A Telegram chat isn't end-to-end encrypted, and says who keeps it.
-        let (title, text) = if telegram {
+        let (title, text) = if archive {
+            (conversation.title.clone(), t("backups.emptyChat").to_string())
+        } else if telegram {
             let title = if is_saved {
                 t("chat.empty.savedTitle").to_string()
             } else if conversation.kind == "group" {

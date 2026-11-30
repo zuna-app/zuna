@@ -15,6 +15,8 @@ pub const BOT_DM: &str = "g-dm-helper";
 pub const GENERAL: &str = "c-general";
 pub const LOUNGE: &str = "c-lounge";
 pub const NOW: f64 = 1_800_000_000_000.0;
+/// A backup opened here, read-only (docs/BACKUPS_PLAN.md).
+pub const ARCHIVE: &str = "archive-0123456789abcdef0123456789abcdef";
 
 /// A picture small enough to be a thumbnail, as a data address.
 const THUMB: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -27,6 +29,9 @@ pub struct World {
     pub other: serde_json::Map<String, Value>,
     /// What a linked Telegram account gives, for a test that puts it among `listServers`.
     pub telegram: serde_json::Map<String, Value>,
+    /// What an opened backup gives, for a test that puts it among `listServers` (`with_archive`):
+    /// only what an `ArchiveSession` has, which is what reads.
+    pub archive: serde_json::Map<String, Value>,
 }
 
 fn user(id: &str, username: &str, name: &str, extra: Value) -> Value {
@@ -160,10 +165,30 @@ impl World {
         let mut other = serde_json::Map::new();
         other.insert("getSelf".into(), json!({ "userId": ME, "username": "alice", "role": "member" }));
         other.insert("getConnectionState".into(), json!("signed_out"));
-        World { name: name.to_string(), client, server, other, telegram: serde_json::Map::new() }
+        World { name: name.to_string(), client, server, other, telegram: serde_json::Map::new(), archive: serde_json::Map::new() }
+    }
+
+    /// The same world with a backup of the server opened here, last in the rail.
+    pub fn with_archive(mut self) -> World {
+        self.client["listServers"].as_array_mut().unwrap().push(json!({
+            "kind": "archive", "id": ARCHIVE, "url": "", "address": "https://server-1.example", "name": "Test Server", "hasIcon": false,
+            "username": "alice", "userId": ME, "role": "member", "signedOut": null,
+            "archive": { "createdAt": NOW - 86_400_000.0, "files": true, "incomplete": true, "filesMissing": 0, "icon": THUMB },
+        }));
+        for method in ["getUsers", "getConversations", "getChannels", "getSelf", "loadMessages", "loadPins", "loadMedia", "mediaCounts", "search"] {
+            self.archive.insert(method.into(), self.server[method].clone());
+        }
+        self.archive.insert("getConnectionState".into(), json!("offline"));
+        self.archive.insert("getInfo".into(), Value::Null);
+        self.archive.insert("getPreferences".into(), json!({ "pinned": [], "hidden": [], "muted": [], "sendReadReceipts": false }));
+        self.archive.insert("getEmotes".into(), json!({ "set_id": "", "set_name": "", "emotes": [] }));
+        for method in ["getVoiceMembers", "getCalls", "getSounds", "getNewDevices", "unreadMentions"] {
+            self.archive.insert(method.into(), json!([]));
+        }
+        self
     }
 
     pub fn fixtures(&self) -> Value {
-        json!({ "": self.client, SERVER: self.server, OTHER: self.other, crate::telegram::SERVER_ID: self.telegram })
+        json!({ "": self.client, SERVER: self.server, OTHER: self.other, crate::telegram::SERVER_ID: self.telegram, ARCHIVE: self.archive })
     }
 }

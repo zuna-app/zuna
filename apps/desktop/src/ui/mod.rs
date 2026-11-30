@@ -120,6 +120,8 @@ struct RailItem {
     has_new: bool,
     /// The Telegram account linked on this device, which wears Zuna's own drawing, not a server's icon.
     telegram: bool,
+    /// An opened backup: its entry, which wears its server's picture, dimmed and marked.
+    archive: Option<crate::models::ServerEntry>,
 }
 
 thread_local! {

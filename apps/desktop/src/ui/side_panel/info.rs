@@ -151,8 +151,17 @@ impl SidePanel {
         // Nothing about keys, blocking or reports for an account that's gone.
         let peer = peer.filter(|peer| !peer.deleted || is_self);
         let telegram = server.entry.is_telegram();
+        let archive = server.entry.is_archive();
         if telegram {
             parts.push(Self::telegram_card(cx));
+        }
+        // An opened backup's people have no keys here to check, and nothing about them can be changed.
+        if archive {
+            parts.push(Self::archive_card(cx));
+            if let Some(rows) = self.media_rows(server, conversation, cx) {
+                parts.push(rows);
+            }
+            return parts;
         }
         if let (Some(peer), false, false) = (&peer, is_self, telegram) {
             let state = self.state.clone();
@@ -214,6 +223,30 @@ impl SidePanel {
             );
         }
         parts
+    }
+
+    /// Where a chat's lock would be in an opened backup: that it's what a file says, and proves nothing.
+    pub(super) fn archive_card(cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx);
+        Self::section(cx)
+            .child(
+                named_div("archive-card")
+                    .flex()
+                    .items_center()
+                    .gap(px(11.))
+                    .p(px(8.))
+                    .child(icon("hard-drive", 20., theme.text2))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(t("backups.mark")))
+                            .child(div().text_size(px(12.5)).text_color(theme.text2).child(t("backups.markTip"))),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// Where a Telegram chat's lock would be: that it isn't end-to-end encrypted, and who keeps it.

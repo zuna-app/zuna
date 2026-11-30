@@ -184,13 +184,17 @@ impl SidePanel {
     pub(super) fn group_info(&mut self, server: &ServerState, conversation: &ConversationView, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx);
         let self_id = server.self_id().to_string();
-        let is_admin = conversation.is_admin(&self_id);
+        // Nothing in an opened backup can be changed, whoever was its admin.
+        let archive = server.entry.is_archive();
+        let is_admin = conversation.is_admin(&self_id) && !archive;
         let group = conversation.group_id.clone().unwrap_or_default();
         let mut parts = vec![self.group_card(conversation, is_admin, cx)];
         // A Telegram group says where its lock would be that it isn't end-to-end encrypted.
         let telegram = server.entry.is_telegram();
         if telegram {
             parts.push(Self::telegram_card(cx));
+        } else if archive {
+            parts.push(Self::archive_card(cx));
         } else {
             parts.push(notice("lock", t("details.group.serverSees"), cx).into_any_element());
         }
@@ -278,6 +282,10 @@ impl SidePanel {
             );
         }
         parts.push(members.into_any_element());
+        // An opened backup ends with who was in it: it has no timer, preferences or leaving.
+        if archive {
+            return parts;
+        }
         // Telegram's own app sets a group's timer, and who reads what came before.
         parts.push(self.disappearing_row(conversation, is_admin && !telegram, cx));
         if telegram && is_admin {
@@ -357,6 +365,10 @@ impl SidePanel {
         let mut entries = Vec::new();
         let (s, key) = (state.clone(), format!("user:{user_id}"));
         entries.push(MenuEntry::new(t("details.member.message"), "check", move |_, cx| s.update(cx, |state, cx| state.select_conversation(Some(key.clone()), cx))));
+        // An opened backup's people are only who the file says.
+        if server.entry.is_archive() {
+            return entries;
+        }
         // A Telegram group's people have no keys of Zuna's to verify, and its admins are set in Telegram's app.
         let telegram = server.entry.is_telegram();
         if telegram {

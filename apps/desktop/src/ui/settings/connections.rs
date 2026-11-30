@@ -10,6 +10,7 @@ impl SettingsView {
         let theme = theme(cx);
         let mut parts = vec![Self::heading(t("settings.connections.title"), &theme), Self::lead(t("settings.connections.intro").into(), &theme)];
         parts.extend(self.server_list(cx));
+        parts.extend(self.backup_list(cx));
         parts.push(Self::divider(&theme));
         parts.push(Self::subheading(t("settings.connections.otherAccounts")));
         parts.push(div().mt(px(-8.)).text_size(px(12.5)).text_color(theme.text2).child(t("settings.connections.otherAccountsHint")).into_any_element());
@@ -27,7 +28,7 @@ impl SettingsView {
     fn server_list(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx);
         let state = self.state.read(cx);
-        let servers: Vec<_> = state.order.iter().filter_map(|id| state.servers.get(id)).filter(|server| !server.entry.is_telegram()).cloned().collect();
+        let servers: Vec<_> = state.order.iter().filter_map(|id| state.servers.get(id)).filter(|server| !server.entry.is_telegram() && !server.entry.is_archive()).cloned().collect();
         let mut parts = vec![Self::subheading(t("settings.connections.servers"))];
         for server in &servers {
             let entry = &server.entry;

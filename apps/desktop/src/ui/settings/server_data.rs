@@ -81,17 +81,20 @@ impl SettingsView {
                 )
                 .into_any_element(),
         );
-        let Some(data) = data else { return parts };
-        for section in &data.sections {
-            parts.push(Self::data_section(section, &theme));
+        if let Some(data) = data {
+            for section in &data.sections {
+                parts.push(Self::data_section(section, &theme));
+            }
+            parts.push(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme.text3)
+                    .child(tr!("settings.data.footnote", server = server.entry.name))
+                    .into_any_element(),
+            );
         }
-        parts.push(
-            div()
-                .text_size(px(12.5))
-                .text_color(theme.text3)
-                .child(tr!("settings.data.footnote", server = server.entry.name))
-                .into_any_element(),
-        );
+        // A copy of the chats as this device holds them, which only this app makes (docs/BACKUPS_PLAN.md).
+        parts.extend(self.backup_section(&server, cx));
         parts
     }
 

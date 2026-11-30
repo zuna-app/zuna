@@ -207,7 +207,11 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
             .into_any_element();
     }
     let is_deleted = message.deleted_at.is_some();
-    let can_act = message.seq.is_some() && !is_deleted && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed");
+    // Nothing in an opened backup is replied to, reacted to, changed or forwarded: it's only read and copied.
+    let can_act = message.seq.is_some()
+        && !is_deleted
+        && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed")
+        && !context.server_id.starts_with(crate::models::ARCHIVE_PREFIX);
     let mentions_me = !own && (message.mentions.contains(&context.self_id) || message.reply.as_ref().is_some_and(|reply| reply.sender_id == context.self_id));
     let can_edit = can_act && own && !message.text.is_empty() && message.forwarded.is_none();
     let selecting = context.selecting;

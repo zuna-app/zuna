@@ -9,6 +9,7 @@ mod picture;
 pub use picture::picture;
 pub use media::{Downloaded, checked_download};
 mod telegram;
+pub mod backup;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -321,6 +322,8 @@ pub struct AppState {
     pub telegram_link: Option<TelegramLink>,
     /// The picture this person chose for the Telegram account in the rail, in place of Zuna's drawing.
     pub telegram_icon: Option<Arc<Image>>,
+    /// How far the backup being made or opened is (docs/BACKUPS_PLAN.md).
+    pub backup_progress: Option<backup::BackupProgress>,
     pub settings: Settings,
     pub window_focused: bool,
     /// When the window last came in front, which counts as input (`person_here`), as Telegram
@@ -474,6 +477,7 @@ impl AppState {
             device_removed: None,
             telegram_link: None,
             telegram_icon: telegram::load_telegram_icon(),
+            backup_progress: None,
             settings,
             window_focused: false,
             in_front_since: None,
@@ -526,8 +530,12 @@ impl AppState {
     }
 
     /// Calls a method of the active server's session, showing a failure as a toast.
+    /// An opened backup is only read: whatever would change something isn't asked of it.
     pub fn act(&self, method: &str, args: Vec<Value>, cx: &mut Context<Self>) {
         let Some(server) = self.active_server.clone() else { return };
+        if server.starts_with(ARCHIVE_PREFIX) {
+            return;
+        }
         self.call(Some(&server), method, args, cx, |state, result, cx| {
             if let Err(error) = result {
                 state.toast(error.message, ToastKind::Error, cx);
@@ -939,6 +947,10 @@ impl AppState {
     /// none has one: typing and read marks, which a plugin with `activity.intercept` may keep from
     /// going. A failure shows as a toast.
     pub fn act_filtered(&mut self, server_id: &str, kind: crate::plugins::FilterKind, payload: Value, method: &'static str, args: Vec<Value>, cx: &mut Context<Self>) {
+        // Read marks and typing, which an opened backup has neither of.
+        if server_id.starts_with(ARCHIVE_PREFIX) {
+            return;
+        }
         let server = server_id.to_string();
         let go = move |state: &mut AppState, cx: &mut Context<AppState>| {
             state.call(Some(&server), method, args, cx, |state, result, cx| {

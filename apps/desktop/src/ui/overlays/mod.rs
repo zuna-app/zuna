@@ -464,31 +464,34 @@ impl Dialog {
         let theme = theme(cx);
         let Some(server) = self.state.read(cx).servers.get(&server_id).cloned() else { return div().into_any_element() };
         let id = server.entry.id.clone();
+        // An opened backup is only taken off this device: the file the person saved stays.
+        let archive = server.entry.is_archive();
         let body = vec![div()
             .text_size(px(13.5))
             .text_color(theme.text2)
-            .child(tr!("servers.leave.text", server = server.entry.name))
+            .child(if archive { t("backups.removeText").to_string() } else { tr!("servers.leave.text", server = server.entry.name) })
             .into_any_element()];
         let state = self.state.clone();
         let footer = div()
             .flex()
             .gap(px(8.))
             .child(button("cancel", ButtonKind::Ghost, ButtonSize::Normal, false, cx).child(t("common.cancel")).on_click(cx.listener(|dialog, _, _, cx| dialog.close(cx))))
-            .child(button("leave", ButtonKind::Danger, ButtonSize::Normal, false, cx).child(t("servers.leave.confirm")).on_click(move |_, _, cx| {
+            .child(button("leave", ButtonKind::Danger, ButtonSize::Normal, false, cx).child(if archive { t("backups.remove") } else { t("servers.leave.confirm") }).on_click(move |_, _, cx| {
                 let id = id.clone();
                 let (id, back) = (id.clone(), from_section.clone());
                 state.update(cx, |state, cx| {
-                    state.call(None, "leaveServer", vec![json!(id.clone())], cx, move |state, _, cx| {
+                    state.call(None, if archive { "closeArchive" } else { "leaveServer" }, vec![json!(id.clone())], cx, move |state, _, cx| {
                         state.remove_server(&id, cx);
                         // Back to Settings while there's a server left to have them.
-                        if let Some(section) = back.filter(|_| state.servers.values().any(|server| !server.entry.is_telegram())) {
+                        if let Some(section) = back.filter(|_| state.servers.values().any(|server| !server.entry.is_telegram() && !server.entry.is_archive())) {
                             state.set_overlay(Some(Overlay::Settings { section: Some(section) }), cx);
                         }
                     })
                 })
             }))
             .into_any_element();
-        self.modal(Some(tr!("servers.leave.title", server = server.entry.name)), 440., body, Some(footer), cx)
+        let title = if archive { tr!("backups.removeTitle", server = server.entry.name) } else { tr!("servers.leave.title", server = server.entry.name) };
+        self.modal(Some(title), 440., body, Some(footer), cx)
     }
 
     /// Asks before coming into a voice channel or a call here, while another of this person's

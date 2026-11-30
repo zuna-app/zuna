@@ -126,7 +126,16 @@ impl Root {
             .map(|server| {
                 let unread = server.unread();
                 let has_new = server.has_new_with_unread(unread);
-                RailItem { id: server.entry.id.clone(), name: server.entry.name.clone(), url: server.entry.url.clone(), has_icon: server.entry.has_icon, unread, has_new, telegram: server.entry.is_telegram() }
+                RailItem {
+                    id: server.entry.id.clone(),
+                    name: server.entry.name.clone(),
+                    url: server.entry.url.clone(),
+                    has_icon: server.entry.has_icon,
+                    unread,
+                    has_new,
+                    telegram: server.entry.is_telegram(),
+                    archive: server.entry.is_archive().then(|| server.entry.clone()),
+                }
             })
             .collect();
         let me = state.active().and_then(|server| server.me.as_ref().and_then(|me| server.users.get(&me.user_id)).cloned());
@@ -138,12 +147,16 @@ impl Root {
             let active = active_id.as_deref() == Some(id.as_str());
             let unread = server.unread;
             let has_new = server.has_new;
-            let icon_image = if server.has_icon {
+            // An opened backup's picture came in its file: nothing is fetched for one.
+            let icon_image = if let Some(entry) = &server.archive {
+                self.state.update(cx, |state, cx| state.archive_icon(entry, cx))
+            } else if server.has_icon {
                 let url = format!("{}/api/icon", server.url);
                 self.state.update(cx, |state, cx| state.remote_picture(&url, cx))
             } else {
                 None
             };
+            let archived = server.archive.as_ref().and_then(|entry| entry.archive.as_ref()).map(|archive| archive.created_at);
             let group = gpui::SharedString::from(format!("rail-{id}"));
             let hovered = self.rail_hovered.as_deref() == Some(id.as_str());
             let pill_height = if active { 28. } else if hovered { 18. } else if has_new { 8. } else { 0. };
@@ -179,7 +192,14 @@ impl Root {
                         named_div(gpui::SharedString::from(format!("rail-button-{id}")))
                             .rounded(RADIUS_L)
                             .cursor_pointer()
-                            .tip(if server.telegram { t("servers.rail.telegram").to_string() } else { server.name.clone() }, Side::Right)
+                            .tip(
+                                match archived {
+                                    Some(made) => tr!("backups.railName", name = server.name, date = crate::format::format_day(made)),
+                                    None if server.telegram => t("servers.rail.telegram").to_string(),
+                                    None => server.name.clone(),
+                                },
+                                Side::Right,
+                            )
                             .on_click(move |_, _, cx| select_state.update(cx, |state, cx| state.select_server(&select_id, cx)))
                             // Telegram's picture can be one the person chose, and put back.
                             .when(server.telegram, |button| {
@@ -194,9 +214,45 @@ impl Root {
                                     crate::ui::menu::open_menu(event.position, entries, false, cx);
                                 })
                             })
+                            // An opened backup is removed from its menu, which asks first.
+                            .when(archived.is_some(), |button| {
+                                let (state, id) = (state_entity.clone(), id.clone());
+                                button.on_mouse_down(gpui::MouseButton::Right, move |event, _, cx| {
+                                    let (state, id) = (state.clone(), id.clone());
+                                    let entries = vec![crate::ui::menu::MenuEntry::new(t("backups.remove"), "trash", move |_, cx| {
+                                        state.update(cx, |state, cx| state.set_overlay(Some(crate::state::Overlay::LeaveServer { server_id: id.clone(), from_section: None }), cx))
+                                    })];
+                                    crate::ui::menu::open_menu(event.position, entries, false, cx);
+                                })
+                            })
                             .map(|button| {
                                 if server.telegram {
                                     button.child(telegram_icon_view(telegram_icon.clone(), 42., cx))
+                                } else if archived.is_some() {
+                                    // Its server's picture, dimmed, with a drive in its corner, as it's a file's, not a server's.
+                                    button.child(
+                                        div()
+                                            .relative()
+                                            .child(div().opacity(0.5).child(avatar(
+                                                AvatarProps { name: server.name.clone(), seed: server.id.clone(), image: icon_image.clone(), size: 42., online: false, rounded: true, dot_border: theme.bg0 },
+                                                cx,
+                                            )))
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .right(px(-3.))
+                                                    .bottom(px(-3.))
+                                                    .size(px(20.))
+                                                    .rounded_full()
+                                                    .bg(theme.bg3)
+                                                    .border_2()
+                                                    .border_color(theme.bg0)
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(icon("hard-drive", 11., theme.text1)),
+                                            ),
+                                    )
                                 } else {
                                     button.child(avatar(
                                         AvatarProps {

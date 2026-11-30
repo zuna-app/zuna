@@ -2,6 +2,7 @@
 //! (packages/ui/src/features/overlays/Settings.tsx).
 
 mod plugins;
+pub mod backup;
 mod connections;
 pub mod device_password;
 mod profile;
@@ -70,6 +71,8 @@ pub struct SettingsView {
     confirming_keep: bool,
     /// Turning a password of the device's own on or off, or changing it.
     device_password: Option<Entity<device_password::DevicePassword>>,
+    /// Making a backup, or opening one (backup.rs).
+    pub(crate) backup: Option<Entity<backup::BackupDialog>>,
     /// Asking before the Telegram account is unlinked.
     confirming_unlink: bool,
     /// Whether Telegram rings this device for calls, once it's been asked, and while it's being asked.
@@ -131,7 +134,8 @@ impl SettingsView {
         }
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let telegram_in_front = state.read(cx).active().is_some_and(|server| server.entry.is_telegram());
+        // An opened backup has no settings of its own either.
+        let telegram_in_front = state.read(cx).active().is_some_and(|server| server.entry.is_telegram() || server.entry.is_archive());
         let mut view = SettingsView {
             state,
             // A server's own settings don't apply to the Telegram account, so it opens on what does.
@@ -150,6 +154,7 @@ impl SettingsView {
             strength: (0, String::new()),
             confirming_keep: false,
             device_password: None,
+            backup: None,
             confirming_unlink: false,
             telegram_calls: None,
             asking_telegram_calls: false,
@@ -174,7 +179,7 @@ impl SettingsView {
 
     fn me(&self, cx: &gpui::App) -> Option<(crate::state::ServerState, crate::models::UserView)> {
         let state = self.state.read(cx);
-        let server = state.active().filter(|server| !server.entry.is_telegram())?;
+        let server = state.active().filter(|server| !server.entry.is_telegram() && !server.entry.is_archive())?;
         let me = server.users.get(server.self_id())?.clone();
         Some((server.clone(), me))
     }
@@ -241,7 +246,7 @@ impl SettingsView {
         let theme = theme(cx);
         let (servers, front) = {
             let state = self.state.read(cx);
-            let servers: Vec<_> = state.order.iter().filter_map(|id| state.servers.get(id)).filter(|server| !server.entry.is_telegram()).map(|server| (server.entry.id.clone(), server.entry.name.clone(), server.entry.url.clone(), server.entry.has_icon)).collect();
+            let servers: Vec<_> = state.order.iter().filter_map(|id| state.servers.get(id)).filter(|server| !server.entry.is_telegram() && !server.entry.is_archive()).map(|server| (server.entry.id.clone(), server.entry.name.clone(), server.entry.url.clone(), server.entry.has_icon)).collect();
             (servers, state.active_server.clone())
         };
         if servers.is_empty() {
@@ -488,8 +493,8 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx);
-        // Whether a server is in front, whose own sections are shown: none while it's Telegram.
-        let has_server = self.state.read(cx).active().is_some_and(|server| !server.entry.is_telegram());
+        // Whether a server is in front, whose own sections are shown: none while it's Telegram or a backup.
+        let has_server = self.state.read(cx).active().is_some_and(|server| !server.entry.is_telegram() && !server.entry.is_archive());
         if !has_server && is_servers(&self.section) {
             self.section = "connections".into();
         }
@@ -606,7 +611,11 @@ impl Render for SettingsView {
             .tab_scope(&self.focus)
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    if view.device_password.is_some() {
+                    if view.backup.as_ref().is_some_and(|dialog| !dialog.read(cx).working) {
+                        view.backup = None;
+                        cx.notify();
+                    } else if view.backup.is_some() {
+                    } else if view.device_password.is_some() {
                         view.device_password = None;
                         cx.notify();
                     } else if view.confirming_keep {
@@ -631,6 +640,7 @@ impl Render for SettingsView {
             )
             .when(self.confirming_keep, |el| el.child(self.keep_metadata_confirm(cx)))
             .when_some(self.device_password.clone(), |el, dialog| el.child(dialog))
+            .when_some(self.backup.clone(), |el, dialog| el.child(dialog))
             .when(self.confirming_unverified, |el| el.child(self.unverified_confirm(cx)))
             // A plugin's package dropped on the Plugins page proposes it, as "Install from a file…" does.
             .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, _, cx| {

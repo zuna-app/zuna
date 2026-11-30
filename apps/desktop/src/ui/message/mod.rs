@@ -362,7 +362,11 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
     }
 
     let is_deleted = message.deleted_at.is_some();
-    let can_act = message.seq.is_some() && !is_deleted && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed");
+    // Nothing in an opened backup is replied to, reacted to, changed or forwarded: it's only read and copied.
+    let can_act = message.seq.is_some()
+        && !is_deleted
+        && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed")
+        && !context.server_id.starts_with(crate::models::ARCHIVE_PREFIX);
     let jumbo = if message.attachments.is_empty() { markup::jumbo_size(&message.text, &message.emotes) } else { 0 };
     let has_reactions = !message.reactions.is_empty();
     let placeholder = is_deleted || matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid");

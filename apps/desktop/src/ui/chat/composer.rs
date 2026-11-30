@@ -19,6 +19,18 @@ impl ChatView {
                 .child(div().flex().items_center().justify_center().gap(px(8.)).p(px(14.)).text_color(theme.text2).text_size(px(13.5)).child(content))
                 .into_any_element()
         };
+        // An opened backup is read and never written to: a banner where the message box would be.
+        if let Some(archive) = server.entry.archive.as_ref() {
+            return disabled(
+                named_div("archive-banner")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("hard-drive", 15., theme.text2))
+                    .child(tr!("backups.banner", date = crate::format::format_day(archive.created_at)))
+                    .into_any_element(),
+            );
+        }
         if conversation.removed {
             let state = self.state.clone();
             let group = conversation.group_id.clone().unwrap_or_default();

@@ -111,6 +111,8 @@ impl Root {
                                 // A linked Telegram account's chats aren't, and the line says who keeps them.
                                 let (mark, line) = if entry.is_telegram() {
                                     ("cloud", t("chat.telegramNotEncrypted"))
+                                } else if entry.is_archive() {
+                                    ("hard-drive", t("backups.markTip"))
                                 } else {
                                     ("lock", t("chat.empty.encrypted"))
                                 };

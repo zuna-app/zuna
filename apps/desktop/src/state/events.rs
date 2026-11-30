@@ -365,6 +365,7 @@ impl AppState {
                 changed = false;
             }
             "telegram" => self.telegram_moved(from_value(event.get("link").cloned().unwrap_or_default()), cx),
+            "backup_progress" => self.backup_progress = Some(from_value(event.clone())),
             _ => {
                 changed = false;
             }

@@ -298,6 +298,8 @@ impl Render for ConversationList {
         let is_admin = server.is_admin();
         // The Telegram account linked here has no invites, settings or new groups yet: its menu unlinks it.
         let telegram = server.entry.is_telegram();
+        // An opened backup has nothing to invite to, set or make: its menu removes it.
+        let archive = server.entry.is_archive();
         let server_id = server.entry.id.clone();
         let name_width = {
             let font = gpui::Font { weight: FontWeight::SEMIBOLD, ..crate::theme::font(crate::theme::FONT_UI) };
@@ -342,6 +344,15 @@ impl Render for ConversationList {
                                 MenuEntry::separator(),
                                 MenuEntry::new(t("servers.menu.unlinkTelegram"), "log-out", move |_, cx| unlink.update(cx, |state, cx| state.set_overlay(Some(Overlay::Settings { section: Some("connections".into()) }), cx))).danger(),
                             ];
+                            return super::menu::open_menu_from("server-title", gpui::point(at.left(), at.bottom() + px(4.)), entries, cx);
+                        }
+                        if archive {
+                            let at = title_bounds.get();
+                            let (remove, server_id) = (state.clone(), server_id.clone());
+                            let entries = vec![MenuEntry::new(t("backups.remove"), "trash", move |_, cx| {
+                                remove.update(cx, |state, cx| state.set_overlay(Some(Overlay::LeaveServer { server_id: server_id.clone(), from_section: None }), cx))
+                            })
+                            .danger()];
                             return super::menu::open_menu_from("server-title", gpui::point(at.left(), at.bottom() + px(4.)), entries, cx);
                         }
                         let mut entries = vec![
@@ -444,6 +455,34 @@ impl Render for ConversationList {
         }));
 
         let mut rows: Vec<AnyElement> = Vec::new();
+        // An opened backup says what it is, and what it doesn't have, above its chats.
+        if let Some(archive) = server.entry.archive.clone() {
+            let mut lines = vec![tr!("backups.listNotice", date = crate::format::format_day(archive.created_at))];
+            if archive.incomplete {
+                lines.push(t("backups.incomplete").to_string());
+            }
+            if !archive.files {
+                lines.push(t("backups.filesLeftOut").to_string());
+            } else if archive.files_missing > 0 {
+                lines.push(tr!("backups.filesMissing", count = archive.files_missing));
+            }
+            rows.push(
+                named_div("archive-notice")
+                    .mx(px(8.))
+                    .my(px(6.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(RADIUS_M)
+                    .bg(theme.bg2)
+                    .flex()
+                    .gap(px(8.))
+                    .text_size(px(12.5))
+                    .text_color(theme.text2)
+                    .child(div().pt(px(2.)).child(icon("hard-drive", 13., theme.text2)))
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).children(lines.into_iter().map(|line| div().child(line))))
+                    .into_any_element(),
+            );
+        }
         if matches!(self.filter, Filter::All | Filter::Channels) {
             rows.extend(self.channel_rows(&server, &query, cx));
         }

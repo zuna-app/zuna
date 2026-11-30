@@ -867,7 +867,7 @@ impl Plugins {
         let conversation = if self.granted(uid, Permission::ConversationsRead) {
             crate::state::try_store(cx).and_then(|state| {
                 let state = state.read(cx);
-                let server = state.active().filter(|server| server.entry.id != crate::telegram::SERVER_ID && !server.entry.is_telegram())?;
+                let server = state.active().filter(|server| server.entry.id != crate::telegram::SERVER_ID && !server.entry.is_telegram() && !server.entry.is_archive())?;
                 let conversation = server.active_conversation()?;
                 Some(json!({ "serverId": server.entry.id, "key": conversation.key, "groupId": conversation.group_id, "name": conversation.title }))
             })
@@ -1176,8 +1176,8 @@ impl Plugins {
     /// Hands a core event to each plugin whose permissions cover its kind and that listens for it.
     pub fn core_event(&mut self, event: &Value) {
         let Some(kind) = event.get("type").and_then(Value::as_str) else { return };
-        // Nothing of the linked Telegram account's, whatever a plugin was granted.
-        if event.get("serverId").and_then(Value::as_str) == Some(crate::telegram::SERVER_ID) {
+        // Nothing of the linked Telegram account's, nor of an opened backup's, whatever a plugin was granted.
+        if event.get("serverId").and_then(Value::as_str).is_some_and(|server| server == crate::telegram::SERVER_ID || server.starts_with(crate::models::ARCHIVE_PREFIX)) {
             return;
         }
         let rule = surface::surface().event(kind);
@@ -1274,7 +1274,7 @@ impl Plugins {
     /// What plugins did to a message's look here, asking for it the first time it's drawn.
     pub fn decorations_for(&self, server_id: &str, message: &crate::models::MessageView) -> Vec<Decoration> {
         // The linked Telegram account's messages are never handed a plugin to decorate.
-        if server_id == crate::telegram::SERVER_ID || message.system.is_some() || message.deleted_at.is_some() || message.sender_id.is_empty() || message.id.starts_with("sys-") {
+        if server_id == crate::telegram::SERVER_ID || server_id.starts_with(crate::models::ARCHIVE_PREFIX) || message.system.is_some() || message.deleted_at.is_some() || message.sender_id.is_empty() || message.id.starts_with("sys-") {
             return Vec::new();
         }
         if !self.running.values().any(|running| running.ready && running.decorates) {
@@ -1352,7 +1352,8 @@ async fn within(cx: &mut gpui::AsyncApp, deadline: Duration, wait: oneshot::Rece
 pub fn filter(kind: FilterKind, payload: Value, cx: &mut App) -> Option<Task<Verdict>> {
     // Nothing of the linked Telegram account's passes a plugin: one holding back read marks would
     // be the hiding Telegram's terms forbid (docs/TELEGRAM_PLAN.md).
-    if payload.get("serverId").and_then(Value::as_str) == Some(crate::telegram::SERVER_ID) {
+    // Nor of an opened backup's, which changes nothing anyway.
+    if payload.get("serverId").and_then(Value::as_str).is_some_and(|server| server == crate::telegram::SERVER_ID || server.starts_with(crate::models::ARCHIVE_PREFIX)) {
         return None;
     }
     let plugins = get(cx)?;

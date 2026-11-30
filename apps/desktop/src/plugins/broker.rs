@@ -115,12 +115,20 @@ pub fn plugin_message_from_view(server_id: &str, message: &crate::models::Messag
     })
 }
 
-/// The list of servers as plugins are given it: without the linked Telegram account.
+/// The list of servers as plugins are given it: without the linked Telegram account, or any
+/// backup opened here (docs/BACKUPS_PLAN.md).
 pub fn without_telegram(_: &str, value: Value) -> Value {
     match value {
-        Value::Array(entries) => {
-            sanitize(&Value::Array(entries.into_iter().filter(|entry| entry.get("kind").and_then(Value::as_str) != Some("telegram") && entry.get("id").and_then(Value::as_str) != Some(crate::telegram::SERVER_ID)).collect()))
-        }
+        Value::Array(entries) => sanitize(&Value::Array(
+            entries
+                .into_iter()
+                .filter(|entry| {
+                    let kind = entry.get("kind").and_then(Value::as_str);
+                    let id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
+                    kind != Some("telegram") && kind != Some("archive") && id != crate::telegram::SERVER_ID && !id.starts_with(crate::models::ARCHIVE_PREFIX)
+                })
+                .collect(),
+        )),
         other => sanitize(&other),
     }
 }
@@ -588,11 +596,11 @@ impl Plugins {
         Ok(Value::Null)
     }
 
-    /// Whether a server is one this device is on.
     /// Whether a plugin may name this server: one the device is on, and never the linked
-    /// Telegram account, which no plugin reaches with any permission (docs/TELEGRAM_PLAN.md).
+    /// Telegram account, which no plugin reaches with any permission (docs/TELEGRAM_PLAN.md),
+    /// nor a backup opened here.
     fn server_known(&self, server: &str, cx: &gpui::App) -> bool {
-        server != crate::telegram::SERVER_ID && crate::state::try_store(cx).is_some_and(|state| state.read(cx).servers.contains_key(server))
+        server != crate::telegram::SERVER_ID && !server.starts_with(crate::models::ARCHIVE_PREFIX) && crate::state::try_store(cx).is_some_and(|state| state.read(cx).servers.contains_key(server))
     }
 
     /// Calls the core for a plugin and answers it later, with what comes back made fit for it.

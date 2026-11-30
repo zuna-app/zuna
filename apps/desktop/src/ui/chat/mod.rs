@@ -767,3 +767,11 @@ impl Render for ChatView {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+impl ChatView {
+    /// Near the bottom of the row at `index`, where its message is, for tests outside the chat's own.
+    pub fn row_point(&self, index: usize) -> Option<gpui::Point<gpui::Pixels>> {
+        self.row_bounds.borrow().get(&index).map(|bounds| gpui::point(bounds.center().x, bounds.bottom() - gpui::px(20.)))
+    }
+}
