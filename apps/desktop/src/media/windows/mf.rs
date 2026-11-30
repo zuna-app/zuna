@@ -30,8 +30,11 @@ fn reader(path: &Path, video_processing: bool) -> windows::core::Result<IMFSourc
         MFCreateAttributes(&mut attributes, 2)?;
         let attributes = attributes.unwrap();
         if video_processing {
-            // Converts what the decoder gives into RGB, as GPUI draws it.
-            attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+            // Converts what the decoder gives into RGB, as GPUI draws it, through the video
+            // processor made for playing. The plain kind converts in software "not optimized for
+            // playback", as Microsoft says, slower than a phone's video plays, so its picture fell
+            // behind its sound, as if in slow motion.
+            attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
         }
         MFCreateSourceReaderFromURL(&HSTRING::from(path.to_string_lossy().as_ref()), &attributes)
     }
