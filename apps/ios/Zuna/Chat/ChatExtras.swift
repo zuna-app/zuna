@@ -2,9 +2,12 @@ import SwiftUI
 import ZunaModels
 
 /// A message found by search or pinned: sender, time and text; a tap shows it in the chat.
+/// A message found or pinned. A pinned one shows its first photo beside it, as the web's
+/// and the native app's pins lists do.
 private struct ResultRow<Action: View>: View {
     let message: MessageView
     let server: AppModel.ServerState
+    var photo = false
     @ViewBuilder var action: Action
 
     var body: some View {
@@ -22,9 +25,40 @@ private struct ResultRow<Action: View>: View {
                     .lineLimit(3)
             }
             Spacer(minLength: 0)
+            if photo, let picture = message.attachments.first(where: { $0.mediaKind == .photo }) {
+                PhotoThumb(attachment: picture, serverId: server.entry.id)
+            }
             action
         }
         .contentShape(.rect)
+    }
+}
+
+/// A photo's tiny preview, then the photo itself once it's here, loaded by itself only if it's
+/// small enough to be, as the web's `PhotoThumb`.
+private struct PhotoThumb: View {
+    @Environment(ImageStore.self) private var images
+    let attachment: Attachment
+    let serverId: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        let shown = image ?? images.cachedAttachment(attachment)
+        Theme.bg3
+            .frame(width: 44, height: 44)
+            .overlay {
+                if let shown {
+                    PictureView(image: shown, mode: .fill)
+                } else if let thumb = attachment.thumb.flatMap(ImageStore.thumbnail) {
+                    Image(uiImage: thumb).resizable().scaledToFill().blur(radius: 4)
+                }
+            }
+            .clipShape(.rect(cornerRadius: 6))
+            .accessibilityHidden(true)
+            .task(id: attachment.fileId) {
+                guard image == nil, images.cachedAttachment(attachment) == nil, attachment.loadsByItself else { return }
+                image = await images.attachment(attachment, serverId: serverId, size: 44)
+            }
     }
 }
 
@@ -160,7 +194,7 @@ struct PinnedMessagesView: View {
                     }
                     Task { await model.jumpToMessage(serverId, groupId: message.groupId, messageId: message.id, seq: message.seq) }
                 } label: {
-                    ResultRow(message: message, server: server) {
+                    ResultRow(message: message, server: server, photo: true) {
                         Button {
                             Task {
                                 do {

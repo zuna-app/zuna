@@ -327,6 +327,16 @@ final class ComposerTests: XCTestCase {
         XCTAssertEqual(text["size"] as? Int, "Zuna notes \(tag)".utf8.count)
         XCTAssertTrue(zuna.element(A11y.Chat.attachment("view-\(tag).png")).waitForExistence(timeout: 20))
         zuna.screenshot("74-sent-files")
+
+        // Pinned, it shows its photo beside it in the list of pins.
+        let sent = try XCTUnwrap(received?["id"] as? String)
+        menu(sent, "Pin")
+        try waitFor("alice to see the pin") {
+            try self.aliceMessages(alice).first { $0["id"] as? String == sent }?["pinnedAt"] is Int
+        }
+        try detailsAction("pins")
+        XCTAssertTrue(zuna.element(A11y.Chat.result(sent)).waitForExistence(timeout: 10))
+        zuna.screenshot("74b-pinned-photo")
     }
 
     /// The attach menu, laid out as Telegram's: the simulator's photos in a grid, numbered in the
