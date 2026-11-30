@@ -330,7 +330,7 @@ private struct MediaTile: View {
                 .aspectRatio(1, contentMode: .fit)
                 .overlay {
                     if let shown {
-                        Image(uiImage: shown).resizable().scaledToFill()
+                        PictureView(image: shown, mode: .fill)
                     } else if let thumb = attachment.thumb.flatMap(ImageStore.thumbnail) {
                         Image(uiImage: thumb).resizable().scaledToFill().blur(radius: video ? 0 : 8)
                     }

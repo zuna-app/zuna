@@ -70,7 +70,7 @@ struct StickerView: View {
         let size = attachment.stickerSize
         Group {
             if let image = image ?? images.cachedAttachment(attachment) {
-                Image(uiImage: image).resizable().scaledToFit()
+                PictureView(image: image, mode: .fit)
             } else {
                 Color.clear
             }
@@ -235,7 +235,7 @@ private struct ImageTile: View {
                     Image(uiImage: thumb).resizable().scaledToFill().blur(radius: 8)
                 }
                 if let image = image ?? images.cachedAttachment(attachment) {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    PictureView(image: image, mode: .fill)
                 } else if !wanted && !uploading {
                     Label(Int64(attachment.size).formatted(.byteCount(style: .file).locale(I18n.locale)), systemImage: "arrow.down.circle")
                         .font(.caption)

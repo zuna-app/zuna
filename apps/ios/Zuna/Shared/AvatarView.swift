@@ -1,5 +1,6 @@
 
 import AVFoundation
+import ImageIO
 import SwiftUI
 import UIKit
 import ZunaHost
@@ -58,7 +59,7 @@ final class ImageStore {
 
     /// A picture sent in a message, decrypted by the core.
     func attachment(_ attachment: Attachment, serverId: String, size: CGFloat) async -> UIImage? {
-        await load("file:\(attachment.cacheId)", size: size) { [self] in
+        await load("file:\(attachment.cacheId)", size: size, animate: true) { [self] in
             try Data(contentsOf: try await decrypted(attachment, serverId: serverId))
         }
     }
@@ -152,7 +153,9 @@ final class ImageStore {
         }
     }
 
-    private func load(_ key: String, size: CGFloat, fetch: @escaping @Sendable () async throws -> Data?) async -> UIImage? {
+    /// A picture, decoded off the main thread and held to `Pictures`' limits, with its frames
+    /// when `animate` is set and it's an animation.
+    private func load(_ key: String, size: CGFloat, animate: Bool = false, fetch: @escaping @Sendable () async throws -> Data?) async -> UIImage? {
         let scale = UITraitCollection.current.displayScale
         // Twice the size on screen is plenty, and keeps big pictures out of memory.
         let wanted = size * scale * 2
@@ -163,11 +166,11 @@ final class ImageStore {
         }
         if let task = loading[key] { return await task.value }
         let task = Task<UIImage?, Never> {
-            guard let data = try? await fetch(), let image = UIImage(data: data) else { return nil }
-            let factor = wanted / min(image.size.width, image.size.height)
-            guard factor < 1 else { return image }
-            let target = CGSize(width: image.size.width * factor, height: image.size.height * factor)
-            return await image.byPreparingThumbnail(ofSize: target) ?? image
+            guard let data = try? await fetch() else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                return Pictures.decode(source, maxSide: Pictures.maxSide(source, shorterSide: wanted), animate: animate)
+            }.value
         }
         loading[key] = task
         let image = await task.value

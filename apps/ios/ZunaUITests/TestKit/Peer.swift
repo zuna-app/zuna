@@ -56,11 +56,11 @@ final class Peer: @unchecked Sendable {
     }
 
     /// Sends a picture with a caption, as the desktop does after picking a file.
-    func sendImage(to key: String, png: Data, name: String, width: Int, height: Int, text: String = "") throws {
+    func sendImage(to key: String, png: Data, name: String, width: Int, height: Int, text: String = "", mime: String = "image/png") throws {
         let file: [String: Any] = [
-            "blob": ["$blob": ["bytes": png.base64EncodedString(), "type": "image/png"]],
+            "blob": ["$blob": ["bytes": png.base64EncodedString(), "type": mime]],
             "name": name,
-            "mime": "image/png",
+            "mime": mime,
             "width": width,
             "height": height,
         ]

@@ -1,5 +1,7 @@
 import AVFoundation
+import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
 /// Reading a chat: messages from a desktop client with markup, emotes, replies,
@@ -279,6 +281,64 @@ final class ChatReadingTests: XCTestCase {
         try waitFor("the viewer to close") { !viewer.exists }
         // The keyboard the chat had comes back, sliding up as after Close.
         XCTAssertTrue(zuna.app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// A GIF plays, in the chat and in the viewer, as it does in a browser.
+    func testPlaysAGIFFromTheDesktop() throws {
+        let alice = try Peer("alice")
+        let size = CGSize(width: 200, height: 150)
+        let gif = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(gif, UTType.gif.identifier as CFString, 2, nil))
+        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for color in [UIColor.red, UIColor.blue] {
+            let frame = UIGraphicsImageRenderer(size: size, format: .init(for: .init(displayScale: 1))).image { context in
+                color.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+            }
+            CGImageDestinationAddImage(destination, try XCTUnwrap(frame.cgImage), [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.3]] as CFDictionary)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let name = "moving-\(UUID().uuidString.prefix(4)).gif"
+        try alice.sendImage(to: "user:\(bobId)", png: gif as Data, name: name, width: 200, height: 150, mime: "image/gif")
+
+        try zuna.launch()
+        try zuna.signIn(as: "bob")
+        try zuna.waitForChats()
+        openChat(aliceKey)
+        let tile = zuna.element(A11y.Chat.attachment(name))
+        XCTAssertTrue(tile.waitForExistence(timeout: 30))
+        try waitFor("the GIF to load") { tile.value as? String == "Loaded" }
+        try playsInALoop(tile, "the chat")
+
+        tile.tap()
+        let viewer = zuna.element(A11y.Chat.photoViewer)
+        XCTAssertTrue(viewer.waitForExistence(timeout: 10))
+        let picture = viewer.images[name]
+        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        try playsInALoop(picture, "the viewer")
+    }
+
+    /// Red, then blue, then red again in the middle of the element, as the GIF's two frames go round.
+    private func playsInALoop(_ element: XCUIElement, _ place: String) throws {
+        for color in ["red", "blue", "red"] {
+            try waitFor("the GIF's \(color) frame in \(place)", timeout: 5) { middle(element) == color }
+        }
+    }
+
+    /// Whether the middle of an element on screen is plainly red or blue.
+    private func middle(_ element: XCUIElement) -> String? {
+        guard let image = element.screenshot().image.cgImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = pixel.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: -CGFloat(image.width / 2), y: -CGFloat(image.height / 2), width: CGFloat(image.width), height: CGFloat(image.height)))
+            return true
+        }
+        guard drawn else { return nil }
+        let (red, blue) = (Int(pixel[0]), Int(pixel[2]))
+        return red > blue + 100 ? "red" : blue > red + 100 ? "blue" : nil
     }
 
     /// The viewer goes between the chat's pictures with a swipe, as Telegram's does, the older

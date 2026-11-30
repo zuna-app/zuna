@@ -19,8 +19,8 @@ final class EmoteImages {
 
     static let shared = EmoteImages()
 
-    private let cache = NSCache<NSString, EmotePicture>()
-    private var loading: [String: Task<EmotePicture?, Never>] = [:]
+    private let cache = NSCache<NSString, PictureFrames>()
+    private var loading: [String: Task<PictureFrames?, Never>] = [:]
     /// When each animated emote's loop began, by ID. Every view showing it plays from that one
     /// moment, at any size, so copies move together, as a browser plays them, and one back in
     /// view carries on where the others are.
@@ -57,7 +57,7 @@ final class EmoteImages {
         }
     }
 
-    func cached(_ id: String, _ size: Size) -> EmotePicture? {
+    func cached(_ id: String, _ size: Size) -> PictureFrames? {
         cache.object(forKey: "\(id)/\(size.rawValue)" as NSString)
     }
 
@@ -65,12 +65,12 @@ final class EmoteImages {
         failedRecently("\(id)/\(size.rawValue)")
     }
 
-    func picture(_ id: String, _ size: Size, serverUrl: String) async -> EmotePicture? {
+    func picture(_ id: String, _ size: Size, serverUrl: String) async -> PictureFrames? {
         let key = "\(id)/\(size.rawValue)"
         if let picture = cache.object(forKey: key as NSString) { return picture }
         if failedRecently(key) { return nil }
         if let task = loading[key] { return await task.value }
-        let task = Task<EmotePicture?, Never>.detached(priority: .userInitiated) {
+        let task = Task<PictureFrames?, Never>.detached(priority: .userInitiated) {
             guard let data = await EmoteFiles.shared.data(id, size.rawValue, serverUrl: serverUrl) else { return nil }
             return Self.decode(data)
         }
@@ -86,7 +86,7 @@ final class EmoteImages {
     }
 
     /// A still or animated picture, decoded here rather than as the main thread first draws it.
-    nonisolated static func decode(_ data: Data) -> EmotePicture? {
+    nonisolated static func decode(_ data: Data) -> PictureFrames? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         var frames: [CGImage] = []
@@ -94,53 +94,16 @@ final class EmoteImages {
         for index in 0..<CGImageSourceGetCount(source) {
             guard let image = CGImageSourceCreateImageAtIndex(source, index, options) else { continue }
             frames.append(image)
-            delays.append(delay(source, index))
+            delays.append(PictureFrames.delay(source, index))
         }
         guard !frames.isEmpty else { return nil }
-        return EmotePicture(frames: frames, delays: delays)
+        return PictureFrames(frames: frames, delays: delays)
     }
-
-    /// How long a frame shows, as browsers read it: very short delays mean 0.1 seconds.
-    private nonisolated static func delay(_ source: CGImageSource, _ index: Int) -> Double {
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-        let webp = properties?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
-        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-        let value = (webp?[kCGImagePropertyWebPUnclampedDelayTime] ?? webp?[kCGImagePropertyWebPDelayTime]
-            ?? gif?[kCGImagePropertyGIFUnclampedDelayTime] ?? gif?[kCGImagePropertyGIFDelayTime]) as? Double ?? 0.1
-        return value < 0.011 ? 0.1 : value
-    }
-}
-
-/// An emote's frames, with each one's own time in the loop, which Core Animation plays as they
-/// are rather than rounded to one rate, as `UIImage.animatedImage` would.
-final class EmotePicture: @unchecked Sendable {
-    /// The first frame, and the only one of a still emote.
-    let still: UIImage
-    let frames: [CGImage]
-    /// Where each frame starts in the loop, from 0, and 1 for its end.
-    let keyTimes: [NSNumber]
-    let duration: CFTimeInterval
-
-    init(frames: [CGImage], delays: [Double]) {
-        still = UIImage(cgImage: frames[0])
-        self.frames = frames
-        duration = delays.reduce(0, +)
-        var start = 0.0
-        var keyTimes: [NSNumber] = [0]
-        for delay in delays.dropLast() {
-            start += delay
-            keyTimes.append(NSNumber(value: start / duration))
-        }
-        self.keyTimes = keyTimes + [1]
-    }
-
-    var animated: Bool { frames.count > 1 }
 }
 
 /// An emote's image, playing its animation on the emote's own clock. Shows the emote's name if it
 /// can't load.
 final class EmoteImageView: UIView {
-    private static let animationKey = "emote"
     private let imageView = UIImageView()
     private let fallback = UILabel()
     private var loadTask: Task<Void, Never>?
@@ -196,20 +159,11 @@ final class EmoteImageView: UIView {
 
     /// Shows a picture, and plays an animated one from where its clock is now, which every other
     /// view showing the emote shares.
-    private func play(_ picture: EmotePicture?, key: String?, id: String) {
+    private func play(_ picture: PictureFrames?, key: String?, id: String) {
         showing = key
-        imageView.layer.removeAnimation(forKey: Self.animationKey)
+        PictureFrames.stop(on: imageView.layer)
         imageView.image = picture?.still
         guard let picture, picture.animated else { return }
-        let animation = CAKeyframeAnimation(keyPath: "contents")
-        animation.values = picture.frames
-        animation.keyTimes = picture.keyTimes
-        animation.calculationMode = .discrete
-        animation.duration = picture.duration
-        animation.repeatCount = .infinity
-        animation.beginTime = imageView.layer.convertTime(EmoteImages.shared.clock(id), from: nil)
-        // Kept through the app going to the background and back.
-        animation.isRemovedOnCompletion = false
-        imageView.layer.add(animation, forKey: Self.animationKey)
+        picture.play(on: imageView.layer, from: EmoteImages.shared.clock(id))
     }
 }

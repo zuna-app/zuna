@@ -248,6 +248,7 @@ targets:
       - path: Zuna/Shared/Format.swift
       - path: Zuna/Shared/Glass.swift
       - path: Zuna/Shared/OutgoingFiles.swift
+      - path: Zuna/Shared/Pictures.swift
       - path: Zuna/Shared/ProxyStore.swift
       - path: Zuna/Shared/PullSearchList.swift
       - path: Zuna/Shared/PushStore.swift

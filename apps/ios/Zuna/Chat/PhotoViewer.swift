@@ -384,16 +384,6 @@ final class PhotoViewer: UIViewController, UIPageViewControllerDataSource, UIPag
         return view
     }
 
-    nonisolated fileprivate static func downsampled(_ url: URL, maxPixels: Int) -> UIImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-              ] as CFDictionary) else { return nil }
-        return UIImage(cgImage: image)
-    }
-
     private static func topViewController() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
             ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -502,6 +492,7 @@ private final class PhotoPage: UIViewController, UIScrollViewDelegate, ViewerPag
         view.addSubview(scrollView)
 
         imageView.image = image
+        image?.playable?.play(on: imageView.layer)
         imageView.contentMode = .scaleAspectFit
         imageView.isAccessibilityElement = true
         imageView.accessibilityLabel = item.name
@@ -550,7 +541,7 @@ private final class PhotoPage: UIViewController, UIScrollViewDelegate, ViewerPag
                 guard let self else { return }
                 self.file = file
                 onOpened(file)
-                let sharp = await Task.detached(priority: .userInitiated) { PhotoViewer.downsampled(file, maxPixels: 4096) }.value
+                let sharp = await Task.detached(priority: .userInitiated) { Pictures.decode(file, maxSide: 4096, animate: true) }.value
                 if let sharp { show(sharp) } else { fail(t("media.viewer.cantShow")) }
             } catch {
                 self?.fail(ErrorText.describe(error))
@@ -562,6 +553,8 @@ private final class PhotoPage: UIViewController, UIScrollViewDelegate, ViewerPag
     private func show(_ sharp: UIImage) {
         image = sharp
         imageView.image = sharp
+        PictureFrames.stop(on: imageView.layer)
+        sharp.playable?.play(on: imageView.layer)
         spinner.stopAnimating()
         view.setNeedsLayout()
     }
