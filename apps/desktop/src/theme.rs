@@ -349,8 +349,25 @@ mod windows_emoji {
             let run = layout.runs.iter().find(|run| !run.glyphs.is_empty()).expect("🥹 has no glyph");
             assert_ne!(run.font_id, inter, "Inter has no 🥹");
             assert!(run.glyphs.iter().all(|glyph| glyph.is_emoji && glyph.id.0 != 0), "🥹 isn't in color, in {descriptor:?}");
-            if in_twemoji {
-                assert_eq!(run.font_id, twemoji, "the fallback didn't reach the app's Twemoji");
+            if in_twemoji && run.font_id != twemoji {
+                let named = |id| {
+                    ["Inter", "Twemoji Mozilla", "Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI"]
+                        .into_iter()
+                        .filter(|family| text_system.font_id(&gpui::font(family)).ok() == Some(id))
+                        .collect::<Vec<_>>()
+                };
+                let metrics = |id| text_system.font_metrics(id);
+                panic!(
+                    "the fallback didn't reach the app's Twemoji: inter {inter:?}, twemoji {twemoji:?} ({:?}), the run's font {font_id:?}, \
+                     its runs {:?}, laid out in {:?}, named {:?}, {:?}, Twemoji's 🥹 {:?}, fonts named Twemoji {:?}",
+                    metrics(twemoji),
+                    layout.runs.iter().map(|run| (run.font_id, run.glyphs.iter().map(|glyph| (glyph.id, glyph.is_emoji)).collect::<Vec<_>>())).collect::<Vec<_>>(),
+                    run.font_id,
+                    named(run.font_id),
+                    metrics(run.font_id),
+                    text_system.glyph_for_char(twemoji, '🥹'),
+                    text_system.all_font_names().into_iter().filter(|name| name.contains("Twemoji")).collect::<Vec<_>>(),
+                );
             }
         }
     }
