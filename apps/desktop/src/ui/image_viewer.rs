@@ -23,13 +23,15 @@ use crate::theme::{self, RADIUS_L, RADIUS_M};
 
 /// A picture or a video the viewer can go to: what it's decrypted from, its name, whether
 /// it's a picture small enough to be fetched before it's shown, as the ones either side of the
-/// one on show are, and a video's attachment, which it plays from.
+/// one on show are, a video's attachment, which it plays from, and who sent it and when, which
+/// the viewer says under it, as iOS's does.
 #[derive(Clone)]
 pub struct Item {
     reference: AvatarRef,
     name: String,
     small: bool,
     video: Option<Attachment>,
+    from: Option<(String, f64)>,
 }
 
 impl Item {
@@ -40,7 +42,13 @@ impl Item {
             name: attachment.name.clone(),
             small: !video && super::shared_media::loads_by_itself(attachment),
             video: video.then(|| attachment.clone()),
+            from: None,
         }
+    }
+
+    /// The same, with who sent it in `message` and when.
+    pub fn sent_in(self, message: &MessageView) -> Self {
+        Item { from: Some((message.sender_id.clone(), message.created_at)), ..self }
     }
 
     pub fn file_id(&self) -> &str {
@@ -85,7 +93,7 @@ impl Gallery {
                 if shown.file_id == attachment.file_id {
                     index = Some(items.len());
                 }
-                items.push(Item::of(shown));
+                items.push(Item::of(shown).sent_in(message));
             }
         }
         let gallery = match index {
@@ -432,6 +440,55 @@ impl ImageViewer {
     }
 
     /// A double click shows the picture at its own size, or twice as big if it already fits.
+    /// Who sent what's on show, by name, with the badge for someone verified, and when, across
+    /// from the tools, as the web's `Caption` and iOS's `PhotoViewer.Caption` say it.
+    fn caption(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (name, verified, at) = self.caption_parts(cx)?;
+        let theme = theme(cx);
+        Some(
+            named_div("image-caption")
+                .absolute()
+                .left(px(18.))
+                .bottom(px(18.))
+                .max_w(self.viewport.width / 2. - px(40.))
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .px(px(12.))
+                .py(px(7.))
+                .rounded(RADIUS_L)
+                .bg(theme::color(theme::rgba(24, 24, 27, 0.85)))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .min_w_0()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.text1)
+                        .child(div().min_w_0().one_line().child(name))
+                        .when(verified, |el| el.child(icon("badge-check", 14., theme.text2))),
+                )
+                .child(div().text_size(px(12.)).text_color(theme.text2).child(crate::format::format_stamp(at)))
+                .into_any_element(),
+        )
+    }
+
+    /// The sender's name, whether they're verified, and when it was sent, for `caption`.
+    fn caption_parts(&self, cx: &App) -> Option<(String, bool, f64)> {
+        let (sender, at) = self.items.get(self.index)?.from.clone()?;
+        let state = cx.try_global::<Store>()?.0.read(cx);
+        let server = state.servers.get(&self.server_id)?;
+        if server.self_id() == sender {
+            return Some((t("common.you").to_string(), false, at));
+        }
+        let user = server.users.get(&sender);
+        Some((user.map(|user| user.display_name.clone()).unwrap_or_else(|| t("chat.unknown").to_string()), user.is_some_and(|user| user.trust == "verified"), at))
+    }
+
     fn closer_scale(&self) -> f32 {
         let (width, _) = self.fitted();
         match self.natural {
@@ -658,6 +715,7 @@ impl Render for ImageViewer {
             })
             .when(index > 0, |el| el.child(nav("image-before", "chevron-left", -1, cx).left(px(18.))))
             .when(index + 1 < count, |el| el.child(nav("image-after", "chevron-right", 1, cx).right(px(18.))))
+            .when_some(self.caption(cx), |el, caption| el.child(caption))
             .child(
                 div()
                     .id("image-tools")
@@ -802,6 +860,35 @@ mod tests {
 
     fn wheel(position: gpui::Point<Pixels>, delta: ScrollDelta, control: bool) -> ScrollEvent {
         ScrollEvent { position, delta, modifiers: Modifiers { control, ..Modifiers::none() }, touch_phase: gpui::TouchPhase::Moved, source: gpui::ScrollSource::Pointer }
+    }
+
+    #[gpui::test]
+    fn the_viewer_says_who_sent_each_picture_and_when(cx: &mut TestAppContext) {
+        use crate::testing::fixtures::{BOB, CAROL, ME, NOW, SERVER};
+        crate::ui::motion::set_reduced(true);
+        let app = Running::open(cx, &World::new("image-caption"));
+        app.answer("downloadFile", |_| Err(refused("It's no longer on the server.")));
+        app.settle(cx, |state| state.servers.get(SERVER).is_some_and(|server| server.users.contains_key(CAROL)));
+        let sent = |sender: &str, file: &str| MessageView { created_at: NOW, ..message(sender, vec![picture(file)]) };
+        let messages = [sent(BOB, "a"), sent(ME, "b"), sent(CAROL, "c")];
+        let gallery = Gallery::among(SERVER, "group", &messages, &picture("a"), Some(Arc::new(Image::from_bytes(gpui::ImageFormat::Png, png(80, 60)))), &[]);
+        app.window.update(cx, |_, window, cx| open(gallery, window, cx)).unwrap();
+        app.run(cx);
+        let handle = cx.update(|cx| cx.global::<Open>().0);
+        let caption = |cx: &mut TestAppContext| handle.update(cx, |viewer, _, cx| viewer.caption_parts(cx).map(|(name, verified, _)| (name, verified))).unwrap();
+        // Bob is verified in the fixtures, Carol's key changed, and this account's own is "You".
+        assert_eq!(caption(cx), Some(("Bob".to_string(), true)));
+        bounds_of(handle, cx, "image-caption");
+        click(handle, cx, "image-after");
+        assert_eq!(caption(cx), Some(("You".to_string(), false)));
+        click(handle, cx, "image-after");
+        assert_eq!(caption(cx), Some(("Carol".to_string(), false)));
+        // One opened by itself, from nothing that says who sent it, has none.
+        let alone = Gallery::new(SERVER, vec![Item::of(&picture("z"))], 0, None);
+        app.window.update(cx, |_, window, cx| open(alone, window, cx)).unwrap();
+        app.run(cx);
+        assert_eq!(caption(cx), None);
+        assert!(VisualTestContext::from_window(handle.into(), cx).debug_bounds("image-caption").is_none());
     }
 
     #[gpui::test]

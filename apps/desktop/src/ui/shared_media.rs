@@ -166,7 +166,7 @@ pub fn content(state: &Entity<AppState>, server: &ServerState, kind: SharedKind,
         // someone blocked, as their messages are hidden.
         let blocked = server.prefs.blocked();
         let pictures: Rc<Vec<image_viewer::Item>> = Rc::new(
-            tiles.iter().rev().filter(|(message, attachment)| image_viewer::is_picture(attachment) && !blocked.contains(&message.sender_id)).map(|(_, attachment)| image_viewer::Item::of(attachment)).collect(),
+            tiles.iter().rev().filter(|(message, attachment)| image_viewer::is_picture(attachment) && !blocked.contains(&message.sender_id)).map(|(message, attachment)| image_viewer::Item::of(attachment).sent_in(message)).collect(),
         );
         // Unclipped, as the tiles at its corners round themselves, and never shrunk: a clipped
         // grid in the panel's column is squeezed to the panel's height, with nothing to scroll.
