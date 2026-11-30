@@ -2,8 +2,7 @@ import SwiftUI
 import ZunaModels
 
 /// A message found by search or pinned: sender, time and text; a tap shows it in the chat.
-/// A message found or pinned. A pinned one shows its first photo beside it, as the web's
-/// and the native app's pins lists do.
+/// A pinned one shows its first photo in the text's place, with its caption under it.
 private struct ResultRow<Action: View>: View {
     let message: MessageView
     let server: AppModel.ServerState
@@ -12,52 +11,62 @@ private struct ResultRow<Action: View>: View {
 
     var body: some View {
         let sender = server.users[message.senderId]
-        HStack(spacing: 10) {
+        let picture = photo ? message.attachments.first { $0.mediaKind == .photo } : nil
+        let text = plainText(message.text)
+        // At the top, as a message in the chat, once a photo makes the row tall.
+        HStack(alignment: picture == nil ? .center : .top, spacing: 10) {
             AvatarView(name: sender?.displayName ?? "?", seed: message.senderId, source: sender?.avatar.map { .avatar($0, serverId: server.entry.id) } ?? .none, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(sender?.displayName ?? t("chat.unknown")).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.nameColor(message.senderId))
                     Text(Format.listTime(message.createdAt)).font(.caption).foregroundStyle(Theme.text3)
                 }
-                Text(plainText(message.text).isEmpty ? Format.attachmentName(message.attachments.first) : plainText(message.text))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text1)
-                    .lineLimit(3)
+                if let picture {
+                    PinnedPhoto(attachment: picture, serverId: server.entry.id)
+                }
+                if picture == nil || !text.isEmpty {
+                    Text(text.isEmpty ? Format.attachmentName(message.attachments.first) : text)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text1)
+                        .lineLimit(3)
+                }
             }
             Spacer(minLength: 0)
-            if photo, let picture = message.attachments.first(where: { $0.mediaKind == .photo }) {
-                PhotoThumb(attachment: picture, serverId: server.entry.id)
-            }
             action
         }
         .contentShape(.rect)
     }
 }
 
-/// A photo's tiny preview, then the photo itself once it's here, loaded by itself only if it's
-/// small enough to be, as the web's `PhotoThumb`.
-private struct PhotoThumb: View {
+/// A pinned photo at its own shape, up to 220 by 180 points, as the web's and the native app's:
+/// its tiny preview, then the photo itself once it's here, loaded by itself only if it's small
+/// enough to be.
+private struct PinnedPhoto: View {
     @Environment(ImageStore.self) private var images
     let attachment: Attachment
     let serverId: String
     @State private var image: UIImage?
 
+    private static let most = (width: 220.0, height: 180.0)
+
     var body: some View {
+        let width = max(1, attachment.width ?? 1), height = max(1, attachment.height ?? 1)
+        let scale = min(Self.most.width / width, Self.most.height / height)
         let shown = image ?? images.cachedAttachment(attachment)
         Theme.bg3
-            .frame(width: 44, height: 44)
+            .frame(width: max(60, width * scale), height: max(60, height * scale))
             .overlay {
                 if let shown {
                     PictureView(image: shown, mode: .fill)
                 } else if let thumb = attachment.thumb.flatMap(ImageStore.thumbnail) {
-                    Image(uiImage: thumb).resizable().scaledToFill().blur(radius: 4)
+                    Image(uiImage: thumb).resizable().scaledToFill().blur(radius: 8)
                 }
             }
-            .clipShape(.rect(cornerRadius: 6))
+            .clipShape(.rect(cornerRadius: 10))
             .accessibilityHidden(true)
             .task(id: attachment.fileId) {
-                guard image == nil, images.cachedAttachment(attachment) == nil, attachment.loadsByItself else { return }
-                image = await images.attachment(attachment, serverId: serverId, size: 44)
+                guard image == nil, attachment.loadsByItself else { return }
+                image = await images.attachment(attachment, serverId: serverId, size: Self.most.width)
             }
     }
 }
