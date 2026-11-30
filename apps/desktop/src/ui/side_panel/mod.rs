@@ -201,7 +201,8 @@ impl SidePanel {
             )
     }
 
-    fn result_row(&self, message: &MessageView, server: &ServerState, cx: &mut Context<Self>) -> AnyElement {
+    /// A message found or pinned. A pinned one shows its first photo beside it.
+    fn result_row(&self, message: &MessageView, server: &ServerState, photo: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let sender = server.users.get(&message.sender_id).cloned();
         let name = sender.as_ref().map(|s| s.display_name.clone()).unwrap_or_else(|| t("chat.unknown").into());
@@ -211,6 +212,7 @@ impl SidePanel {
         });
         let state = self.state.clone();
         let (group, id) = (message.group_id.clone(), message.id.clone());
+        let thumb = if photo { shared_media::photo_thumb(&self.state, server, message, 44., cx) } else { None };
         div()
             .id(SharedString::from(format!("result-{}", message.id)))
             .flex()
@@ -239,6 +241,7 @@ impl SidePanel {
                     )
                     .child(div().text_size(px(13.)).text_color(theme.text2).child(clamped(plain_text(&message.text), 3))),
             )
+            .children(thumb)
             .into_any_element()
     }
 }
@@ -288,7 +291,7 @@ impl Render for SidePanel {
                     parts.push(div().p(px(20.)).text_center().text_color(theme.text2).child(t("details.search.noMatch")).into_any_element());
                 }
                 for result in &results {
-                    parts.push(self.result_row(&result.message, &server, cx));
+                    parts.push(self.result_row(&result.message, &server, false, cx));
                 }
                 parts
             }
@@ -301,7 +304,7 @@ impl Render for SidePanel {
                 } else if pins.is_empty() {
                     vec![div().p(px(30.)).flex().flex_col().items_center().gap(px(6.)).text_color(theme.text2).child(icon("pin", 22., theme.text3)).child(t("details.pins.empty")).into_any_element()]
                 } else {
-                    pins.iter().map(|message| self.result_row(message, &server, cx)).collect()
+                    pins.iter().map(|message| self.result_row(message, &server, true, cx)).collect()
                 }
             }
             Some(Panel::Media(SharedKind::Groups)) => shared_media::groups(&self.state, &server, conversation.peer_id.as_deref(), cx),
