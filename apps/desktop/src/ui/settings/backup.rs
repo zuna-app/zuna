@@ -634,6 +634,8 @@ mod tests {
         }
         assert!(cx.read(|cx| crate::ui::menu::open_reactions(cx)).is_empty(), "nothing to react with");
         app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+        // Nothing was fetched for it: its emotes show by their names.
+        assert!(app.read(cx, |state| !state.pictures.keys().any(|key| key.starts_with('/'))), "an emote's picture was asked for");
         // The app asked it only what it has.
         for call in app.calls().into_iter().filter(|call| call.server.as_deref() == Some(ARCHIVE)) {
             assert!(READS.contains(&call.method.as_str()) || READS_TOO.contains(&call.method.as_str()), "{} was asked of an archive", call.method);

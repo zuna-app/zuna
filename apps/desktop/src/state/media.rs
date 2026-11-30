@@ -68,6 +68,11 @@ impl AppState {
 
     /// Something a server serves openly, such as its icon or an emote, by address.
     pub fn remote_picture(&mut self, url: &str, cx: &mut Context<Self>) -> Option<Arc<Image>> {
+        // An opened backup's entry has no address, so its emotes show by their names: nothing is
+        // fetched for an archive (docs/BACKUPS_PLAN.md).
+        if url.starts_with('/') {
+            return None;
+        }
         match self.pictures.get(url) {
             Some(Picture::Ready(image)) => {
                 let image = image.clone();
