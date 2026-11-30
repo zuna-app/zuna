@@ -488,5 +488,13 @@ button.media-load:hover { background: rgba(0, 0, 0, 0.7); }
 .image-nav.is-after { right: 18px; }
 .image-count { padding: 0 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .image-save[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
+/* Who sent it and when, across from the tools, as Telegram's desktop app has it. */
+.image-caption {
+  position: absolute; bottom: 18px; left: 18px; max-width: calc(50vw - 40px); display: flex; flex-direction: column; gap: 1px; padding: 7px 12px;
+  border-radius: var(--radius-l); background: rgba(24, 24, 27, 0.85); cursor: default;
+}
+.image-caption-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--text-1); }
+.image-caption-name svg { flex: none; color: var(--text-2); }
+.image-caption-date { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .image-close { position: absolute; top: 44px; right: 18px; background: var(--bg-3); cursor: pointer; }
 .image-close:hover { background: var(--bg-4); }

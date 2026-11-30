@@ -21,6 +21,7 @@ import type {
 import { create } from "zustand";
 import { DeviceLockedError, WrongDevicePasswordError, platform } from "@/platform";
 import { voiceHooks } from "@/voice/events";
+import type { PictureFrom } from "@/lib/media";
 import { coreEvents } from "./events";
 import { listActions } from "./lists";
 import { loadSettings, type AppSettings } from "./settings";
@@ -81,7 +82,7 @@ export type Overlay =
   | { type: "invite" }
   | { type: "verify"; userId: string }
   | { type: "add-members"; groupId: string }
-  | { type: "image"; serverId: string; pictures: Attachment[]; index: number }
+  | { type: "image"; serverId: string; pictures: Attachment[]; from: (PictureFrom | null)[]; index: number }
   | { type: "forward"; serverId: string; groupId: string; ids: string[] }
   | { type: "share-location"; conversationKey: string }
   | { type: "channel"; channelId?: string; channelType?: "text" | "voice" }

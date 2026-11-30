@@ -37,7 +37,7 @@ export function Overlays() {
       {overlay?.type === "invite" && <InvitePeople key="invite" onClose={close} />}
       {overlay?.type === "verify" && <VerifyIdentity key="verify" userId={overlay.userId} onClose={close} />}
       {overlay?.type === "add-members" && <AddMembers key="add-members" groupId={overlay.groupId} onClose={close} />}
-      {overlay?.type === "image" && <ImageViewer key="image" serverId={overlay.serverId} pictures={overlay.pictures} start={overlay.index} onClose={close} />}
+      {overlay?.type === "image" && <ImageViewer key="image" serverId={overlay.serverId} pictures={overlay.pictures} from={overlay.from} start={overlay.index} onClose={close} />}
       {overlay?.type === "forward" && <ForwardPicker key="forward" serverId={overlay.serverId} groupId={overlay.groupId} ids={overlay.ids} onClose={close} />}
       {overlay?.type === "share-location" && <ShareLocation key="share-location" conversationKey={overlay.conversationKey} onClose={close} />}
       {overlay?.type === "channel" && <ChannelDialog key="channel" channelId={overlay.channelId} channelType={overlay.channelType} onClose={close} />}

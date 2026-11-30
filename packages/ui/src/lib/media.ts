@@ -265,12 +265,20 @@ const AUTO_LOAD_CHUNKS = 21;
 /** A picture the viewer shows, rather than a file to save. */
 export const isPicture = (attachment: Attachment): boolean => attachment.mime.startsWith("image/") && !!attachment.width && !!attachment.fileId;
 
+/** Who sent a picture the viewer shows, and when, which it says under it as iOS does. */
+export interface PictureFrom {
+  senderId: string;
+  createdAt: number;
+}
+
 /**
- * The pictures among messages, in the order given, which the viewer goes between, and which of
- * them is `attachment`. Someone blocked's are left out, as their messages are hidden.
+ * The pictures among messages, in the order given, which the viewer goes between, who sent each
+ * and when, and which of them is `attachment`. Someone blocked's are left out, as their messages
+ * are hidden.
  */
-export function picturesAmong(messages: MessageView[], attachment: Attachment, blocked: string[] = []): { pictures: Attachment[]; index: number } {
+export function picturesAmong(messages: MessageView[], attachment: Attachment, blocked: string[] = []): { pictures: Attachment[]; from: (PictureFrom | null)[]; index: number } {
   const pictures: Attachment[] = [];
+  const from: PictureFrom[] = [];
   let index = -1;
   for (const message of messages) {
     if (message.deletedAt || blocked.includes(message.senderId)) continue;
@@ -278,10 +286,11 @@ export function picturesAmong(messages: MessageView[], attachment: Attachment, b
       if (!isPicture(picture)) continue;
       if (picture.fileId === attachment.fileId) index = pictures.length;
       pictures.push(picture);
+      from.push({ senderId: message.senderId, createdAt: message.createdAt });
     }
   }
   // One that isn't among them opens alone.
-  return index >= 0 ? { pictures, index } : { pictures: [attachment], index: 0 };
+  return index >= 0 ? { pictures, from, index } : { pictures: [attachment], from: [null], index: 0 };
 }
 
 export const loadsByItself = (attachment: Attachment): boolean => attachment.size <= AUTO_LOAD_BYTES && attachment.chunks <= AUTO_LOAD_CHUNKS;

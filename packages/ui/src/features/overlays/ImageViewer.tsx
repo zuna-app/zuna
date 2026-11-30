@@ -2,13 +2,15 @@
 // and the chat's other pictures beside it.
 
 import type { Attachment } from "@zuna/core";
-import { AlertTriangle, ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
+import { AlertTriangle, BadgeCheck, ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Spinner, useReturnFocus } from "@/components/ui";
 import { useEscape } from "@/lib/escape";
 import { t } from "@/lib/i18n";
-import { loadsByItself, useDecryptedUrl } from "@/lib/media";
+import { formatFull, formatStamp } from "@/lib/format";
+import { loadsByItself, useDecryptedUrl, type PictureFrom } from "@/lib/media";
+import { useApp } from "@/state/store";
 
 const MAX_ZOOM = 8;
 
@@ -32,9 +34,10 @@ const SWIPE_PX = 60;
  * double click or the buttons, towards where the pointer is, and once it's
  * bigger than the window it can be dragged and scrolled around. The chat's
  * other pictures are either side of it, as in Telegram, the older on the left:
- * the arrows, the arrow keys or a swipe go to them.
+ * the arrows, the arrow keys or a swipe go to them. Who sent the one on show, and when, is under
+ * it on the left, as iOS has it.
  */
-export function ImageViewer({ serverId, pictures, start, onClose }: { serverId: string; pictures: Attachment[]; start: number; onClose: () => void }) {
+export function ImageViewer({ serverId, pictures, from, start, onClose }: { serverId: string; pictures: Attachment[]; from: (PictureFrom | null)[]; start: number; onClose: () => void }) {
   useEscape(onClose);
   useReturnFocus();
   const [index, setIndex] = useState(() => Math.min(Math.max(0, start), pictures.length - 1));
@@ -231,6 +234,7 @@ export function ImageViewer({ serverId, pictures, start, onClose }: { serverId: 
           <ChevronRight size={22} />
         </button>
       )}
+      <Caption serverId={serverId} from={from[index] ?? null} />
       <div className="image-tools" onClick={(event) => event.stopPropagation()}>
         {pictures.length > 1 && <span className="image-count">{t("media.viewer.position", { index: index + 1, total: pictures.length })}</span>}
         <button className="icon-btn" onClick={() => zoomTo(view.scale / 1.5)} disabled={!zoomed} aria-label={t("media.viewer.zoomOut")}>
@@ -251,5 +255,25 @@ export function ImageViewer({ serverId, pictures, start, onClose }: { serverId: 
       </button>
     </div>,
     document.body,
+  );
+}
+
+/** Who sent the picture on show, by name, with the badge for someone verified, and when, as iOS's viewer says it. */
+function Caption({ serverId, from }: { serverId: string; from: PictureFrom | null }) {
+  const own = useApp((state) => !!from && state.servers[serverId]?.self?.userId === from.senderId);
+  const sender = useApp((state) => (from ? state.servers[serverId]?.users[from.senderId] : undefined));
+  if (!from) return null;
+  const name = own ? t("common.you") : (sender?.displayName ?? t("chat.unknown"));
+  const verified = !own && sender?.trust === "verified";
+  return (
+    <div className="image-caption" onClick={(event) => event.stopPropagation()}>
+      <span className="image-caption-name">
+        <span className="truncate">{name}</span>
+        {verified && <BadgeCheck size={14} aria-label={t("media.viewer.verified")} />}
+      </span>
+      <span className="image-caption-date" title={formatFull(from.createdAt)}>
+        {formatStamp(from.createdAt)}
+      </span>
+    </div>
   );
 }
