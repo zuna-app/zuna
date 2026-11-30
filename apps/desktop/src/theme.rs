@@ -337,7 +337,9 @@ mod windows_emoji {
     /// fallbacks name only that, as the system's own fallbacks never reach a font the app added.
     #[test]
     fn emoji_fall_back_to_the_apps_twemoji() {
-        let text_system = gpui_platform::current_platform(true).text_system();
+        // A headless platform's text system is GPUI's no-op one: only one that may become windowed
+        // has DirectWrite's, which lays text out without the GPU it gets once the app launches.
+        let text_system = gpui_platform::current_platform(false).text_system();
         let fonts = crate::assets::FONTS.iter().chain(crate::assets::EMOJI).map(|bytes| Cow::Borrowed(*bytes)).collect();
         text_system.add_fonts(fonts).unwrap();
         let inter = text_system.font_id(&gpui::font(FONT_UI)).unwrap();
