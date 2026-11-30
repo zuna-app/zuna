@@ -55,7 +55,7 @@ describe("Telegram's media as the app's attachments", () => {
     ).toEqual([{ fileId: "tg:5", key: "", prefix: "", chunks: 0, size: 5000, name: "clip.mov", mime: "video/quicktime", width: 1920, height: 1080, duration: 12, thumb: "data:image/jpeg;base64,AAEC" }]);
     // What isn't said takes the kind's defaults, and a thumbnail that isn't base64 is none.
     expect(attachmentsOf({ "@type": "messageAnimation", animation: { width: -1, minithumbnail: { data: "<svg>" }, animation: file(6) } })).toEqual([
-      { fileId: "tg:6", key: "", prefix: "", chunks: 0, size: 100, name: "animation.mp4", mime: "video/mp4", width: undefined, height: undefined, duration: undefined, thumb: undefined },
+      { fileId: "tg:6", key: "", prefix: "", chunks: 0, size: 100, name: "animation.mp4", mime: "video/mp4", width: undefined, height: undefined, duration: undefined, thumb: undefined, gif: true },
     ]);
     expect(attachmentsOf({ "@type": "messageVideo", video: { video: file(0) } })).toBeNull();
 

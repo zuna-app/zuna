@@ -282,6 +282,7 @@ export function attachmentsOf(content: unknown): Attachment[] | null {
           height: int(field(video, "height"), 0, 20000, 0) || undefined,
           duration: int(field(video, "duration"), 0, 2 ** 31, 0) || undefined,
           thumb: minithumbnail(field(video, "minithumbnail")),
+          ...(isVideo ? {} : { gif: true }),
         }),
       );
     }

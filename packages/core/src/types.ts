@@ -177,6 +177,8 @@ export interface Attachment {
   round?: boolean;
   /** A sticker, from a linked Telegram account: shown on its own, without a bubble. */
   sticker?: boolean;
+  /** A GIF, from a linked Telegram account, which sends them as videos: playing by itself, over and over, without sound. */
+  gif?: boolean;
   /**
    * The secret the file was made with, base64, which a message carrying it shows the server,
    * as one forwarding it does too. From then on the server keeps nothing of who uploaded it.

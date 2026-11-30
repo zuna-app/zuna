@@ -1092,6 +1092,28 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_gif_plays_by_itself_in_its_message_and_a_click_opens_it_full_screen(cx: &mut TestAppContext) {
+        crate::ui::motion::set_reduced(true);
+        let app = Running::open(cx, &World::new("gif-full-screen"));
+        let gif = Attachment { gif: Some(true), ..video("gif") };
+        let player = played(&app, cx, &gif);
+        assert!(cx.read(|cx| player.read(cx).is_playing()), "by itself");
+        let stage: &'static str = Box::leak(format!("gif-{}", gif.cache_id()).into_boxed_str());
+        let chat = cx.update(|cx| cx.open_window(gpui::WindowOptions::default(), |_, _| player.clone())).unwrap();
+        let mut in_chat = VisualTestContext::from_window(chat.into(), cx);
+        in_chat.run_until_parked();
+        let at = in_chat.debug_bounds(stage).expect("the GIF in its message").center();
+        // One click opens it, rather than pausing it as a video's does.
+        in_chat.simulate_click(at, Modifiers::none());
+        app.run(cx);
+        let handle = cx.update(|cx| cx.global::<Open>().0);
+        assert_eq!(viewer(handle, cx, |viewer| viewer.video.as_ref().map(|player| player.entity_id())), Some(player.entity_id()));
+        assert!(cx.read(|cx| player.read(cx).is_full()));
+        VisualTestContext::from_window(handle.into(), cx).simulate_keystrokes("escape");
+        assert!(!cx.read(|cx| player.read(cx).is_full()));
+    }
+
+    #[gpui::test]
     fn a_phone_s_photo_is_fitted_the_way_up_it_s_seen(cx: &mut TestAppContext) {
         crate::ui::motion::set_reduced(true);
         let app = Running::open(cx, &World::new("turned-photo"));

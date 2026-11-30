@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 import ZunaHost
@@ -89,7 +90,9 @@ struct StickerView: View {
 
 /// A video with its picture straight away, as on the desktop: the frame the
 /// sender's device took, or, for one small enough, a frame taken here once it's
-/// decrypted. A tap plays it.
+/// decrypted. A tap plays it. A GIF from Telegram, small enough to load by itself,
+/// plays by itself instead, over and over without sound, as in Telegram, and a tap
+/// opens it in the viewer.
 private struct VideoTile: View {
     @Environment(ImageStore.self) private var images
     let attachment: Attachment
@@ -99,6 +102,10 @@ private struct VideoTile: View {
     let flush: Bool
     let open: () -> Void
     @State private var frame: UIImage?
+    @State private var looping: AVQueuePlayer?
+    @State private var looper: AVPlayerLooper?
+
+    private var playsByItself: Bool { attachment.gif == true && attachment.loadsByItself }
 
     var body: some View {
         let uploading = attachment.fileId.isEmpty
@@ -112,8 +119,13 @@ private struct VideoTile: View {
                 if let poster = frame ?? images.cachedVideoFrame(attachment) ?? attachment.thumb.flatMap(ImageStore.thumbnail) {
                     Image(uiImage: poster).resizable().scaledToFill()
                 }
+                if let looping {
+                    PlayerSurface(player: looping)
+                }
                 if uploading {
                     UploadRing(progress: uploadProgress ?? 0)
+                } else if playsByItself {
+                    if looping == nil { ProgressView().tint(.white) }
                 } else {
                     Image(systemName: "play.fill")
                         .font(.system(size: 18))
@@ -143,9 +155,32 @@ private struct VideoTile: View {
         .accessibilityIdentifier(A11y.Chat.attachment(attachment.name))
         .task(id: attachment.fileId) {
             // Only one small enough to download with no tap, as for pictures.
-            guard !uploading, frame == nil, attachment.loadsByItself else { return }
-            frame = await images.videoFrame(attachment, serverId: serverId, size: 260)
+            guard !uploading, attachment.loadsByItself else { return }
+            if playsByItself {
+                await loop()
+            } else if frame == nil {
+                frame = await images.videoFrame(attachment, serverId: serverId, size: 260)
+            }
         }
+        .onAppear {
+            // Again on coming back to it, as it stopped when it went out of sight.
+            looping?.play()
+        }
+        .onDisappear {
+            looping?.pause()
+        }
+    }
+
+    /// The GIF's file, decrypted once, playing without sound, over and over.
+    private func loop() async {
+        guard looping == nil, let file = try? await images.decrypted(attachment, serverId: serverId) else { return }
+        let queue = AVQueuePlayer()
+        queue.isMuted = true
+        queue.preventsDisplaySleepDuringVideoPlayback = false
+        let asset = AVURLAsset(url: file, options: [AVURLAssetOverrideMIMETypeKey: attachment.mime])
+        looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(asset: asset))
+        looping = queue
+        queue.play()
     }
 
     private func badge(uploading: Bool) -> String {
@@ -153,6 +188,7 @@ private struct VideoTile: View {
             let done = Int(Double(attachment.size) * (uploadProgress ?? 0))
             return t("message.attachment.uploadedOf", ["done": Format.bytes(done), "total": Format.bytes(attachment.size)])
         }
+        if attachment.gif == true { return t("telegram.gif") }
         return [attachment.duration.map(Format.duration), Format.bytes(attachment.size)].compactMap { $0 }.joined(separator: " · ")
     }
 }

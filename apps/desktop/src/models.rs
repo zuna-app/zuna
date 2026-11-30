@@ -177,6 +177,8 @@ pub struct Attachment {
     pub waveform: Option<String>,
     pub round: Option<bool>,
     pub sticker: Option<bool>,
+    /// A GIF, from a linked Telegram account, which sends them as videos: playing by itself, over and over, without sound.
+    pub gif: Option<bool>,
     pub share: Option<String>,
 }
 

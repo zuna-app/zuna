@@ -370,6 +370,13 @@ pub fn video(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
     let scale = (420. / width).min(380. / height).min(1.);
     let w = (width * scale).max(200.);
     let h = w * height / width;
+    // A GIF from Telegram plays by itself, without sound, as a video message does, once it's
+    // small enough to fetch without a click, as a picture is.
+    let gif = attachment.gif == Some(true);
+    if gif && !uploading && crate::ui::shared_media::loads_by_itself(attachment) && !context.state.read(cx).videos.contains_key(&key) {
+        let (server_id, a) = (context.server_id.clone(), attachment.clone());
+        context.state.update(cx, |state, cx| state.open_video(&server_id, &context.list_id, &a, false, cx));
+    }
     context.state.read(cx).touch_media(&key);
     let player = context.state.read(cx).videos.get(&key).cloned();
     let file = context.state.read(cx).media_files.get(&key).cloned();
@@ -390,6 +397,7 @@ pub fn video(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
         _ if uploading => spinner(22., gpui::white()).into_any_element(),
         Some(MediaFile::Loading) => spinner(22., gpui::white()).into_any_element(),
         Some(MediaFile::Failed) => icon("circle-alert", 22., gpui::white()).into_any_element(),
+        _ if gif && crate::ui::shared_media::loads_by_itself(attachment) => spinner(22., gpui::white()).into_any_element(),
         _ => div()
             .size(px(48.))
             .rounded_full()
@@ -401,7 +409,9 @@ pub fn video(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
             .into_any_element(),
     };
     frame = frame.child(div().absolute().inset_0().flex().items_center().justify_center().child(center));
-    if let Some(duration) = attachment.duration.filter(|duration| *duration > 0.) {
+    if gif {
+        frame = frame.child(video_player::gif_badge());
+    } else if let Some(duration) = attachment.duration.filter(|duration| *duration > 0.) {
         frame = frame.child(div().absolute().left(px(7.)).top(px(7.)).h(px(18.)).px(px(6.)).rounded(px(9.)).bg(theme::color(theme::black_a(0.55))).text_size(px(11.)).line_height(px(18.)).text_color(gpui::white()).child(format_duration(duration)));
     }
     if !uploading && !matches!(file, Some(MediaFile::Failed)) {

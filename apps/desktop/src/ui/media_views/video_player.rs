@@ -29,6 +29,9 @@ pub struct VideoPlayer {
     path: PathBuf,
     /// A video message plays by itself without sound, over and over, until it's pressed.
     round: bool,
+    /// A GIF from Telegram, which sends them as videos: it plays by itself without sound, over
+    /// and over, as Telegram's apps play them, and a click opens it in the viewer.
+    gif: bool,
     /// Its length, as its message gives it.
     duration: f64,
     heard: bool,
@@ -60,12 +63,14 @@ pub struct VideoPlayer {
 
 impl VideoPlayer {
     pub fn new(key: String, path: PathBuf, round: bool, duration: f64, clip: Option<Clip>, source: VideoSource, cx: &mut Context<Self>) -> Self {
+        let gif = !round && source.attachment.gif == Some(true);
         let mut player = VideoPlayer {
             key,
             path,
             round,
+            gif,
             duration,
-            heard: !round,
+            heard: !round && !gif,
             playing: false,
             clip,
             frame: None,
@@ -102,9 +107,9 @@ impl VideoPlayer {
         let (sender, receiver) = sync_channel(3);
         let path = self.path.clone();
         let square = self.round;
-        // A video message playing by itself goes round on the same decoder: opening the file
-        // and a decoder again for each pass cost more than playing it.
-        let looping = self.round && !self.heard;
+        // A video message or a GIF playing by itself goes round on the same decoder: opening
+        // the file and a decoder again for each pass cost more than playing it.
+        let looping = self.loops();
         std::thread::spawn(move || {
             let Ok(mut frames) = crate::media::mf::VideoFrames::open(&path) else { return };
             if from > 0. {
@@ -165,6 +170,11 @@ impl VideoPlayer {
                 }
             }
         }));
+    }
+
+    /// Playing by itself without sound, over and over: a video message until it's pressed, and a GIF always.
+    fn loops(&self) -> bool {
+        (self.round || self.gif) && !self.heard
     }
 
     pub(super) fn clock(&self) -> f64 {
@@ -233,7 +243,7 @@ impl VideoPlayer {
             return None;
         }
         if ended && self.next.is_none() {
-            if self.round && !self.heard {
+            if self.loops() {
                 // Over and over, without sound.
                 self.start(0., cx);
                 return None;
@@ -478,8 +488,8 @@ impl Render for VideoPlayer {
         self.drawn = Instant::now();
         if self.offscreen {
             self.offscreen = false;
-            // Back on screen, a video message loops again without sound.
-            if self.round {
+            // Back on screen, a video message or a GIF loops again without sound.
+            if self.round || self.gif {
                 self.start(0., cx);
             }
         }
@@ -496,6 +506,16 @@ impl Render for VideoPlayer {
         }
         if let Some(frame) = self.frame.clone() {
             stage = stage.child(img(frame).size_full().object_fit(gpui::ObjectFit::Cover).rounded(RADIUS_M));
+        }
+        if self.gif {
+            // No controls, as there's nothing to hear or move through: a click opens it in the viewer.
+            let id: gpui::ElementId = SharedString::from(format!("gif-{}", self.key)).into();
+            return named(stage, &id)
+                .id(id)
+                .cursor_pointer()
+                .on_click(cx.listener(|player, _, window, cx| player.open_full(window, cx)))
+                .child(gif_badge())
+                .into_any_element();
         }
         // A video's own controls: play or pause, how far it's got, the time, and full screen.
         let duration = self.length();
@@ -557,6 +577,22 @@ impl Render for VideoPlayer {
     }
 }
 
+/// What marks a GIF in its message, at its top left, where a video says how long it is.
+pub(super) fn gif_badge() -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(7.))
+        .top(px(7.))
+        .h(px(18.))
+        .px(px(6.))
+        .rounded(px(9.))
+        .bg(theme::color(theme::black_a(0.55)))
+        .text_size(px(11.))
+        .line_height(px(18.))
+        .text_color(gpui::white())
+        .child(t("telegram.gif"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +619,21 @@ mod tests {
         player.update(cx, |player, cx| player.toggle_pause(cx));
         assert!(cx.read(|cx| player.read(cx).is_playing()));
         assert_eq!(cx.read(|cx| player.read(cx).position()), 0., "from the start, not its last moment");
+    }
+
+    #[gpui::test]
+    fn a_gif_plays_by_itself_over_and_over_without_sound(cx: &mut gpui::TestAppContext) {
+        // A file that can't be read, so each pass of its pictures ends at once.
+        let attachment = Attachment { gif: Some(true), ..Default::default() };
+        let source = VideoSource { server_id: "s".into(), list_id: "g".into(), attachment };
+        let path = std::env::temp_dir().join(format!("zuna-video-gif-{}.mp4", std::process::id()));
+        let player = cx.new(|cx| VideoPlayer::new("video-gif".into(), path, false, 2., None, source, cx));
+        assert!(!cx.read(|cx| player.read(cx).heard), "without sound");
+        for _ in 0..20 {
+            player.update(cx, |player, cx| player.tick(cx));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(cx.read(|cx| player.read(cx).is_playing()), "it starts again each time it ends");
+        assert!(!cx.read(|cx| player.read(cx).heard));
     }
 }

@@ -97,7 +97,7 @@ final class ImageStore {
     }
 
     /// All of a file, decrypted, once while the app runs: a video playing as it comes gives it once it has all come.
-    private func decrypted(_ attachment: Attachment, serverId: String) async throws -> URL {
+    func decrypted(_ attachment: Attachment, serverId: String) async throws -> URL {
         let id = attachment.cacheId
         if let file = decryptedFiles[id], FileManager.default.fileExists(atPath: file.path) { return file }
         if let task = decrypting[id] { return try await task.value }
