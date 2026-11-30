@@ -2427,7 +2427,10 @@
   "settings.signOut.confirm": "退出登录并清除本地数据",
   "settings.signOut.warning": "退出 {server} 会清除此设备上的消息。账号和历史消息仍保存在服务器上，你可以用密码重新登录。",
   "settings.title": "设置",
+  "settings.updates.check": "检查更新",
+  "settings.updates.checkHint": "Zuna 会在启动时和每小时查看其在 GitHub 上的发行版，有新版本时会告诉你。请用软件包管理器或新的 AppImage 安装。",
   "settings.updates.checkNow": "立即检查",
+  "settings.updates.download": "下载",
   "settings.updates.nightly": "每日构建",
   "settings.updates.nightlyHint": "每日构建会率先获得新功能，但测试相对较少。",
   "settings.updates.notAutomatic": "此版本不会自动更新，只有已安装的发行版会自动更新。",
@@ -2745,6 +2748,7 @@
   "update.refused.unsigned": "安装包的签名与此应用的不同",
   "update.refused.wrongFile": "文件与清单不符",
   "update.refused.wrongKey": "此签名适用于另一个更新渠道",
+  "update.status.available": "{version} 已发布",
   "update.status.checkedHour": "已是最新版本 · 1 小时前检查",
   "update.status.checkedHours": {
     "other": "已是最新版本 · {count} 小时前检查"
@@ -2761,6 +2765,8 @@
   "update.status.notInstalled": "Zuna 无法安装 {version} 更新，将重试。",
   "update.status.ready": "{version} 已就绪，可以安装",
   "update.status.skipped": "已跳过最新版本：{reason}",
+  "update.titleBar.available": "新版本",
+  "update.titleBar.availableTip": "Zuna {version} 已发布。打开其页面下载",
   "update.titleBar.button": "更新",
   "update.titleBar.tip": "更新到 {version} 并重启",
   "update.webUpdated": "Zuna 已更新。",

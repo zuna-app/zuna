@@ -341,7 +341,7 @@ On Windows the app updates itself from the repository's releases on GitHub (`app
 
 What it doesn't cover: whoever can push a `v*` tag to the repository can release, as the workflow that signs is read from the tagged commit. Both maintainers can, and a stable release waits for no second person. A stolen maintainer account could ship an update to everyone. The spare keys are for moving to after a key leaks, which takes a release signed with the old key that carries the new one.
 
-On Linux and macOS the app doesn't update itself.
+On Linux the app doesn't update itself, but a release build looks for releases the same way, unless the person turns that off in Settings, and says one is out only once its manifest passes the same checks, its signatures, channel, build number and tag. It downloads nothing, so a forged release can at most fail to be shown: what's installed comes from the system's packages or a new AppImage, which the person fetches from the release's page. On macOS the app doesn't look yet.
 
 ### Plugins
 

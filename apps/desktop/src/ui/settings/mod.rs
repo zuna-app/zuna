@@ -382,13 +382,29 @@ impl SettingsView {
         parts
     }
 
-    /// Updates, where this copy updates itself: which releases it follows, where that stands,
-    /// and what's new. Elsewhere on Windows, a line saying it doesn't.
+    /// Updates, where this copy looks for them: which releases it follows, where that stands,
+    /// and what's new. Elsewhere on Windows, a line saying it doesn't. On Linux, which only says
+    /// a release is out, a switch first, which turns looking off.
     fn updates(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use crate::platform::updates::{self, Activity, Channel};
         let theme = theme(cx);
         let found = updates::current();
+        #[cfg(target_os = "linux")]
+        let check = updates::checks_here().then(|| {
+            let on = self.state.read(cx).settings.check_updates;
+            let state = self.state.clone();
+            let switch = switch("check-updates", on, cx).on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| state.update_settings(|settings| settings.check_updates = !on, cx));
+                updates::set_checking(!on);
+            });
+            Self::row(t("settings.updates.check"), Some(t("settings.updates.checkHint")), switch, &theme)
+        });
+        #[cfg(not(target_os = "linux"))]
+        let check: Option<AnyElement> = None;
         if !found.enabled {
+            if let Some(check) = check {
+                return vec![Self::divider(&theme), check];
+            }
             let note = t("settings.updates.notAutomatic");
             return if cfg!(windows) { vec![div().text_center().text_size(px(12.5)).text_color(theme.text3).child(note).into_any_element()] } else { Vec::new() };
         }
@@ -419,7 +435,12 @@ impl SettingsView {
             (Channel::Stable, Channel::Nightly) => t("settings.updates.stableFromNightlyHint"),
             (Channel::Stable, Channel::Stable) => t("settings.updates.stableHint"),
         };
-        let page = found.ready.as_ref().map(|update| update.page()).or_else(updates::own_page);
+        // A release that's out has its page behind Download instead.
+        let page = match (&found.ready, &found.available) {
+            (Some(update), _) => Some(update.page()),
+            (None, Some(_)) => None,
+            (None, None) => updates::own_page(),
+        };
         let busy = found.activity != Activity::Idle;
         let actions = div()
             .flex()
@@ -428,14 +449,17 @@ impl SettingsView {
             .when_some(page, |el, page| el.child(button("whats-new", ButtonKind::Ghost, ButtonSize::Small, false, cx).child(t("settings.updates.whatsNew")).on_click(move |_, _, cx| cx.open_url(&page))))
             .child(if found.ready.is_some() {
                 button("update-now", ButtonKind::Primary, ButtonSize::Small, false, cx).child(t("settings.updates.updateAndRestart")).on_click(|_, _, cx| crate::ui::install_update(cx))
+            } else if let Some(update) = &found.available {
+                let page = update.page();
+                button("download-update", ButtonKind::Primary, ButtonSize::Small, false, cx).child(t("settings.updates.download")).on_click(move |_, _, cx| cx.open_url(&page))
             } else {
                 button("check-now", ButtonKind::Default, ButtonSize::Small, busy, cx).child(t("settings.updates.checkNow")).when(!busy, |el| el.on_click(|_, _, _| updates::check_now()))
             });
-        vec![
-            Self::divider(&theme),
-            Self::row(t("settings.updates.title"), Some(hint), channels, &theme),
-            Self::row(&updates::status_line(&found, std::time::SystemTime::now()), None, actions, &theme),
-        ]
+        let mut parts = vec![Self::divider(&theme)];
+        parts.extend(check);
+        parts.push(Self::row(t("settings.updates.title"), Some(hint), channels, &theme));
+        parts.push(Self::row(&updates::status_line(&found, std::time::SystemTime::now()), None, actions, &theme));
+        parts
     }
 }
 

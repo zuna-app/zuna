@@ -31,6 +31,9 @@ pub struct Settings {
     /// Which releases this app updates itself from, `stable` or `nightly`, once the person has
     /// picked. Until then it's the channel the build was made for.
     pub update_channel: Option<String>,
+    /// Whether this copy looks for new releases and says when one is out, on Linux, where it
+    /// doesn't install them itself and the person can turn that off.
+    pub check_updates: bool,
     /// A plugin's theme, as `<plugin uid>/<theme id>`, which applies while that plugin is on.
     pub theme: Option<String>,
     /// The SOCKS5 proxy everything this device sends goes through, for every server on it
@@ -102,6 +105,7 @@ impl Default for Settings {
             hide_member_list: false,
             voice_speed: 1.,
             update_channel: None,
+            check_updates: true,
             theme: None,
             proxy: ProxySetting::default(),
             last_server: None,

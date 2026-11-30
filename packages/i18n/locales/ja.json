@@ -2427,7 +2427,10 @@
   "settings.signOut.confirm": "ログアウトしてローカルデータを消去",
   "settings.signOut.warning": "{server} からログアウトすると、この端末のメッセージが消去されます。アカウントと履歴はサーバーに残ります。パスワードで再ログインできます。",
   "settings.title": "設定",
+  "settings.updates.check": "アップデートを確認",
+  "settings.updates.checkHint": "Zuna は起動時と 1 時間ごとに GitHub のリリースを確認し、新しいバージョンが出たらお知らせします。インストールはパッケージマネージャーか新しい AppImage で行ってください。",
   "settings.updates.checkNow": "今すぐ確認",
+  "settings.updates.download": "ダウンロード",
   "settings.updates.nightly": "ナイトリー",
   "settings.updates.nightlyHint": "ナイトリービルドには変更がいち早く反映されますが、テストは限定的です。",
   "settings.updates.notAutomatic": "このコピーは自動更新されません。自動更新の対象はインストール済みのリリースのみです。",
@@ -2745,6 +2748,7 @@
   "update.refused.unsigned": "インストーラーの署名がこのアプリと異なります",
   "update.refused.wrongFile": "ファイルがマニフェストと一致しません",
   "update.refused.wrongKey": "別の更新チャンネル向けの署名です",
+  "update.status.available": "{version} が利用できます",
   "update.status.checkedHour": "最新版 · 1時間前に確認",
   "update.status.checkedHours": {
     "other": "最新版 · {count} 時間前に確認"
@@ -2761,6 +2765,8 @@
   "update.status.notInstalled": "{version} への更新をインストールできませんでした。Zuna が再試行します。",
   "update.status.ready": "{version} をインストールできます",
   "update.status.skipped": "最新リリースをスキップしました：{reason}",
+  "update.titleBar.available": "新しいバージョン",
+  "update.titleBar.availableTip": "Zuna {version} が公開されました。ページを開いてダウンロードしてください",
   "update.titleBar.button": "更新",
   "update.titleBar.tip": "{version} に更新して再起動",
   "update.webUpdated": "Zuna を更新しました。",

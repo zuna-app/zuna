@@ -54,10 +54,12 @@ impl Root {
         #[cfg(not(target_os = "macos"))]
         let inset = 12.;
         // An update that's downloaded and checked: pressing it installs it and starts the app
-        // again, as in Telegram. Only where the app updates itself is there ever one.
-        let update = crate::platform::updates::current().ready.map(|update| {
+        // again, as in Telegram. Only where the app updates itself is there ever one. On Linux,
+        // where it doesn't, a newer release found and checked opens its page instead.
+        let found = crate::platform::updates::current();
+        let pill = |id: &'static str| {
             div()
-                .id("update-button")
+                .id(id)
                 .flex()
                 .flex_none()
                 .items_center()
@@ -71,10 +73,15 @@ impl Root {
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
                 .hover(|style| style.opacity(0.88))
-                .tip(tr!("update.titleBar.tip", version = update.label()), Side::Bottom)
-                .on_click(|_, _, cx| install_update(cx))
-                .child(t("update.titleBar.button"))
-        });
+        };
+        let update = match (found.ready, found.available) {
+            (Some(update), _) => Some(pill("update-button").tip(tr!("update.titleBar.tip", version = update.label()), Side::Bottom).on_click(|_, _, cx| install_update(cx)).child(t("update.titleBar.button"))),
+            (None, Some(update)) => {
+                let page = update.page();
+                Some(pill("update-available").tip(tr!("update.titleBar.availableTip", version = update.label()), Side::Bottom).on_click(move |_, _, cx| cx.open_url(&page)).child(t("update.titleBar.available")))
+            }
+            (None, None) => None,
+        };
         // Covers the root, whose focus tracking would otherwise take each press here and leave
         // Windows nothing to drag, minimize, maximize or close with.
         div()

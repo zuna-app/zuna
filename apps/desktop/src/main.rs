@@ -286,7 +286,8 @@ fn main() {
         if cfg!(not(feature = "update-check")) {
             cx.activate(true);
         }
-        platform::updates::start(state.read(cx).settings.update_channel.as_deref());
+        let settings = &state.read(cx).settings;
+        platform::updates::start(settings.update_channel.as_deref(), settings.check_updates);
     });
 }
 

@@ -149,7 +149,9 @@ What this doesn't protect against: both maintainers can push a `v*` tag, and the
 
 **Code.** What's the same on every system, the releases, the manifest's checks, channels and the state the interface reads, is in `apps/desktop/src/platform/updates.rs`. Downloading, the installer and Authenticode are in `platform/windows/updates.rs`. The button is in `title_bar` (`ui/rail.rs`), the settings in `ui/settings/mod.rs`, and the question in a call in `ui/overlays/mod.rs`. `build.rs` and `platform/mod.rs` take `ZUNA_BUILD` and `ZUNA_CHANNEL`, which `appStamp` in `scripts/lib.mjs` gives every release build.
 
-**Linux and macOS** show the same version line and have no updater: on Linux updates come with the system's packages or a new AppImage, and on macOS a new DMG, until its updater is built.
+**Linux** shows the same version line and installs nothing itself, as updates there come with the system's packages or a new AppImage. A release build looks for releases as Windows does, at start, every hour and on Check now, on its channel, and holds the manifest to the same checks, its signatures, channel, build and tag, but needs no file in it for Linux and downloads nothing. A release that passes puts a New version pill in the title bar, where Update is on Windows, whose tooltip names the version and which opens the release's page, and Settings' About says it's available, with Download. A switch there, Check for updates, on by default and kept as `checkUpdates` in `settings.json`, turns all of it off, and nothing is asked of GitHub until it's on again. A development build doesn't look.
+
+**macOS** shows the same version line and has no updater: updates come with a new DMG, until its updater is built.
 
 **Its check.** `node apps/desktop/test/windows-update-check.mjs` builds the app twice with the `update-check` feature, as two builds, installs the older into a folder of its own, and serves releases from this machine signed with keys made for the run. It expects the newer build to be found, downloaded and ready, then pressing Update to quit the app, install the new build and start it. Then that a manifest nobody signed, one the other channel's key signed, a nightly for an app on stable, an older build and a changed file are each refused, that an update nobody pressed is installed as the app quits, and that one that didn't take is said so. Its installers make no shortcuts and write nothing to the registry, and its app keeps its window hidden, so it runs beside an installed Zuna.
 
@@ -249,7 +251,7 @@ To replace a key: make the new one with `keygen --spare`, add its public half to
 ## Later, each its own piece of work
 
 - **macOS's updater,** as on Windows: at start, every hour and on Check now, the newest release on its channel, the zip unpacked with `ditto`, kept only if `SecStaticCodeCheckValidity` finds it signed by the same team as the app running, and put in place of the bundle as the app quits, checked against the same manifest. A build that isn't signed that way wouldn't update itself.
-- **An update button on Linux** isn't planned: updates there come with the system's packages or a new AppImage. A package repository would be the way.
+- **An update button on Linux** isn't planned: updates there come with the system's packages or a new AppImage, and the app only says a release is out. A package repository would be the way.
 - **An Authenticode certificate,** for the first download's warning.
 - **The changelog as TestFlight's What to Test,** set through App Store Connect's API once a build is processed.
 - **The server and `zuna-web` back on releases,** when they're ready to be.
