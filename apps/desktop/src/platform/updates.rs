@@ -533,7 +533,10 @@ mod running {
         #[cfg(target_os = "linux")]
         let installs = || true;
         if cfg!(feature = "update-check") {
-            return cfg!(target_os = "linux") || system::can_update();
+            #[cfg(target_os = "linux")]
+            return true;
+            #[cfg(not(target_os = "linux"))]
+            return system::can_update();
         }
         !cfg!(debug_assertions) && crate::platform::BUILD > 0 && installs()
     }
