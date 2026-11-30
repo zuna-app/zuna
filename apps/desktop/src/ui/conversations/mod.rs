@@ -1,7 +1,7 @@
 //! The sidebar: the server's name, search, filters and the conversations
 //! (packages/ui/src/features/shell/ConversationList.tsx).
 
-mod rows;
+pub(super) mod rows;
 mod channels;
 #[cfg(test)]
 mod tests;

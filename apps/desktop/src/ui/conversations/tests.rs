@@ -268,3 +268,25 @@ fn the_channels_fold_open_and_move(cx: &mut TestAppContext) {
     app.run(cx);
     assert_eq!(app.calls_of("reorderChannels").len(), 2);
 }
+
+#[gpui::test]
+fn a_groups_row_names_who_is_typing(cx: &mut TestAppContext) {
+    let app = open(cx, &World::new("typing-row"));
+    app.settle(cx, |state| state.servers.get(SERVER).is_some_and(|server| server.conversations.iter().any(|item| item.group_id.as_deref() == Some(GROUP))));
+    let line = |app: &Running, cx: &mut TestAppContext, group: &str, ids: &[&str]| {
+        app.update(cx, |state, _| {
+            state.servers.get_mut(SERVER).unwrap().typing.insert(group.into(), ids.iter().map(|id| (id.to_string(), NOW)).collect());
+        });
+        app.read(cx, |state| {
+            let server = &state.servers[SERVER];
+            let item = server.conversations.iter().find(|item| item.group_id.as_deref() == Some(group)).unwrap();
+            rows::typing_line(item, server, ME)
+        })
+    };
+    assert_eq!(line(&app, cx, GROUP, &[]), None);
+    assert_eq!(line(&app, cx, GROUP, &[ME]), None, "this account's own typing isn't shown");
+    assert_eq!(line(&app, cx, GROUP, &[CAROL]).as_deref(), Some("Carol is typing"));
+    assert_eq!(line(&app, cx, GROUP, &[CAROL, BOB]).as_deref(), Some("Bob and Carol are typing"));
+    assert_eq!(line(&app, cx, GROUP, &[CAROL, BOB, "u-someone"]).as_deref(), Some("3 people are typing"));
+    assert_eq!(line(&app, cx, DM, &[BOB]).as_deref(), Some("typing"));
+}

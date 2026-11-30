@@ -9,7 +9,7 @@ impl ConversationList {
         let self_id = server.self_id().to_string();
         let peer = item.peer_id.as_ref().and_then(|id| server.users.get(id)).cloned();
         let is_saved = item.peer_id.as_deref() == Some(self_id.as_str());
-        let typing = item.group_id.as_ref().is_some_and(|group| server.typing.get(group).is_some_and(|typing| !typing.is_empty()));
+        let typing = typing_line(item, server, &self_id);
         let call = item.group_id.as_ref().is_some_and(|group| server.calls.contains_key(group));
         let preview = preview_for(item.last_message.as_ref(), &server.users, &self_id, &item.kind);
         let fallback = if item.kind == "dm" && !is_saved {
@@ -63,8 +63,8 @@ impl ConversationList {
         if item.blocked {
             title = title.child(icon("ban", 12., theme.text3));
         }
-        let preview_el: AnyElement = if typing {
-            div().flex().items_center().gap(px(4.)).text_color(theme.text1).child(t("conversations.row.typing")).child(typing_dots(theme.text1)).into_any_element()
+        let preview_el: AnyElement = if let Some(typing) = typing {
+            div().flex().items_center().gap(px(4.)).text_color(theme.text1).child(div().min_w_0().one_line().child(typing)).child(typing_dots(theme.text1)).into_any_element()
         } else if call {
             div().flex().items_center().gap(px(4.)).text_color(theme.green).child(icon("phone", 12., theme.green)).child(t("conversations.row.inCall")).into_any_element()
         } else if preview.is_empty() {
@@ -246,4 +246,27 @@ pub(super) fn row_entries(item: &ConversationView, prefs: &crate::models::Prefer
         MenuEntry::new(hide, "eye-off", toggle("hidden", prefs.hidden.clone(), key.clone(), state.clone()))
     });
     entries
+}
+
+/// Who's typing in a chat, for its row: "typing" in a direct message, and in a group who, as iOS
+/// says it, by first name. None while nobody is.
+pub(super) fn typing_line(item: &ConversationView, server: &ServerState, self_id: &str) -> Option<String> {
+    let typing = server.typing.get(item.group_id.as_ref()?)?;
+    let mut names: Vec<String> = typing
+        .keys()
+        .filter(|id| id.as_str() != self_id)
+        .map(|id| server.users.get(id).and_then(|user| user.display_name.split(' ').next()).filter(|name| !name.is_empty()).map(str::to_string).unwrap_or_else(|| t("conversations.typing.someone").to_string()))
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    if item.kind == "dm" {
+        return Some(t("conversations.row.typing").to_string());
+    }
+    names.sort();
+    Some(match names.as_slice() {
+        [one] => tr!("conversations.typing.one", name = one),
+        [first, second] => tr!("conversations.typing.two", first = first, second = second),
+        _ => tr!("conversations.typing.many", count = names.len()),
+    })
 }
