@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { appKeys, branchOf, bump, changedApps, classify, compareVersions, headingsIn, labelOf, lineOf, manifestOf, newKey, newPqKey, nextVersion, parseNotes, parseTag, pqSignedBy, pqSignWith, prunable, reachesApp, reachesIos, renderNotes, setVersion, signedBy, signWith, tagOf, versionFiles, windowsInstaller } from "./release.mjs";
+import { appKeys, branchOf, bump, changedApps, classify, compareVersions, headingsIn, labelOf, lineOf, manifestOf, newKey, newPqKey, nextVersion, parseNotes, parseTag, pqSignedBy, pqSignWith, prunable, reachesApp, reachesIos, renderNotes, setVersion, signedBy, signWith, tagOf, versionFiles, windowsInstaller, macosZip } from "./release.mjs";
 
 const commit = (hash, subject, ...files) => ({ hash: hash.padEnd(40, "0"), subject, files });
 const app = "apps/desktop/src/main.rs";
@@ -73,6 +73,9 @@ test("tags are read and written the same way", () => {
   assert.equal(labelOf({ version: "0.11.1", channel: "nightly", build: 1112 }), "0.11.1-nightly.1112");
   assert.equal(windowsInstaller({ version: "0.11.0", channel: "stable", build: 1200 }), "Zuna-Native-Setup-0.11.0.exe");
   assert.equal(windowsInstaller({ version: "0.11.1", channel: "nightly", build: 1112 }), "Zuna-Native-Setup-0.11.1-nightly.1112.exe");
+  // As scripts/macos-dist.mjs names the zip it makes beside the DMG.
+  assert.equal(macosZip({ version: "0.11.0", channel: "stable", build: 1200 }), "Zuna-0.11.0-arm64.zip");
+  assert.equal(macosZip({ version: "0.11.1", channel: "nightly", build: 1112 }), "Zuna-0.11.1-nightly.1112-arm64.zip");
 });
 
 test("only what the app is built from reaches it", () => {

@@ -57,6 +57,6 @@ The web app's code comes from its host every time you open it, so whoever contro
 
 ## Installing
 
-Install Zuna only from the [official releases](https://github.com/zuna-app/zuna/releases). On Windows the app updates itself, and only to releases signed with keys it already carries. On Linux it installs nothing itself, and only says a release is out once its signatures check out the same way. The Windows installer isn't signed with a certificate yet, so Windows warns about it the first time. The macOS app is signed and notarized by Apple.
+Install Zuna only from the [official releases](https://github.com/zuna-app/zuna/releases). On Windows and macOS the app updates itself, unless you turn that off, and only to releases signed with keys it already carries, which on macOS must also be signed by Zuna's Apple developer team. On Linux it installs nothing itself, and only says a release is out once its signatures check out the same way. The Windows installer isn't signed with a certificate yet, so Windows warns about it the first time. The macOS app is signed and notarized by Apple.
 
 [How each protection works](docs/SECURITY_DETAILS.md) explains all of this in full technical detail.

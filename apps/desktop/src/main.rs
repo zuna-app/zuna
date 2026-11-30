@@ -86,11 +86,15 @@ fn main() {
     let updating = args.get(1).is_some_and(|arg| arg == "--update");
     #[cfg(not(feature = "update-check"))]
     let updating = false;
+    #[cfg(feature = "update-check")]
+    let checking = args.get(1).is_some_and(|arg| arg == "--check-updates");
+    #[cfg(not(feature = "update-check"))]
+    let checking = false;
     let handed = match platform::single::claim(&host::data_dir()) {
-        platform::single::Claim::First(_) if quitting || updating => return,
+        platform::single::Claim::First(_) if quitting || updating || checking => return,
         platform::single::Claim::First(receiver) => receiver,
         platform::single::Claim::Running => {
-            platform::single::forward(&host::data_dir(), if quitting { QUIT } else if updating { UPDATE } else { link.as_deref().unwrap_or("") });
+            platform::single::forward(&host::data_dir(), if quitting { QUIT } else if updating { UPDATE } else if checking { CHECK_UPDATES } else { link.as_deref().unwrap_or("") });
             return;
         }
     };
@@ -190,6 +194,12 @@ fn main() {
                     cx.update(ui::install_update);
                     continue;
                 }
+                // And Check now in Settings.
+                #[cfg(feature = "update-check")]
+                if message == CHECK_UPDATES {
+                    platform::updates::check_now();
+                    continue;
+                }
                 platform::show_main();
                 if !message.starts_with("zuna://") {
                     continue;
@@ -287,7 +297,7 @@ fn main() {
             cx.activate(true);
         }
         let settings = &state.read(cx).settings;
-        platform::updates::start(settings.update_channel.as_deref(), settings.check_updates);
+        platform::updates::start(settings.update_channel.as_deref(), settings.check_updates, settings.auto_update);
     });
 }
 
@@ -296,6 +306,9 @@ const QUIT: &str = "quit";
 /// What a start with --update hands it, in a build made for the update check.
 #[cfg_attr(not(feature = "update-check"), allow(dead_code))]
 const UPDATE: &str = "update";
+/// What a start with --check-updates hands it, in a build made for the update check.
+#[cfg_attr(not(feature = "update-check"), allow(dead_code))]
+const CHECK_UPDATES: &str = "check-updates";
 
 /// Quits for good, taking the tray's icon with it, and installs a downloaded update, unless
 /// its installer was already started, as pressing Update does.

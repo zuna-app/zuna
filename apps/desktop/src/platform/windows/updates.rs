@@ -1,12 +1,11 @@
-//! Windows's part of updating (docs/RELEASES.md): downloading an update's installer, running
-//! it, and Authenticode. What an update is trusted by, and when one is looked for, is in
+//! Windows's part of updating (docs/RELEASES.md): running an update's installer, and
+//! Authenticode. What an update is trusted by, and when one is looked for, is in
 //! `platform/updates.rs`, the same for every system.
 //!
 //! Authenticode is a second lock, behind the manifest's signature. If the app running now is
 //! signed, an update has to carry the same publisher's signature too. A build that isn't signed
 //! has nothing to compare with, so only the manifest's checks hold for it.
 
-use std::io::Write;
 use std::path::Path;
 
 use windows::Win32::Foundation::HWND;
@@ -21,26 +20,31 @@ pub fn installed(exe: &Path) -> bool {
     exe.to_string_lossy().to_lowercase().starts_with(&home.to_string_lossy().to_lowercase())
 }
 
-/// Downloads a file of a known size, and stops as soon as it's larger than that, or the proxy
-/// changes, as its connection went the old way (host/net.rs).
-pub fn download(client: &reqwest::Client, url: &str, to: &Path, size: u64) -> Result<(), String> {
-    let mut file = std::fs::File::create(to).map_err(|error| error.to_string())?;
-    let generation = crate::host::net::generation();
-    crate::host::tokio().block_on(async {
-        let mut response = client.get(url).send().await.and_then(|response| response.error_for_status()).map_err(crate::platform::updates::problem)?;
-        let mut written = 0u64;
-        while let Some(chunk) = response.chunk().await.map_err(crate::platform::updates::problem)? {
-            if crate::host::net::generation() != generation {
-                return Err(crate::i18n::t("update.problem.proxyChanged").into());
-            }
-            written += chunk.len() as u64;
-            if written > size {
-                return Err(tr!("update.problem.larger", url = url));
-            }
-            file.write_all(&chunk).map_err(|error| error.to_string())?;
+/// Whether this copy can take an update at all, as far as Windows is concerned: always, as an
+/// unsigned build has only the manifest's checks.
+pub fn can_update() -> bool {
+    true
+}
+
+/// Who signed this program, if anyone did, which an update has to be signed by too.
+pub fn own_signer() -> Option<Signer> {
+    std::env::current_exe().ok().and_then(|exe| publisher(&exe))
+}
+
+/// The installer downloaded, as what's installed, if it's signed by this app's publisher where
+/// this app is signed.
+pub fn checked(installer: &Path, signer: Option<&Signer>) -> Result<std::path::PathBuf, String> {
+    if let Some(publisher) = signer {
+        if signed_by(installer).as_ref() != Some(publisher) {
+            return Err(tr!("update.problem.unsigned", file = installer.file_name().unwrap_or_default().to_string_lossy(), publisher = publisher.name));
         }
-        file.sync_all().map_err(|error| error.to_string())
-    })
+    }
+    Ok(installer.to_path_buf())
+}
+
+/// Whether the installer that's ready is still the file its manifest names, right before it's run.
+pub fn still_good(installer: &Path, update: &crate::platform::updates::Update) -> bool {
+    crate::platform::updates::file_matches(installer, update.size, &update.sha256)
 }
 
 /// Runs an installer quietly: it waits for this app to quit, installs over it, and with

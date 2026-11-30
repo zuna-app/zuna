@@ -178,6 +178,9 @@ objc2-screen-capture-kit = { version = "0.3", features = ["SCContentSharingPicke
 objc2-core-location = { version = "0.3", features = ["CLLocation", "CLLocationManager", "CLLocationManagerDelegate", "CLError"] }
 block2 = "0.6"
 security-framework = "3"
+# What security-framework leaves out: a bundle's designated requirement, for updates (platform/macos/updates.rs).
+security-framework-sys = "2.17"
+core-foundation = "0.10"
 # The media library, loaded as the app needs it.
 libloading = "0.8"
 
@@ -205,7 +208,7 @@ test-control = ["gpui/test-support", "gpui_platform/test-support"]
 # The screen share through LiveKit with someone watching, for test/key-log-check.mjs,
 # test/codec-check.mjs and test/loss-check.mjs, which `cargo test` would otherwise build each time.
 share-check = []
-# For test/windows-update-check.mjs alone: the updater takes its keys and the address of the
+# For test/windows-update-check.mjs and test/mac-update-check.mjs alone: the updater takes its keys and the address of the
 # releases from the environment, updates wherever it was installed, and writes down where it
 # stands. Never in a build anyone uses, as that would let the environment swap the keys.
 update-check = []

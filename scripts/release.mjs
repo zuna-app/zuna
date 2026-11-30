@@ -196,6 +196,9 @@ export const tagOf = (release) => `v${labelOf(release)}`;
 /** The installer's name on Windows. The app reads it from the manifest, never works it out. */
 export const windowsInstaller = (release) => `Zuna-Native-Setup-${labelOf(release)}.exe`;
 
+/** The macOS app, zipped by ditto as notarized and stapled, which it updates itself from (scripts/macos-dist.mjs). */
+export const macosZip = (release) => `Zuna-${labelOf(release)}-arm64.zip`;
+
 // --- The changelog ---
 
 const within = (file, paths) => paths.some((path) => (path.endsWith("/") ? file.startsWith(path) : file === path));
@@ -749,6 +752,9 @@ function manifest(args) {
   const installer = join(folder, windowsInstaller(release));
   if (!existsSync(installer)) fail(`${installer} isn't there.`);
   files["windows-x86_64"] = { name: windowsInstaller(release), size: statSync(installer).size, sha256: sha256(installer) };
+  const zip = join(folder, macosZip(release));
+  if (!existsSync(zip)) fail(`${zip} isn't there.`);
+  files["macos-aarch64"] = { name: macosZip(release), size: statSync(zip).size, sha256: sha256(zip) };
   const bytes = Buffer.from(manifestOf({ ...release, commit, files }));
   const signed = signWith(secret, bytes);
   const pqSigned = pqSignWith(pqSecret, bytes);

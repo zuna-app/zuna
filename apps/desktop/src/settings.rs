@@ -34,6 +34,9 @@ pub struct Settings {
     /// Whether this copy looks for new releases and says when one is out, on Linux, where it
     /// doesn't install them itself and the person can turn that off.
     pub check_updates: bool,
+    /// On Windows and macOS, the app looks for updates by itself, every hour, and installs one
+    /// as it quits. Off, it looks only on Check now, and installs only when Update is pressed.
+    pub auto_update: bool,
     /// A plugin's theme, as `<plugin uid>/<theme id>`, which applies while that plugin is on.
     pub theme: Option<String>,
     /// The SOCKS5 proxy everything this device sends goes through, for every server on it
@@ -106,6 +109,7 @@ impl Default for Settings {
             voice_speed: 1.,
             update_channel: None,
             check_updates: true,
+            auto_update: true,
             theme: None,
             proxy: ProxySetting::default(),
             last_server: None,

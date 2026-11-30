@@ -1,9 +1,13 @@
 //! Updates, the part that's the same on every system: finding a release, what its manifest has
 //! to pass before it's trusted, the channels, and the state the interface reads
-//! (docs/RELEASES.md). Downloading, the installer and Authenticode are Windows's own, in
-//! `windows/updates.rs`. Linux finds releases the same way, checked the same way, and only
+//! (docs/RELEASES.md), and looking and downloading where the app updates itself, on Windows and
+//! macOS. What an update must be signed with besides, and how it's put in place, is each
+//! system's own: Authenticode and the installer in `windows/updates.rs`, the bundle's code
+//! signature and swapping it in in `macos/updates.rs`. There the person can turn automatic
+//! updates off (`autoUpdate` in settings.json): then it looks only when asked, and installs only
+//! when Update is pressed. Linux finds releases the same way, checked the same way, and only
 //! says when one is out, as its packages update through the system or a new AppImage: the
-//! person can turn that off (`checkUpdates` in settings.json). macOS doesn't look yet.
+//! person can turn that off (`checkUpdates` in settings.json).
 //!
 //! A release carries `update.json`, its manifest, `update.json.sig`, an Ed25519 signature of
 //! the manifest's bytes, and `update.json.sig2`, an ML-DSA-65 one (FIPS 204), which a quantum
@@ -15,9 +19,9 @@
 //! can't be replayed as a downgrade; then the downloaded file's size and SHA-256. Only then is
 //! the update ready. No environment variable or file can swap the keys or the address in a
 //! build anyone uses: only one made with the `update-check` feature reads them, for
-//! `test/windows-update-check.mjs`.
+//! `test/windows-update-check.mjs` and `test/mac-update-check.mjs`.
 
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(target_os = "linux", allow(dead_code))]
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -373,6 +377,9 @@ pub enum Activity {
 pub struct Updates {
     /// Whether this copy updates itself: only an installed release build does.
     pub enabled: bool,
+    /// Whether it looks for updates by itself, and installs one as it quits, which is the
+    /// default. Off, it only looks when asked, and installs only when Update is pressed.
+    pub automatic: bool,
     pub following: Channel,
     pub activity: Activity,
     /// When releases were last looked at and nothing went wrong.
@@ -390,7 +397,7 @@ pub struct Updates {
     pub not_installed: Option<String>,
 }
 
-static STATE: Mutex<Updates> = Mutex::new(Updates { enabled: false, following: Channel::Nightly, activity: Activity::Idle, checked: None, problem: None, refused: None, ready: None, available: None, not_installed: None });
+static STATE: Mutex<Updates> = Mutex::new(Updates { enabled: false, automatic: true, following: Channel::Nightly, activity: Activity::Idle, checked: None, problem: None, refused: None, ready: None, available: None, not_installed: None });
 static WATCHERS: Mutex<Vec<futures::channel::mpsc::UnboundedSender<()>>> = Mutex::new(Vec::new());
 
 /// What's known about updates right now.
@@ -474,35 +481,22 @@ fn folder() -> std::path::PathBuf {
 
 // --- Finding, downloading and installing, where the app updates itself ---
 
-#[cfg(target_os = "macos")]
-pub fn start(_setting: Option<&str>, _check: bool) {}
-
-#[cfg(target_os = "macos")]
-pub fn check_now() {}
-
-#[cfg(target_os = "macos")]
-pub fn follow(_channel: Channel) {}
-
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn install_on_quit() {}
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn install(_relaunch: bool) -> bool {
     false
 }
 
-#[cfg(windows)]
-pub(in crate::platform) use self::running::problem;
-#[cfg(any(windows, target_os = "linux"))]
 pub use self::running::{check_now, follow, start};
 #[cfg(target_os = "linux")]
 pub use self::running::{checks_here, set_checking};
-#[cfg(windows)]
-pub use self::running::{install, install_on_quit};
+#[cfg(not(target_os = "linux"))]
+pub use self::running::{install, install_on_quit, set_automatic};
 
-#[cfg(any(windows, target_os = "linux"))]
 mod running {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, mpsc};
@@ -515,52 +509,61 @@ mod running {
     enum Command {
         Check,
         Follow(Channel),
+        Automatic(bool),
     }
 
     static COMMANDS: Mutex<Option<mpsc::Sender<Command>>> = Mutex::new(None);
-    /// Where the update that's ready is.
-    #[cfg(windows)]
+    /// Where the update that's ready is: the installer on Windows, the unpacked bundle on macOS.
+    #[cfg(not(target_os = "linux"))]
     static READY_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
     /// Whether the installer was started, which happens once.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     static STARTED: AtomicBool = AtomicBool::new(false);
     /// Whether the person lets this copy look, which on Linux they can turn off. What a look
     /// finds after it was turned off is dropped.
     static ON: AtomicBool = AtomicBool::new(false);
 
-    /// Whether this copy looks for updates at all: on Windows an installed release build, which
-    /// updates itself, and on Linux any release build, which says a newer one is out. A
-    /// development build, or on Windows a copy run from elsewhere, never does.
+    /// Whether this copy looks for updates at all: on Windows and macOS an installed release
+    /// build, which updates itself, and which on macOS is signed by a team, as an update must be
+    /// signed as it is; on Linux any release build, which says a newer one is out. A development
+    /// build, or on Windows and macOS a copy run from elsewhere, never does.
     pub fn checks_here() -> bool {
+        #[cfg(not(target_os = "linux"))]
+        let installs = || std::env::current_exe().is_ok_and(|exe| system::installed(&exe)) && system::can_update();
+        #[cfg(target_os = "linux")]
+        let installs = || true;
         if cfg!(feature = "update-check") {
-            return true;
+            return cfg!(target_os = "linux") || system::can_update();
         }
-        !cfg!(debug_assertions) && crate::platform::BUILD > 0 && (cfg!(target_os = "linux") || std::env::current_exe().is_ok_and(|exe| system::installed(&exe)))
+        !cfg!(debug_assertions) && crate::platform::BUILD > 0 && installs()
     }
 
-    /// Starts looking for updates, where this copy may: now, every hour, and when asked.
-    /// `setting` is the channel the person picked, if they did, and `check` whether they let it
-    /// look, which only Linux asks.
-    pub fn start(setting: Option<&str>, check: bool) {
+    /// Starts looking for updates, where this copy may. `setting` is the channel the person
+    /// picked, if they did. On Linux `check` says whether they let it look at all, and on Windows
+    /// and macOS `automatic` whether it looks now, every hour and when asked, or only when asked,
+    /// and installs as the app quits.
+    pub fn start(setting: Option<&str>, check: bool, automatic: bool) {
         let following = Channel::followed(setting);
-        let enabled = checks_here() && (check || cfg!(windows));
+        let enabled = checks_here() && (check || cfg!(not(target_os = "linux")));
+        let automatic = automatic || cfg!(target_os = "linux");
         change(|state| {
             state.enabled = enabled;
+            state.automatic = automatic;
             state.following = following;
         });
         if enabled {
-            spawn(following);
+            spawn(following, automatic);
         }
     }
 
-    fn spawn(following: Channel) {
+    fn spawn(following: Channel, automatic: bool) {
         ON.store(true, Ordering::SeqCst);
         let (sender, commands) = mpsc::channel();
         // A worker before this one ends with its sender gone, after any look it's in.
         if let Ok(mut slot) = COMMANDS.lock() {
             *slot = Some(sender);
         }
-        std::thread::Builder::new().name("zuna-updates".into()).spawn(move || worker(following, commands)).ok();
+        std::thread::Builder::new().name("zuna-updates".into()).spawn(move || worker(following, automatic, commands)).ok();
     }
 
     /// Turns looking on or off, as the switch in Settings does on Linux. Off forgets what was
@@ -572,7 +575,7 @@ mod running {
         }
         if on {
             change(|state| state.enabled = true);
-            spawn(current().following);
+            spawn(current().following, true);
             return;
         }
         ON.store(false, Ordering::SeqCst);
@@ -587,6 +590,14 @@ mod running {
             state.refused = None;
             state.available = None;
         });
+    }
+
+    /// Turns looking for updates by itself, and installing one as the app quits, on or off, as
+    /// the switch in Settings does on Windows and macOS. Turned on, it looks at once.
+    #[cfg(not(target_os = "linux"))]
+    pub fn set_automatic(on: bool) {
+        change(|state| state.automatic = on);
+        send(Command::Automatic(on));
     }
 
     /// Looks for an update now, as Check now in Settings does.
@@ -608,25 +619,30 @@ mod running {
         }
     }
 
-    fn worker(mut following: Channel, commands: mpsc::Receiver<Command>) {
-        #[cfg(windows)]
+    fn worker(mut following: Channel, mut automatic: bool, commands: mpsc::Receiver<Command>) {
+        #[cfg(not(target_os = "linux"))]
         note_last_install();
-        // Checking this program's own signature hashes all of it, which is why it's done here
-        // and not as the window opens.
-        #[cfg(windows)]
-        let publisher = std::env::current_exe().ok().and_then(|exe| system::publisher(&exe));
+        // Who signed this program, which on Windows hashes all of it, which is why it's done
+        // here and not as the window opens.
+        #[cfg(not(target_os = "linux"))]
+        let signer = system::own_signer();
+        let mut looking = automatic;
         loop {
-            #[cfg(windows)]
-            look(following, publisher.as_ref());
-            #[cfg(not(windows))]
-            look(following);
-            match commands.recv_timeout(CHECK_EVERY) {
-                Ok(Command::Check) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            if looking {
+                #[cfg(not(target_os = "linux"))]
+                look(following, signer.as_ref());
+                #[cfg(target_os = "linux")]
+                look(following);
+            }
+            // With automatic updates off, nothing is looked for until it's asked for.
+            let next = if automatic { commands.recv_timeout(CHECK_EVERY) } else { commands.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) };
+            looking = match next {
+                Ok(Command::Check) | Err(mpsc::RecvTimeoutError::Timeout) => true,
                 Ok(Command::Follow(channel)) => {
                     following = channel;
                     // What was found for the other channel isn't for this one.
                     if channel == Channel::Stable {
-                        #[cfg(windows)]
+                        #[cfg(not(target_os = "linux"))]
                         if current().ready.is_some_and(|update| update.channel == Channel::Nightly) {
                             forget_ready();
                         }
@@ -634,13 +650,18 @@ mod running {
                             change(|state| state.available = None);
                         }
                     }
+                    true
+                }
+                Ok(Command::Automatic(on)) => {
+                    automatic = on;
+                    on
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
-            }
+            };
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn forget_ready() {
         if let Ok(mut file) = READY_FILE.lock() {
             *file = None;
@@ -650,7 +671,7 @@ mod running {
 
     /// One look at the releases, through to a newer one the title bar points to, as the app
     /// installs nothing here.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     fn look(following: Channel) {
         change(|state| state.activity = Activity::Checking);
         let outcome = find(following);
@@ -686,14 +707,14 @@ mod running {
     }
 
     /// One look at the releases, through to an update that's ready.
-    #[cfg(windows)]
-    fn look(following: Channel, publisher: Option<&system::Signer>) {
+    #[cfg(not(target_os = "linux"))]
+    fn look(following: Channel, signer: Option<&system::Signer>) {
         if STARTED.load(Ordering::SeqCst) {
             return;
         }
         change(|state| state.activity = Activity::Checking);
         let outcome = find(following).and_then(|found| match found {
-            Found::Update(update) => fetch(&update, publisher).map(|path| Some((update, path))),
+            Found::Update(update) => fetch(&update, signer).map(|path| Some((update, path))),
             Found::Nothing(refused) => {
                 change(|state| state.refused = refused.map(|refused| refused.to_string()));
                 Ok(None)
@@ -828,28 +849,22 @@ mod running {
         })
     }
 
-    #[cfg(windows)]
-    /// Downloads an update's installer to the app's own folder, unless it's there already,
-    /// and checks it's the file the manifest names, and signed as the app is where the app
-    /// is signed.
-    fn fetch(update: &Update, publisher: Option<&system::Signer>) -> Result<PathBuf, String> {
+    /// Downloads an update's file to the app's own folder, unless it's there already, checks
+    /// it's the file the manifest names, then has the system check it's signed as the app is,
+    /// and give what's installed: the installer on Windows, the bundle unpacked from it on macOS.
+    #[cfg(not(target_os = "linux"))]
+    fn fetch(update: &Update, signer: Option<&system::Signer>) -> Result<PathBuf, String> {
         let folder = folder();
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let path = folder.join(&update.name);
-        // Older downloads go, and a file left half written.
-        if let Ok(entries) = std::fs::read_dir(&folder) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if name != *update.name.as_str() && name != "installing.json" && name != "status.json" {
-                    std::fs::remove_file(entry.path()).ok();
-                }
-            }
-        }
+        // Older downloads go, and a file left half written. What's unpacked from this one is
+        // named after it.
+        clear(&folder, |name| name.starts_with(update.name.as_str()));
         if !file_matches(&path, update.size, &update.sha256) {
             change(|state| state.activity = Activity::Downloading(update.label()));
             let (_, downloads) = addresses();
             let partial = path.with_extension("partial");
-            system::download(&client()?, &format!("{downloads}/{}/{}", update.tag, update.name), &partial, update.size)?;
+            download(&client()?, &format!("{downloads}/{}/{}", update.tag, update.name), &partial, update.size)?;
             if !file_matches(&partial, update.size, &update.sha256) {
                 std::fs::remove_file(&partial).ok();
                 change(|state| state.refused = Some(crate::i18n::t("update.refused.wrongFile").into()));
@@ -857,31 +872,71 @@ mod running {
             }
             std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
         }
-        // The second lock: a signed app only takes an installer its own publisher signed.
-        if let Some(publisher) = publisher {
-            if system::signed_by(&path).as_ref() != Some(publisher) {
-                std::fs::remove_file(&path).ok();
-                change(|state| state.refused = Some(crate::i18n::t("update.refused.unsigned").into()));
-                return Err(tr!("update.problem.unsigned", file = update.name, publisher = publisher.name));
-            }
-        }
-        Ok(path)
+        // The second lock: what's installed has to be signed as this app is.
+        system::checked(&path, signer).inspect_err(|_| {
+            std::fs::remove_file(&path).ok();
+            change(|state| state.refused = Some(crate::i18n::t("update.refused.unsigned").into()));
+        })
     }
 
-    #[cfg(windows)]
+    /// Removes what's in the updates' folder, but where the updater stands, the mark of an
+    /// install that was started, and what `keep` names.
+    #[cfg(not(target_os = "linux"))]
+    fn clear(folder: &Path, keep: impl Fn(&str) -> bool) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == "installing.json" || name == "status.json" || keep(&name) {
+                continue;
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                std::fs::remove_dir_all(entry.path()).ok();
+            } else {
+                std::fs::remove_file(entry.path()).ok();
+            }
+        }
+    }
+
+    /// Downloads a file of a known size, and stops as soon as it's larger than that, or the proxy
+    /// changes, as its connection went the old way (host/net.rs).
+    #[cfg(not(target_os = "linux"))]
+    fn download(client: &reqwest::Client, url: &str, to: &Path, size: u64) -> Result<(), String> {
+        use std::io::Write;
+        let mut file = std::fs::File::create(to).map_err(|error| error.to_string())?;
+        let generation = crate::host::net::generation();
+        crate::host::tokio().block_on(async {
+            let mut response = client.get(url).send().await.and_then(|response| response.error_for_status()).map_err(problem)?;
+            let mut written = 0u64;
+            while let Some(chunk) = response.chunk().await.map_err(problem)? {
+                if crate::host::net::generation() != generation {
+                    return Err(crate::i18n::t("update.problem.proxyChanged").into());
+                }
+                written += chunk.len() as u64;
+                if written > size {
+                    return Err(tr!("update.problem.larger", url = url));
+                }
+                file.write_all(&chunk).map_err(|error| error.to_string())?;
+            }
+            file.sync_all().map_err(|error| error.to_string())
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
     #[derive(Serialize, Deserialize)]
     struct Installing {
         build: u32,
         version: String,
     }
 
-    #[cfg(windows)]
     /// Whether the update that was last started took. The installer starts the old app again
-    /// when it couldn't replace it, and this is how that copy knows.
+    /// when it couldn't replace it, and this is how that copy knows. What it was installed
+    /// from goes either way, with the bundle it replaced on macOS: a newer one is fetched again.
+    #[cfg(not(target_os = "linux"))]
     fn note_last_install() {
         let marker = folder().join("installing.json");
         let Ok(bytes) = std::fs::read(&marker) else { return };
         std::fs::remove_file(&marker).ok();
+        clear(&folder(), |_| false);
         if let Ok(installing) = serde_json::from_slice::<Installing>(&bytes) {
             if installing.build > crate::platform::BUILD {
                 log::warn!("the update to {} didn't install", installing.version);
@@ -890,9 +945,11 @@ mod running {
         }
     }
 
-    #[cfg(windows)]
     /// Starts the installer of the update that's ready, quietly, and says whether it did. The
-    /// app quits next: the installer waits for it, and with `relaunch` starts it again.
+    /// app quits next: the installer waits for it, and with `relaunch` starts it again. On
+    /// macOS the new bundle takes the old one's place here, and with `relaunch` it's started
+    /// once this app has quit.
+    #[cfg(not(target_os = "linux"))]
     pub fn install(relaunch: bool) -> bool {
         let Some(update) = current().ready else { return false };
         let Some(path) = READY_FILE.lock().ok().and_then(|file| file.clone()) else { return false };
@@ -900,7 +957,7 @@ mod running {
             return true;
         }
         // Checked again, as it has been lying in a folder since it was downloaded.
-        if !file_matches(&path, update.size, &update.sha256) {
+        if !system::still_good(&path, &update) {
             STARTED.store(false, Ordering::SeqCst);
             forget_ready();
             check_now();
@@ -918,11 +975,13 @@ mod running {
         true
     }
 
-    #[cfg(windows)]
     /// Installs an update that's ready and was never pressed, as the app quits, so nobody
-    /// stays behind.
+    /// stays behind, unless the person turned automatic updates off.
+    #[cfg(not(target_os = "linux"))]
     pub fn install_on_quit() {
-        install(false);
+        if current().automatic {
+            install(false);
+        }
     }
 }
 
@@ -1164,7 +1223,7 @@ mod tests {
     fn settings_say_where_updates_stand() {
         let now = SystemTime::now();
         let ago_minutes = |minutes: u64| now - Duration::from_secs(minutes * 60);
-        let mut updates = Updates { enabled: true, following: Channel::Nightly, activity: Activity::Idle, checked: None, problem: None, refused: None, ready: None, available: None, not_installed: None };
+        let mut updates = Updates { enabled: true, automatic: true, following: Channel::Nightly, activity: Activity::Idle, checked: None, problem: None, refused: None, ready: None, available: None, not_installed: None };
         assert_eq!(status_line(&updates, now), "Not checked yet");
         updates.checked = Some(ago_minutes(12));
         assert_eq!(status_line(&updates, now), "Up to date, checked 12 minutes ago");

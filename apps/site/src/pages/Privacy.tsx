@@ -11,7 +11,7 @@ export function Privacy() {
           that they can't read them. The project itself runs two things: this website, and zuna-push, the relay that wakes iPhones and iPads. Neither sees what
           you write.
         </p>
-        <p className="prose-updated">Last changed on 13 November 2026.</p>
+        <p className="prose-updated">Last changed on 30 November 2026.</p>
 
         <h2>The apps</h2>
         <p>The apps for Windows, macOS, Linux, the web, iPhone and iPad send the project nothing: no analytics, no crash reports, and no account with us.</p>
@@ -23,7 +23,7 @@ export function Privacy() {
             A site you link to, when you send the link, so your device can make its preview. In the web app, the page is fetched by the web app's host, which
             your server's admins run.
           </li>
-          <li>GitHub, from the signed Windows app, to check for updates every six hours.</li>
+          <li>GitHub, from the app for Windows and macOS, to check for updates every hour, unless you turn automatic updates off in Settings.</li>
           <li>
             GitHub, from the app for Windows, macOS and Linux, for the list of plugins, when you open Browse in Settings, and every six hours once a plugin from it is
             installed. A device with no plugins never asks. A plugin you install connects to the sites its page names, and nothing else, and only if it asked to.

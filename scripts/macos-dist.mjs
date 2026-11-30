@@ -6,7 +6,8 @@
 //
 //   node scripts/macos-dist.mjs sign <Zuna.app> [backgrounds folder]
 //       signs it with the macos environment's secrets, notarizes and staples it, then makes a DMG
-//       of it, signed, notarized and stapled too, as dist/macos/Zuna-<ZUNA_LABEL>-arm64.dmg
+//       of it, signed, notarized and stapled too, as dist/macos/Zuna-<ZUNA_LABEL>-arm64.dmg, and
+//       the zip the app updates itself from beside it, Zuna-<ZUNA_LABEL>-arm64.zip
 //   node scripts/macos-dist.mjs secrets <folder> --issuer <id>
 //       checks a Developer ID .p12 and an App Store Connect key in a folder, and makes them those secrets
 
@@ -171,7 +172,7 @@ export async function packageApp(app, { signer, auth, hint, backgrounds, out, la
 
 // --- In the release workflow ---
 
-/** Signs an app built with an ad hoc signature with the environment's Developer ID, and packages it. */
+/** Signs an app built with an ad hoc signature with the environment's Developer ID, and packages it, with the zip an update is. */
 async function sign([path, backgroundsPath]) {
   const app = resolve(path ?? "");
   if (!path || !existsSync(join(app, "Contents", "Info.plist"))) fail("node scripts/macos-dist.mjs sign <Zuna.app> [backgrounds folder]");
@@ -191,7 +192,7 @@ async function sign([path, backgroundsPath]) {
     writeFileSync(key, `${process.env.NOTARY_KEY.trim()}\n`, { mode: 0o600 });
     const auth = ["--key", key, "--key-id", keyId, "--issuer", process.env.NOTARY_ISSUER_ID.trim()];
     signApp(app, signing.certificate, { distribution: true });
-    await packageApp(app, { signer: signing.certificate, auth, hint: "Check the macos environment's NOTARY_ secrets.", backgrounds: resolve(backgroundsPath ?? dirname(app)), out: join(root, "dist", "macos"), label });
+    await packageApp(app, { signer: signing.certificate, auth, hint: "Check the macos environment's NOTARY_ secrets.", backgrounds: resolve(backgroundsPath ?? dirname(app)), out: join(root, "dist", "macos"), label, zip: true });
   } finally {
     for (const step of undo.reverse()) step();
     rmSync(work, { recursive: true, force: true });

@@ -10,6 +10,11 @@
 //                                   build it, then start it as macOS starts an app, with `open`
 //   node scripts/macos-app.mjs build
 //                                   a release build in dist/macos/Zuna.app
+//   node scripts/macos-app.mjs build --update-check
+//                                   one for apps/desktop/test/mac-update-check.mjs, signed with the
+//                                   Apple Development identity and zipped as a release's, in
+//                                   dist/macos-update-check: its updater takes keys and the
+//                                   releases' address from the environment
 //   node scripts/macos-app.mjs release
 //                                   that, signed ad hoc, with its DMG's backgrounds beside it, for
 //                                   scripts/macos-dist.mjs to sign with the Developer ID, as
@@ -40,8 +45,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { ensureFfmpeg, nativeAppDeps } from "./ffmpeg.mjs";
-import { BACKGROUNDS, packageApp, signApp } from "./macos-dist.mjs";
-import { labelOf } from "./release.mjs";
+import { BACKGROUNDS, packageApp, signApp, zipApp } from "./macos-dist.mjs";
+import { labelOf, macosZip } from "./release.mjs";
 import { plist } from "./signing.mjs";
 import { ensureTdlib, telegramCredentials } from "./tdlib.mjs";
 import { ensureWebrtcSys } from "./webrtc-sys.mjs";
@@ -50,6 +55,11 @@ import { appStamp, appVersion as version, bundleCore, devNativeAppData, env, par
 const { command, flags, appArgs } = parseAppArgs("darwin", ["run", "build", "release", "dist", "bundle", "probe"]);
 const release = command === "build" || command === "release" || command === "dist" || flags.includes("--release");
 const testControl = flags.includes("--test-control");
+const updateCheck = flags.includes("--update-check");
+if (updateCheck && command !== "build") {
+  console.error("--update-check only goes with build.");
+  process.exit(1);
+}
 
 const crate = join(root, "apps", "desktop");
 // Outside the checkout, as the other systems' builds keep theirs, and kept between checkouts.
@@ -192,7 +202,7 @@ const ffmpeg = await ensureFfmpeg(nativeAppDeps);
 await ensureWebrtcSys(nativeAppDeps);
 // Telegram, with the app's api_id where it's given (scripts/tdlib.mjs): TDLib built, the engine
 // built beside the app, and both values built into the app. Without them there's no Telegram.
-const telegram = command === "probe" ? null : telegramCredentials();
+const telegram = command === "probe" || updateCheck ? null : telegramCredentials();
 if (telegram || command === "probe") await ensureTdlib(nativeAppDeps);
 bundleCore();
 
@@ -206,14 +216,27 @@ if (command === "probe") {
 }
 
 if (telegram) run("cargo", ["build", ...(release ? ["--release"] : []), "-p", "zuna-telegram"], { cwd: crate, env: { ...env, CARGO_TARGET_DIR: target } });
-const cargo = ["build", ...(release ? ["--release"] : []), ...(testControl ? ["--features", "test-control"] : [])];
+const cargo = ["build", ...(release ? ["--release"] : []), ...(testControl ? ["--features", "test-control"] : []), ...(updateCheck ? ["--features", "update-check"] : [])];
 run("cargo", cargo, { cwd: crate, env: { ...env, CARGO_TARGET_DIR: target, ...(command === "run" ? { ZUNA_VERSION: version } : stamp), ...(telegram ?? {}) } });
 const program = join(target, release ? "release" : "debug", "zuna");
 // The app's media through FFmpeg, as a library of its own (apps/desktop/media-ffmpeg).
 run("cargo", ["build", ...(release ? ["--release"] : [])], { cwd: join(crate, "media-ffmpeg"), env: { ...env, CARGO_TARGET_DIR: target } });
 const media = join(target, release ? "release" : "debug", "libzuna_media_ffmpeg.dylib");
 
-if (command === "build" || command === "release" || command === "dist") {
+if (updateCheck) {
+  // Signed as a release is, by a team, as an update has to be signed as the app it replaces,
+  // with an identifier of its own so that it's never taken for an installed Zuna.
+  const signer = identity("Apple Development");
+  if (!signer) {
+    console.error("The update check needs an Apple Development identity in the keychain: a build signed ad hoc doesn't update itself.");
+    process.exit(1);
+  }
+  const dist = join(root, "dist", "macos-update-check");
+  mkdirSync(dist, { recursive: true });
+  const app = bundle(program, media, dist, { name: "Zuna", id: "chat.zuna.desktop.update-check", signer, stamped: true });
+  zipApp(app, join(dist, macosZip({ version, channel: stamp.ZUNA_CHANNEL, build: stamp.ZUNA_BUILD })));
+  console.log(`> wrote ${app} and its zip`);
+} else if (command === "build" || command === "release" || command === "dist") {
   const dist = join(root, "dist", "macos");
   mkdirSync(dist, { recursive: true });
   // A build to copy into Applications by hand is signed with the Apple Development identity. A

@@ -383,8 +383,9 @@ impl SettingsView {
     }
 
     /// Updates, where this copy looks for them: which releases it follows, where that stands,
-    /// and what's new. Elsewhere on Windows, a line saying it doesn't. On Linux, which only says
-    /// a release is out, a switch first, which turns looking off.
+    /// and what's new. Elsewhere on Windows and macOS, a line saying it doesn't. On Linux, which
+    /// only says a release is out, a switch first, which turns looking off. On Windows and macOS,
+    /// which update themselves, a switch under the channels, which turns automatic updates off.
     fn updates(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use crate::platform::updates::{self, Activity, Channel};
         let theme = theme(cx);
@@ -406,7 +407,7 @@ impl SettingsView {
                 return vec![Self::divider(&theme), check];
             }
             let note = t("settings.updates.notAutomatic");
-            return if cfg!(windows) { vec![div().text_center().text_size(px(12.5)).text_color(theme.text3).child(note).into_any_element()] } else { Vec::new() };
+            return if cfg!(any(windows, target_os = "macos")) { vec![div().text_center().text_size(px(12.5)).text_color(theme.text3).child(note).into_any_element()] } else { Vec::new() };
         }
         let channels = div().flex().bg(theme.bg3).rounded(RADIUS_M).p(px(2.)).gap(px(1.)).children([Channel::Stable, Channel::Nightly].into_iter().map(|channel| {
             let active = found.following == channel;
@@ -435,6 +436,18 @@ impl SettingsView {
             (Channel::Stable, Channel::Nightly) => t("settings.updates.stableFromNightlyHint"),
             (Channel::Stable, Channel::Stable) => t("settings.updates.stableHint"),
         };
+        #[cfg(not(target_os = "linux"))]
+        let automatic = {
+            let on = found.automatic;
+            let state = self.state.clone();
+            let switch = switch("auto-update", on, cx).on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| state.update_settings(|settings| settings.auto_update = !on, cx));
+                updates::set_automatic(!on);
+            });
+            Some(Self::row(t("settings.updates.automatic"), Some(if on { t("settings.updates.automaticHint") } else { t("settings.updates.manualHint") }), switch, &theme))
+        };
+        #[cfg(target_os = "linux")]
+        let automatic: Option<AnyElement> = None;
         // A release that's out has its page behind Download instead.
         let page = match (&found.ready, &found.available) {
             (Some(update), _) => Some(update.page()),
@@ -458,6 +471,7 @@ impl SettingsView {
         let mut parts = vec![Self::divider(&theme)];
         parts.extend(check);
         parts.push(Self::row(t("settings.updates.title"), Some(hint), channels, &theme));
+        parts.extend(automatic);
         parts.push(Self::row(&updates::status_line(&found, std::time::SystemTime::now()), None, actions, &theme));
         parts
     }
