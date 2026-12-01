@@ -2,7 +2,7 @@
 // dialog over the settings. Each layer registers with useEscape, and one listener,
 // ahead of everything else on the page, hands the key to the top one alone.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 interface Layer {
   order: number;
@@ -43,4 +43,33 @@ export function useEscape(close: (() => void) | null): void {
       if (layers.size === 0) window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [on]);
+}
+
+/**
+ * Closes a popover on Escape, as a layer (useEscape), and on a press outside it, listened for
+ * from the next tick, so the press that opened it doesn't close it. A menu (`menu`) also
+ * closes on a right-click outside it, and as the window loses focus.
+ */
+export function useDismiss(ref: RefObject<HTMLElement | null>, onClose: () => void, menu = false): void {
+  const latestClose = useRef(onClose);
+  latestClose.current = onClose;
+  useEscape(onClose);
+  useEffect(() => {
+    const dismiss = () => latestClose.current();
+    const close = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) dismiss();
+    };
+    const timer = setTimeout(() => {
+      window.addEventListener("mousedown", close);
+      if (menu) window.addEventListener("contextmenu", close);
+    });
+    if (menu) window.addEventListener("blur", dismiss);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("contextmenu", close);
+      window.removeEventListener("blur", dismiss);
+    };
+    // The element and the kind stay the same for as long as the popover is open.
+  }, []);
 }

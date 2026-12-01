@@ -1,12 +1,12 @@
 import type { Emote as ServerEmote } from "@zuna/core";
 import { Search, Smile } from "lucide-react";
 import { motion } from "motion/react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Emote } from "@/components/Emote";
 import { quick, useReturnFocus } from "@/components/ui";
 import { EMOJI_CATEGORIES } from "@/lib/emoji-data";
-import { useEscape } from "@/lib/escape";
+import { useDismiss } from "@/lib/escape";
 import { useRemoteImage } from "@/lib/media";
 import { useActiveField } from "@/state/store";
 import { mark, t, type MessageKey } from "@/lib/i18n";
@@ -116,22 +116,10 @@ export const EmotePicker = memo(function EmotePicker({
     });
   }, [anchor.x, anchor.y]);
 
-  const latestClose = useRef(onClose);
-  latestClose.current = onClose;
   const latestPick = useRef(onPick);
   latestPick.current = onPick;
   const pick = useCallback((choice: Pick) => latestPick.current(choice), []);
-  useEscape(onClose);
-  useEffect(() => {
-    const close = (event: MouseEvent) => {
-      if (!panel.current?.contains(event.target as Node)) latestClose.current();
-    };
-    const timer = setTimeout(() => window.addEventListener("mousedown", close));
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("mousedown", close);
-    };
-  }, []);
+  useDismiss(panel, onClose);
 
   const needle = query.trim().toLowerCase();
   const filteredEmotes = useMemo(() => (needle ? emotes.filter((emote) => emote.name.toLowerCase().includes(needle)) : emotes), [emotes, needle]);

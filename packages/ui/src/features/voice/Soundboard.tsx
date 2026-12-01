@@ -8,7 +8,7 @@ import { AudioLines, Pencil, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Field, Spinner, Tooltip, useAction, useReturnFocus } from "@/components/ui";
-import { useEscape } from "@/lib/escape";
+import { useDismiss, useEscape } from "@/lib/escape";
 import { t } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
 import { playClip } from "@/voice/sounds";
@@ -75,19 +75,9 @@ function SoundboardPanel({ anchor, roomSounds, onClose }: { anchor: DOMRect; roo
     setPosition({ left, top: Math.max(8, anchor.top - rect.height - 8) });
   }, [anchor, sounds.length, refusal]);
 
-  const latestClose = useRef(onClose);
-  latestClose.current = onClose;
-  useEscape(onClose);
+  useDismiss(ref, onClose);
   useEffect(() => {
-    const close = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) latestClose.current();
-    };
-    const timer = setTimeout(() => window.addEventListener("mousedown", close));
     ref.current?.querySelector<HTMLButtonElement>(".soundboard-sound:not(:disabled)")?.focus();
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("mousedown", close);
-    };
   }, []);
 
   const manage = () => {
