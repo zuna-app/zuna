@@ -388,7 +388,7 @@ impl Plugins {
         if let Some(pulled) = self.pulled(record) {
             return Err(pulled);
         }
-        if package.manifest.min_build > crate::platform::BUILD && crate::platform::BUILD > 0 {
+        if needs_newer(&package.manifest) {
             return Err(t("plugins.needsNewer").into());
         }
         // What it was granted is what it asked for at install: a package asking for more doesn't get it.
@@ -550,14 +550,10 @@ impl Plugins {
     pub fn turn_off(&mut self, uid: &str, reason: &str, cx: &mut Context<Self>) {
         let name = self.name(uid);
         self.stop(uid, cx);
-        if let Some(record) = self.record.find_mut(uid) {
+        self.change_record(uid, |record| {
             record.enabled = false;
             record.off_reason = Some(reason.to_string());
-        }
-        if let Some(loaded) = self.loaded.get_mut(uid) {
-            loaded.record.enabled = false;
-            loaded.record.off_reason = Some(reason.to_string());
-        }
+        });
         self.save();
         self.log(uid, "error", format!("Turned off: {reason}"));
         let message = tr!("plugins.turnedOff", name = name, reason = reason);
@@ -574,14 +570,10 @@ impl Plugins {
                 return;
             }
         }
-        if let Some(record) = self.record.find_mut(uid) {
+        self.change_record(uid, |record| {
             record.enabled = enabled;
             record.off_reason = None;
-        }
-        if let Some(loaded) = self.loaded.get_mut(uid) {
-            loaded.record.enabled = enabled;
-            loaded.record.off_reason = None;
-        }
+        });
         self.save();
         if enabled {
             if !self.loaded.contains_key(uid) {
@@ -595,6 +587,16 @@ impl Plugins {
         }
         self.refresh_theme(cx);
         cx.notify();
+    }
+
+    /// Changes a plugin's record where it's kept twice: in what's saved, and in what's loaded.
+    fn change_record(&mut self, uid: &str, change: impl Fn(&mut Installed)) {
+        if let Some(record) = self.record.find_mut(uid) {
+            change(record);
+        }
+        if let Some(loaded) = self.loaded.get_mut(uid) {
+            change(&mut loaded.record);
+        }
     }
 
     /// Removes a plugin, its package and everything it kept.
@@ -651,7 +653,7 @@ impl Plugins {
         }
         let origin = if verified { Origin::Verified } else { Origin::File };
         let manifest = package.manifest.clone();
-        if manifest.min_build > crate::platform::BUILD && crate::platform::BUILD > 0 {
+        if needs_newer(&manifest) {
             return Err(t("plugins.needsNewer").into());
         }
         let file = format!("{}-{}-{}.zunaplugin", origin.name(), manifest.id, manifest.version);
@@ -665,31 +667,8 @@ impl Plugins {
             }
         }
         let turned_off = automatic && previous.as_ref().is_some_and(|previous| !previous.enabled && previous.off_reason.is_none());
-        let record = Installed {
-            id: manifest.id.clone(),
-            origin,
-            name: manifest.name.clone(),
-            version: manifest.version.clone(),
-            sha256: Some(hash),
-            path: file,
-            granted: manifest.permissions.clone(),
-            hosts: manifest.hosts.clone(),
-            enabled: !turned_off,
-            off_reason: None,
-            installed_at: crate::format::now_ms(),
-        };
-        self.stop(&uid, cx);
-        self.record.plugins.retain(|plugin| plugin.uid() != uid);
-        self.record.plugins.push(record.clone());
-        self.save();
-        self.problems.remove(&uid);
-        self.invalidate_settings(&uid);
-        self.loaded.insert(uid.clone(), Loaded { record, package: Arc::new(package) });
-        if self.started && !turned_off {
-            self.start(&uid, cx);
-        }
-        self.refresh_theme(cx);
-        cx.notify();
+        let record = installed(&manifest, origin, Some(hash), file, !turned_off);
+        self.put_in_place(&uid, record, package, cx);
         Ok(uid)
     }
 
@@ -701,33 +680,28 @@ impl Plugins {
         let package = Package::open_folder(dir)?;
         let manifest = package.manifest.clone();
         let uid = store::uid(Origin::Folder, &manifest.id);
-        let record = Installed {
-            id: manifest.id.clone(),
-            origin: Origin::Folder,
-            name: manifest.name.clone(),
-            version: manifest.version.clone(),
-            sha256: None,
-            path: dir.to_string_lossy().into_owned(),
-            granted: manifest.permissions.clone(),
-            hosts: manifest.hosts.clone(),
-            enabled: true,
-            off_reason: None,
-            installed_at: crate::format::now_ms(),
-        };
-        self.stop(&uid, cx);
+        let record = installed(&manifest, Origin::Folder, None, dir.to_string_lossy().into_owned(), true);
+        self.folder_stamps.insert(uid.clone(), folder_stamp(dir));
+        self.put_in_place(&uid, record, package, cx);
+        Ok(uid)
+    }
+
+    /// Puts what was just installed or loaded in place of what was there, stopping that first,
+    /// and starts it if it's on and plugins are running.
+    fn put_in_place(&mut self, uid: &str, record: Installed, package: Package, cx: &mut Context<Self>) {
+        let enabled = record.enabled;
+        self.stop(uid, cx);
         self.record.plugins.retain(|plugin| plugin.uid() != uid);
         self.record.plugins.push(record.clone());
         self.save();
-        self.problems.remove(&uid);
-        self.invalidate_settings(&uid);
-        self.loaded.insert(uid.clone(), Loaded { record, package: Arc::new(package) });
-        self.folder_stamps.insert(uid.clone(), folder_stamp(dir));
-        if self.started {
-            self.start(&uid, cx);
+        self.problems.remove(uid);
+        self.invalidate_settings(uid);
+        self.loaded.insert(uid.to_string(), Loaded { record, package: Arc::new(package) });
+        if self.started && enabled {
+            self.start(uid, cx);
         }
         self.refresh_theme(cx);
         cx.notify();
-        Ok(uid)
     }
 
     fn watch_folders(&mut self, cx: &mut Context<Self>) {
@@ -1316,6 +1290,30 @@ impl Plugins {
         self.decorations_changed += 1;
         cx.notify();
     }
+}
+
+/// A plugin's record as it's installed from its manifest, with everything it asked for granted,
+/// as the install dialog agreed to.
+fn installed(manifest: &Manifest, origin: Origin, sha256: Option<String>, path: String, enabled: bool) -> Installed {
+    Installed {
+        id: manifest.id.clone(),
+        origin,
+        name: manifest.name.clone(),
+        version: manifest.version.clone(),
+        sha256,
+        path,
+        granted: manifest.permissions.clone(),
+        hosts: manifest.hosts.clone(),
+        enabled,
+        off_reason: None,
+        installed_at: crate::format::now_ms(),
+    }
+}
+
+/// Whether a plugin needs a newer app than this one. A build without a number, as in
+/// development, takes any.
+fn needs_newer(manifest: &Manifest) -> bool {
+    manifest.min_build > crate::platform::BUILD && crate::platform::BUILD > 0
 }
 
 /// A keystroke's text kept for the run, as GPUI parses only text that lasts: each once, however
