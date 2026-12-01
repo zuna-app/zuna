@@ -503,9 +503,9 @@ impl Render for ScreenSettingsPage {
         let settings = voice.settings.clone();
         let app = self.state.read(cx);
         // The server of the call this device is in, or else the one open.
-        let server = voice.server_id.as_ref().and_then(|id| app.servers.get(id)).or_else(|| app.active()).cloned();
-        let rules = server.as_ref().and_then(|server| server.info.as_ref()).and_then(|info| info.screen_share.clone());
-        let role = server.as_ref().and_then(|server| server.me.as_ref()).map(|me| me.role.clone()).unwrap_or_default();
+        let server = voice.server_id.as_ref().and_then(|id| app.servers.get(id)).or_else(|| app.active());
+        let rules = server.and_then(|server| server.info.as_ref()).and_then(|info| info.screen_share.clone());
+        let role = server.and_then(|server| server.me.as_ref()).map(|me| me.role.clone()).unwrap_or_default();
         let shown = rules.clone().unwrap_or_default();
         let exempt = shown.admins_exempt && (role == "owner" || role == "admin");
         let limit = |value: u32| if exempt { 0 } else { value };

@@ -242,8 +242,9 @@ pub fn incoming_calls(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx
     let several = state.read(cx).servers.len() > 1;
     let mut column = div().absolute().top(px(12.)).left_0().right_0().flex().flex_col().items_center().gap(px(8.)).occlude();
     for item in incoming {
-        let server = state.read(cx).servers.get(&item.server_id).cloned();
-        let caller = server.as_ref().and_then(|server| server.users.get(&item.call.started_by)).map(|user| user.display_name.clone()).unwrap_or_else(|| t("common.someone").into());
+        let server = state.read(cx).servers.get(&item.server_id);
+        let caller = server.and_then(|server| server.users.get(&item.call.started_by)).map(|user| user.display_name.clone()).unwrap_or_else(|| t("common.someone").into());
+        let server_name = server.map(|server| server.entry.name.clone());
         let what = if item.conversation.kind == "dm" { t("notify.callingYou").to_string() } else { tr!("notify.startedCall", name = caller) };
         // A Telegram call says so after the name, as its notifications do.
         let title = if item.server_id == crate::voice::telegram::TELEGRAM { tr!("notifications.telegramTitle", title = item.conversation.title) } else { item.conversation.title.clone() };
@@ -305,7 +306,7 @@ pub fn incoming_calls(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx
                         .flex_col()
                         .gap(px(1.))
                         .child(div().one_line().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text1).child(title))
-                        .child(div().one_line().text_size(px(12.5)).text_color(theme.text2).child(format!("{what}{}", if several { server.map(|server| format!(" · {}", server.entry.name)).unwrap_or_default() } else { String::new() }))),
+                        .child(div().one_line().text_size(px(12.5)).text_color(theme.text2).child(format!("{what}{}", if several { server_name.map(|name| format!(" · {name}")).unwrap_or_default() } else { String::new() }))),
                 )
                 .child(round("decline", theme.red, gpui::white(), "phone-off", t("voice.incoming.decline")).on_click(decline))
                 .child(round("video", theme.bg5, theme.text1, "video", t("voice.incoming.answerVideo")).on_click(answer(true)))

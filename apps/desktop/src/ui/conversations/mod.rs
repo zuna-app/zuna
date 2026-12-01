@@ -58,6 +58,9 @@ pub struct ConversationList {
     drag_order: Option<Vec<String>>,
     /// Whether the server's menu was open, for its name's chevron, last the menus changed.
     server_menu_open: bool,
+    /// The server the list draws, copied once each time the state changes rather than on every
+    /// frame: who's speaking in a voice channel and the pointer draw the list far more often.
+    server_copy: Option<std::rc::Rc<crate::state::ServerState>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -139,6 +142,7 @@ impl ConversationList {
         let menus = super::menu::menu_layer(cx);
         let mut subscriptions = vec![
             cx.observe(&state, |list, state, cx| {
+                list.server_copy = None;
                 let server = state.read(cx).active_server.clone();
                 if server != list.shown_server {
                     list.shown_server = server;
@@ -177,7 +181,15 @@ impl ConversationList {
             subscriptions.push(cx.observe(&voice, |_, _, cx| cx.notify()));
         }
         let shown_server = state.read(cx).active_server.clone();
-        ConversationList { state, search, filter: Filter::All, show_hidden: false, hits: Vec::new(), searching: None, search_pending: false, search_focused: false, hovered_channel: None, shown_server, dragging: None, drag_order: None, server_menu_open: false, _subscriptions: subscriptions }
+        ConversationList { state, search, filter: Filter::All, show_hidden: false, hits: Vec::new(), searching: None, search_pending: false, search_focused: false, hovered_channel: None, shown_server, dragging: None, drag_order: None, server_menu_open: false, server_copy: None, _subscriptions: subscriptions }
+    }
+
+    /// The server shown, as the state last had it.
+    fn active_server(&mut self, cx: &gpui::App) -> Option<std::rc::Rc<crate::state::ServerState>> {
+        if self.server_copy.is_none() {
+            self.server_copy = self.state.read(cx).active().cloned().map(std::rc::Rc::new);
+        }
+        self.server_copy.clone()
     }
 
     pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -261,7 +273,7 @@ pub fn mute_entries(key: String, state: Entity<AppState>) -> Vec<MenuEntry> {
 impl Render for ConversationList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx);
-        let Some(server) = self.state.read(cx).active().cloned() else { return div().into_any_element() };
+        let Some(server) = self.active_server(cx) else { return div().into_any_element() };
         // Without a title bar of the app's own, the connection shows here, as on the web.
         let status = if crate::platform::draws_title_bar(window) { None } else { connection_status(&server, &theme) };
         let query = self.search.read(cx).text().trim().to_lowercase();
