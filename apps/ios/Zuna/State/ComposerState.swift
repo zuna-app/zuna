@@ -125,12 +125,8 @@ extension AppModel {
         let session = core.session(serverId)
         let emotes = Self.emotes(in: value, server.emotes)
         let mentions = Self.mentions(in: value, server.users)
-        Task {
-            do {
-                try await session.editMessage(message.groupId, id: message.id, text: value, emotes: emotes, mentions: mentions)
-            } catch {
-                toast(ErrorText.describe(error), .error)
-            }
+        run {
+            try await session.editMessage(message.groupId, id: message.id, text: value, emotes: emotes, mentions: mentions)
         }
     }
 

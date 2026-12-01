@@ -864,9 +864,7 @@ struct Composer: View {
             // Sent at once, as Telegram's apps send a sticker.
             picking = false
             let key = conversation.key
-            Task {
-                do { try await model.core.session(serverId).sendSticker(key, sticker) } catch { model.toast(ErrorText.describe(error), .error) }
-            }
+            model.run { try await model.core.session(serverId).sendSticker(key, sticker) }
             return
         }
         insert(pick)

@@ -212,9 +212,7 @@ struct SoundboardSettingsView: View {
 
     private func remove(_ sound: SoundView) {
         let session = model.core.session(serverId)
-        Task {
-            do { try await session.deleteSound(sound.id) } catch { model.toast(ErrorText.describe(error), .error) }
-        }
+        model.run { try await session.deleteSound(sound.id) }
     }
 }
 

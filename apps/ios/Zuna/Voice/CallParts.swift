@@ -101,9 +101,7 @@ struct MemberSheet: View {
         let session = model.core.session(server.entry.id)
         let channelId = member.channelId
         dismiss()
-        Task {
-            do { try await action(session, channelId) } catch { model.toast(ErrorText.describe(error), .error) }
-        }
+        model.run { try await action(session, channelId) }
     }
 }
 

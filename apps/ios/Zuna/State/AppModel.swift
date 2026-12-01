@@ -616,9 +616,7 @@ final class AppModel {
     func moveServers(from source: IndexSet, to destination: Int) {
         order.move(fromOffsets: source, toOffset: destination)
         let ids = order
-        Task {
-            do { try await core.reorderServers(ids) } catch { toast(ErrorText.describe(error), .error) }
-        }
+        run { try await self.core.reorderServers(ids) }
     }
 
     // MARK: The proxy
