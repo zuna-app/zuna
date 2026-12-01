@@ -763,13 +763,13 @@ final class ChatReadingTests: XCTestCase {
         XCTAssertTrue(zuna.element(A11y.Chat.unreadLine).waitForExistence(timeout: 30))
         let toMention = zuna.element(A11y.Chat.toMention)
         XCTAssertTrue(toMention.waitForExistence(timeout: 10))
-        XCTAssertTrue(toMention.label.hasSuffix("3 left"), toMention.label)
+        XCTAssertTrue(toMention.label.hasSuffix("(3 remaining)"), toMention.label)
         zuna.screenshot("68-mentions")
 
         // It goes to the oldest, and the rest are counted.
         toMention.tap()
         try waitFor("the oldest mention") { self.message(mentions[0]).isHittable }
-        try waitFor("two left") { toMention.label.hasSuffix("2 left") }
+        try waitFor("two left") { toMention.label.hasSuffix("(2 remaining)") }
 
         // At the newest message everything is read, and it goes.
         zuna.element(A11y.Chat.toBottom).tap()
