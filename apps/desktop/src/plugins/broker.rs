@@ -54,30 +54,33 @@ fn holds_path(value: &Value) -> bool {
     }
 }
 
+/// What's never told a plugin, wherever it is in a value from the core.
+const SECRETS: [&str; 7] = ["secret", "itemSecret", "sendKey", "token", "password", "recoveryKey", "seed"];
+
 /// What a plugin may be told of a value from the core: no file's key or path, nor anything named
 /// as a secret. An attachment's key would let whoever has it open the file from the server.
 pub fn sanitize(value: &Value) -> Value {
     match value {
-        Value::Object(map) => {
-            if map.contains_key("$file") {
-                return Value::Null;
-            }
-            let attachment = map.contains_key("fileId");
-            let mut out = serde_json::Map::new();
-            for (key, item) in map {
-                if attachment && matches!(key.as_str(), "key" | "prefix") {
-                    continue;
-                }
-                if matches!(key.as_str(), "secret" | "itemSecret" | "sendKey" | "token" | "password" | "recoveryKey" | "seed") {
-                    continue;
-                }
-                out.insert(key.clone(), sanitize(item));
-            }
-            Value::Object(out)
-        }
+        Value::Object(map) => sanitize_object(map, |_, item| sanitize(item)),
         Value::Array(items) => Value::Array(items.iter().map(sanitize).collect()),
         other => other.clone(),
     }
+}
+
+/// An object as `sanitize` tells it, each value it keeps made by `each`, from its key and value.
+fn sanitize_object(map: &serde_json::Map<String, Value>, each: impl Fn(&str, &Value) -> Value) -> Value {
+    if map.contains_key("$file") {
+        return Value::Null;
+    }
+    let attachment = map.contains_key("fileId");
+    let mut out = serde_json::Map::with_capacity(map.len());
+    for (key, item) in map {
+        if (attachment && matches!(key.as_str(), "key" | "prefix")) || SECRETS.contains(&key.as_str()) {
+            continue;
+        }
+        out.insert(key.clone(), each(key, item));
+    }
+    Value::Object(out)
 }
 
 /// A message as a plugin with `messages.read` is told of it. Who wrote it is the app's, from its signature.
@@ -137,31 +140,11 @@ pub fn without_telegram(_: &str, value: Value) -> Value {
 pub fn for_plugins(event: &Value) -> Value {
     let server = event.get("serverId").and_then(Value::as_str).unwrap_or_default();
     match event.get("type").and_then(Value::as_str) {
-        Some("message") | Some("message_moved") => {
-            if let Value::Object(map) = event {
-                if map.contains_key("$file") {
-                    return Value::Null;
-                }
-                let attachment = map.contains_key("fileId");
-                let mut out = serde_json::Map::with_capacity(map.len());
-                for (key, item) in map {
-                    if key == "message" {
-                        out.insert(key.clone(), plugin_message(server, item));
-                        continue;
-                    }
-                    if attachment && matches!(key.as_str(), "key" | "prefix") {
-                        continue;
-                    }
-                    if matches!(key.as_str(), "secret" | "itemSecret" | "sendKey" | "token" | "password" | "recoveryKey" | "seed") {
-                        continue;
-                    }
-                    out.insert(key.clone(), sanitize(item));
-                }
-                Value::Object(out)
-            } else {
-                sanitize(event)
-            }
-        }
+        // The message itself as plugin_message tells it.
+        Some("message") | Some("message_moved") => match event {
+            Value::Object(map) => sanitize_object(map, |key, item| if key == "message" { plugin_message(server, item) } else { sanitize(item) }),
+            _ => sanitize(event),
+        },
         _ => sanitize(event),
     }
 }
