@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 )
 
 // Report is someone reported to the server's admins: who, why and when. Who
@@ -17,18 +15,10 @@ type Report struct {
 // AddReport reports someone still on the server.
 func (d *DB) AddReport(ctx context.Context, userID, reason string) error {
 	return d.tx(ctx, func(tx handle) error {
-		var gone sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT COALESCE(banned_at, deleted_at) FROM users WHERE id = ?`, userID).Scan(&gone)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
+		if err := presentUser(ctx, tx, userID); err != nil {
 			return err
 		}
-		if gone.Valid {
-			return ErrForbidden
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO reports(user_id, reason, created_at) VALUES(?, ?, ?)`, userID, reason, Now())
+		_, err := tx.ExecContext(ctx, `INSERT INTO reports(user_id, reason, created_at) VALUES(?, ?, ?)`, userID, reason, Now())
 		return err
 	})
 }

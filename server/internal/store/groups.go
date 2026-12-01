@@ -123,15 +123,8 @@ func (d *DB) GetOrCreateDM(ctx context.Context, creator, peer string) (*Group, b
 		} else if !seen {
 			return ErrNotFound
 		}
-		var banned sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(banned_at, deleted_at) FROM users WHERE id = ?`, peer).Scan(&banned); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
+		if err := presentUser(ctx, tx, peer); err != nil {
 			return err
-		}
-		if banned.Valid {
-			return ErrForbidden
 		}
 		now := Now()
 		id = NewID()

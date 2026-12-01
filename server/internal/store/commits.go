@@ -82,15 +82,8 @@ func (d *DB) ApplyCommit(ctx context.Context, c Commit) (*GroupEvent, error) {
 			senderAdmin = serverRole == "owner" || serverRole == "admin"
 		}
 		for _, user := range c.AddUsers {
-			var banned sql.NullInt64
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(banned_at, deleted_at) FROM users WHERE id = ?`, user).Scan(&banned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return ErrNotFound
-				}
+			if err := presentUser(ctx, tx, user); err != nil {
 				return err
-			}
-			if banned.Valid {
-				return ErrForbidden
 			}
 			// A bot comes into a group only through someone its owner lets add it.
 			bot, err := botRules(ctx, tx, user)

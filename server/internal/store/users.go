@@ -429,32 +429,26 @@ func (d *DB) SetRole(ctx context.Context, userID, role string) error {
 // that nothing it does while it's taken out of its conversations counts, such as joining
 // a channel. BanUser does the rest.
 func (d *DB) MarkBanned(ctx context.Context, userID, bannedBy string) error {
-	return d.tx(ctx, func(tx handle) error {
-		now := Now()
-		res, err := tx.ExecContext(ctx, `UPDATE users SET banned_at = ?, banned_by = ?, updated_at = ? WHERE id = ?`, now, bannedBy, now, userID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
+	return d.tx(ctx, func(tx handle) error { return markBanned(ctx, tx, userID, bannedBy, Now()) })
+}
+
+func markBanned(ctx context.Context, tx handle, userID, bannedBy string, now int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE users SET banned_at = ?, banned_by = ?, updated_at = ? WHERE id = ?`, now, bannedBy, now, userID)
+	if err != nil {
 		return err
-	})
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
+	return err
 }
 
 // BanUser marks the user banned by the admin bannedBy and ends all of their sessions.
 func (d *DB) BanUser(ctx context.Context, userID, bannedBy string) error {
 	return d.logTx(ctx, func(tx handle) error {
 		now := Now()
-		res, err := tx.ExecContext(ctx, `UPDATE users SET banned_at = ?, banned_by = ?, updated_at = ? WHERE id = ?`, now, bannedBy, now, userID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		if err := markBanned(ctx, tx, userID, bannedBy, now); err != nil {
 			return err
 		}
 		// Their devices still make the send key of any group they're left in, until a commit takes them out.
@@ -483,7 +477,7 @@ func (d *DB) BanUser(ctx context.Context, userID, bannedBy string) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE invites SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL`, now, userID); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM group_members WHERE user_id = ?`, userID)
+		_, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE user_id = ?`, userID)
 		return err
 	})
 }

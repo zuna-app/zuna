@@ -31,6 +31,23 @@ func standing(ctx context.Context, tx handle, userID string) error {
 	return err
 }
 
+// presentUser says whether an account can still be added to a conversation or reported:
+// ErrNotFound if there's none, and ErrForbidden, unlike standing, if it was banned or deleted.
+func presentUser(ctx context.Context, tx handle, userID string) error {
+	var gone sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(banned_at, deleted_at) FROM users WHERE id = ?`, userID).Scan(&gone)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if gone.Valid {
+		return ErrForbidden
+	}
+	return nil
+}
+
 // Session is an authenticated request's identity.
 type Session struct {
 	UserID   string
