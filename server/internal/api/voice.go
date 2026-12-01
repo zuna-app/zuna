@@ -385,6 +385,28 @@ func (s *Server) tellVoice(state VoiceState, left bool) {
 	}
 }
 
+// voiceEnded tells a device it's out of a room, and why.
+func voiceEnded(roomID, reason string) Event {
+	return Event{Type: "voice_ended", Data: map[string]string{"channel_id": roomID, "reason": reason}}
+}
+
+// sendOff takes devices that were taken out of voice out of their rooms on the media server
+// too, tells each why, and tells everyone else they left.
+func (s *Server) sendOff(ctx context.Context, gone []VoiceState, reason string) {
+	for _, state := range gone {
+		s.removeFromRoom(ctx, &state)
+		s.hub.ToDevice(state.UserID, state.DeviceID, voiceEnded(state.ChannelID, reason))
+		s.tellVoice(state, true)
+	}
+}
+
+// tellEnded tells the people in each conversation whose call ended that it did.
+func (s *Server) tellEnded(ended []string) {
+	for _, id := range ended {
+		s.tellCall(id, nil)
+	}
+}
+
 // voiceRoom is a room on the media server: a voice channel's, or a call's in a direct
 // message or a group, where it's under the conversation's ID.
 type voiceRoom struct {
@@ -587,16 +609,14 @@ func (s *Server) updateVoice(ctx context.Context, c *conn, frame clientFrame) {
 		s.tellVoice(left, true)
 	}
 	for _, other := range others {
-		s.hub.ToDevice(other.UserID, other.DeviceID, Event{Type: "voice_ended", Data: map[string]string{"channel_id": other.ChannelID, "reason": "elsewhere"}})
+		s.hub.ToDevice(other.UserID, other.DeviceID, voiceEnded(other.ChannelID, "elsewhere"))
 		s.tellVoice(other, true)
 	}
 	s.tellVoice(joined, false)
 	if callView != nil {
 		s.tellCall(frame.GroupID, callView)
 	}
-	for _, id := range ended {
-		s.tellCall(id, nil)
-	}
+	s.tellEnded(ended)
 }
 
 // leaveVoice takes a device out of voice. One that went quiet, rather than saying it
@@ -611,9 +631,7 @@ func (s *Server) leaveVoice(userID, deviceID string, quiet bool) {
 		}
 		s.tellVoice(state, true)
 	}
-	for _, id := range ended {
-		s.tellCall(id, nil)
-	}
+	s.tellEnded(ended)
 }
 
 // deviceGone takes a device that's revoked out of voice, and out of every room it was let
@@ -659,14 +677,8 @@ func (s *Server) voiceGrace() time.Duration {
 // they're leaving the server, and tells them why.
 func (s *Server) endVoiceFor(ctx context.Context, userID, reason string, calls bool) {
 	gone, ended := s.voice.takeOut(func(state *VoiceState) bool { return state.UserID == userID && (calls || !state.Call) })
-	for _, state := range gone {
-		s.removeFromRoom(ctx, &state)
-		s.hub.ToDevice(state.UserID, state.DeviceID, Event{Type: "voice_ended", Data: map[string]string{"channel_id": state.ChannelID, "reason": reason}})
-		s.tellVoice(state, true)
-	}
-	for _, id := range ended {
-		s.tellCall(id, nil)
-	}
+	s.sendOff(ctx, gone, reason)
+	s.tellEnded(ended)
 	// Leaving the server, they may be in no room at all.
 	if calls {
 		s.removePasses(ctx, func(user, _, _ string) bool { return user == userID })
@@ -693,7 +705,7 @@ func (s *Server) endVoiceIn(ctx context.Context, roomID string) {
 	}
 	// A conversation's members have been told it's gone, which ends its call for them.
 	for _, state := range gone {
-		s.hub.ToDevice(state.UserID, state.DeviceID, Event{Type: "voice_ended", Data: map[string]string{"channel_id": roomID, "reason": "deleted"}})
+		s.hub.ToDevice(state.UserID, state.DeviceID, voiceEnded(roomID, "deleted"))
 		if !state.Call {
 			s.tellVoice(state, true)
 		}

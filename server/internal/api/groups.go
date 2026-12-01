@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -84,6 +85,24 @@ func memberIDs(group *store.Group) []string {
 	return ids
 }
 
+// groupRemoved tells someone a conversation is gone for them.
+func groupRemoved(groupID string) Event {
+	return Event{Type: "group_removed", Data: map[string]string{"group_id": groupID}}
+}
+
+// deleteGroup deletes a conversation or a channel with its files, empties its room on the
+// media server, and tells the people named that it's gone.
+func (s *Server) deleteGroup(ctx context.Context, groupID string, tell []string) error {
+	files, err := s.db.DeleteGroup(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	s.removeFiles(ctx, files)
+	s.endVoiceIn(ctx, groupID)
+	s.hub.ToUsers(tell, groupRemoved(groupID))
+	return nil
+}
+
 func (s *Server) handleGroup(w http.ResponseWriter, r *http.Request, sess *store.Session, _ *store.GroupMember) {
 	group, err := s.db.Group(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -113,14 +132,10 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, sess 
 		writeError(w, http.StatusForbidden, "forbidden", "Only an admin of this conversation can delete it.")
 		return
 	}
-	files, err := s.db.DeleteGroup(r.Context(), groupID)
-	if err != nil {
+	if err := s.deleteGroup(r.Context(), groupID, memberIDs(group)); err != nil {
 		writeFailure(w, err)
 		return
 	}
-	s.removeFiles(r.Context(), files)
-	s.endVoiceIn(r.Context(), groupID)
-	s.hub.ToUsers(memberIDs(group), Event{Type: "group_removed", Data: map[string]string{"group_id": groupID}})
 	writeOK(w)
 }
 
@@ -208,7 +223,7 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, sess *stor
 	s.hub.ToUsers(before, Event{Type: "event", Data: event})
 	s.hub.ToUsers(members, Event{Type: "group", Data: seenBy(group, "")})
 	if len(body.RemoveUsers) > 0 {
-		s.hub.ToUsers(body.RemoveUsers, Event{Type: "group_removed", Data: map[string]string{"group_id": groupID}})
+		s.hub.ToUsers(body.RemoveUsers, groupRemoved(groupID))
 		s.endVoiceOf(r.Context(), groupID, body.RemoveUsers)
 	}
 	if len(welcomes) > 0 {
@@ -340,14 +355,10 @@ func (s *Server) handleLeave(w http.ResponseWriter, r *http.Request, sess *store
 		return
 	}
 	if len(group.Members) == 1 {
-		files, err := s.db.DeleteGroup(r.Context(), groupID)
-		if err != nil {
+		if err := s.deleteGroup(r.Context(), groupID, []string{sess.UserID}); err != nil {
 			writeFailure(w, err)
 			return
 		}
-		s.removeFiles(r.Context(), files)
-		s.endVoiceIn(r.Context(), groupID)
-		s.hub.ToUsers([]string{sess.UserID}, Event{Type: "group_removed", Data: map[string]string{"group_id": groupID}})
 		writeOK(w)
 		return
 	}
@@ -374,7 +385,7 @@ func (s *Server) removeFromRoster(r *http.Request, groupID, actor, target string
 	}
 	s.hub.ToUsers(remaining, Event{Type: "event", Data: event})
 	s.broadcastGroup(r, groupID)
-	s.hub.ToUsers([]string{target}, Event{Type: "group_removed", Data: map[string]string{"group_id": groupID}})
+	s.hub.ToUsers([]string{target}, groupRemoved(groupID))
 	s.endVoiceOf(r.Context(), groupID, []string{target})
 	return nil
 }

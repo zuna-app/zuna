@@ -156,11 +156,7 @@ func (s *Server) takeOutOfChannel(r *http.Request, channelID, actor string, user
 	gone, _ := s.voice.takeOut(func(state *VoiceState) bool {
 		return !state.Call && state.ChannelID == channelID && slices.Contains(users, state.UserID)
 	})
-	for _, state := range gone {
-		s.removeFromRoom(r.Context(), &state)
-		s.hub.ToDevice(state.UserID, state.DeviceID, Event{Type: "voice_ended", Data: map[string]string{"channel_id": channelID, "reason": "removed"}})
-		s.tellVoice(state, true)
-	}
+	s.sendOff(r.Context(), gone, "removed")
 	for _, user := range users {
 		if err := s.removeFromRoster(r, channelID, actor, user); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
@@ -199,14 +195,10 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request, _ *
 		writeFailure(w, err)
 		return
 	}
-	files, err := s.db.DeleteGroup(r.Context(), id)
-	if err != nil {
+	if err := s.deleteGroup(r.Context(), id, memberIDs(group)); err != nil {
 		writeFailure(w, err)
 		return
 	}
-	s.removeFiles(r.Context(), files)
-	s.endVoiceIn(r.Context(), id)
-	s.hub.ToUsers(memberIDs(group), Event{Type: "group_removed", Data: map[string]string{"group_id": id}})
 	s.broadcastChannels()
 	writeOK(w)
 }
