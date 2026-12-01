@@ -39,6 +39,21 @@ interface Withheld {
   signer: Signer | null;
 }
 
+/** What a message that arrived holds, as far as this device can tell (`openArriving`). */
+interface Arrived {
+  /** Who wrote it: whoever signed what's arriving now, or else what this device held. */
+  author: Signer | null;
+  status: MessageStatus;
+  /** What it says, when it opened and is believed. */
+  body: StoredBody | null;
+  /** Its envelope as it came, when it isn't believed, to be read again once it can be. */
+  raw: Uint8Array | null;
+  /** What this device held of it before a change made after its author left, which stays. */
+  heldAfterLeaving: Uint8Array | null;
+  /** A later edit this device holds, kept with how it arrived when the server sends an earlier one. */
+  laterEdit: MessageRow | null;
+}
+
 export abstract class SessionIngest extends SessionChanges {
   // --- Ingesting messages ---
 
@@ -309,81 +324,16 @@ export abstract class SessionIngest extends SessionChanges {
       return;
     }
     // Who wrote it, as far as this device knows: whoever signed what it held, until something newer opens.
-    let author: Signer | null = existing?.sender_user ? { userId: existing.sender_user, deviceId: existing.sender_device } : null;
-    let status: MessageStatus = "sent";
-    let body: StoredBody | null = null;
-    let raw: Uint8Array | null = null;
+    const heldAuthor: Signer | null = existing?.sender_user ? { userId: existing.sender_user, deviceId: existing.sender_device } : null;
     // Nothing local is erased on the server's word: only a deletion its author, or a
     // group's admin, signed does that. Otherwise the copy is hidden, and kept a while.
     const kept = message.deleted_at !== null && existing && (existing.body || existing.raw) && !this.deletionProven(message, existing) ? existing : null;
-    let heldAfterLeaving: Uint8Array | null = null;
-    // A later edit this device holds, kept with how it arrived when the server sends an earlier one.
-    let laterEdit: MessageRow | null = null;
-    if (!message.deleted_at && message.envelope) {
-      const envelope = decode(message.envelope);
-      let key = this.epochKey(message.group_id, message.epoch);
-      let checked = key ? this.checkMessage(message, key) : null;
-      if (checked?.state === "closed" && this.keyUnproven(message.group_id, message.epoch)) {
-        // Another member may have handed on the key that opens it, where the one held came from someone who handed on a wrong one.
-        let matchedChecked: CheckedEnvelope<unknown> | null = null;
-        const opens = (other: Uint8Array) => {
-          const tried = this.checkMessage(message, other);
-          if (tried.state === "signed" && this.couldBeSent(message, tried.signer)) {
-            matchedChecked = tried;
-            return true;
-          }
-          return false;
-        };
-        const other = this.keyThatOpens(message.group_id, message.epoch, opens);
-        if (other && matchedChecked) {
-          key = other;
-          checked = matchedChecked;
-        }
-      }
-      if (!checked || (checked.state === "closed" && this.keyUnproven(message.group_id, message.epoch))) {
-        // Without the right key there's no telling who wrote it, or whether anyone did.
-        status = "undecryptable";
-        raw = envelope;
-      } else if (checked.state !== "signed") {
-        this.withhold(message, existing, checked.state === "unknown" ? checked.signer : null);
-        return;
-      } else {
-        // A message's author never changes. A signature only proves who signed what's arriving now.
-        if (author && author.userId !== checked.signer.userId) {
-          this.warnOnce(`author/${message.group_id}/${message.id}`, t("security.theServerTriedToChange"));
-          return;
-        }
-        author = checked.signer;
-        if (!this.couldBeSent(message, author)) {
-          status = "unverified";
-          raw = envelope;
-        } else {
-          this.keyProvedItself(message.group_id, message.epoch);
-          const parsed = parseMessageBody(checked.value);
-          if (parsed?.signal) {
-            this.noteSignal(message, parsed, existing, author.userId);
-            return;
-          }
-          if (parsed && !existing?.body && this.cameTooSoon(message, author.userId)) {
-            this.withhold(message, existing, null);
-            return;
-          }
-          if (parsed && this.changedAfterLeaving(message, author, existing, parsed)) {
-            status = "unverified";
-            raw = envelope;
-            heldAfterLeaving = existing!.body;
-          } else if (parsed && existing && this.editedSince(existing, parsed)) {
-            laterEdit = existing;
-            body = this.storedBody(existing)!;
-          } else if (parsed) {
-            body = parsed;
-          } else {
-            status = "invalid";
-            raw = envelope;
-          }
-        }
-      }
-    }
+    const arrived: Arrived | null =
+      !message.deleted_at && message.envelope
+        ? this.openArriving(message, existing, heldAuthor)
+        : { author: heldAuthor, status: "sent", body: null, raw: null, heldAfterLeaving: null, laterEdit: null };
+    if (!arrived) return;
+    const { author, status, body, raw, heldAfterLeaving, laterEdit } = arrived;
     // What's sealed, kept as it is too, so the event needn't open it again.
     const ref = `${message.group_id}/${message.id}`;
     const reactions = body ? this.reactionsFor(message, existing) : null;
@@ -489,6 +439,66 @@ export abstract class SessionIngest extends SessionChanges {
     if (body?.tokenKeys && fromOther) this.compareTokenKeys(body.tokenKeys, authorId);
     // Their head of the log of keys, inside the encryption and under their signature, where the server can't touch it.
     if (body?.log && fromOther) void this.compareHead(body.log, authorId).catch((error) => console.warn("[zuna] comparing a head of the log of keys", error));
+  }
+
+  /**
+   * What a message's envelope holds, opened and checked: who wrote it, and whether to believe it.
+   * Null when it goes no further: held back (`withhold`), a signal (`noteSignal`), or the server
+   * claiming someone else wrote what was another's.
+   */
+  protected openArriving(message: ApiMessage, existing: MessageRow | undefined, heldAuthor: Signer | null): Arrived | null {
+    const envelope = decode(message.envelope);
+    const unbelieved = (status: MessageStatus, author: Signer | null, heldAfterLeaving: Uint8Array | null = null): Arrived => ({ author, status, body: null, raw: envelope, heldAfterLeaving, laterEdit: null });
+    const checked = this.checkArriving(message);
+    if (!checked || (checked.state === "closed" && this.keyUnproven(message.group_id, message.epoch))) {
+      // Without the right key there's no telling who wrote it, or whether anyone did.
+      return unbelieved("undecryptable", heldAuthor);
+    }
+    if (checked.state !== "signed") {
+      this.withhold(message, existing, checked.state === "unknown" ? checked.signer : null);
+      return null;
+    }
+    // A message's author never changes. A signature only proves who signed what's arriving now.
+    if (heldAuthor && heldAuthor.userId !== checked.signer.userId) {
+      this.warnOnce(`author/${message.group_id}/${message.id}`, t("security.theServerTriedToChange"));
+      return null;
+    }
+    const author = checked.signer;
+    if (!this.couldBeSent(message, author)) return unbelieved("unverified", author);
+    this.keyProvedItself(message.group_id, message.epoch);
+    const parsed = parseMessageBody(checked.value);
+    if (!parsed) return unbelieved("invalid", author);
+    if (parsed.signal) {
+      this.noteSignal(message, parsed, existing, author.userId);
+      return null;
+    }
+    if (!existing?.body && this.cameTooSoon(message, author.userId)) {
+      this.withhold(message, existing, null);
+      return null;
+    }
+    if (this.changedAfterLeaving(message, author, existing, parsed)) return unbelieved("unverified", author, existing!.body);
+    if (existing && this.editedSince(existing, parsed)) return { author, status: "sent", body: this.storedBody(existing)!, raw: null, heldAfterLeaving: null, laterEdit: existing };
+    return { author, status: "sent", body: parsed, raw: null, heldAfterLeaving: null, laterEdit: null };
+  }
+
+  /**
+   * A message checked under the key held for its epoch, or, where nothing has proved that key and
+   * it doesn't open the message, under another a member handed on that opens it as a device that
+   * could have sent it, which takes the held one's place (`keyThatOpens`). Null with no key at all.
+   */
+  protected checkArriving(message: ApiMessage): CheckedEnvelope<unknown> | null {
+    const key = this.epochKey(message.group_id, message.epoch);
+    const checked = key ? this.checkMessage(message, key) : null;
+    if (checked?.state !== "closed" || !this.keyUnproven(message.group_id, message.epoch)) return checked;
+    // Another member may have handed on the key that opens it, where the one held came from someone who handed on a wrong one.
+    let matched = null as CheckedEnvelope<unknown> | null;
+    this.keyThatOpens(message.group_id, message.epoch, (other) => {
+      const tried = this.checkMessage(message, other);
+      if (tried.state !== "signed" || !this.couldBeSent(message, tried.signer)) return false;
+      matched = tried;
+      return true;
+    });
+    return matched ?? checked;
   }
 
   /**

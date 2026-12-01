@@ -47,7 +47,7 @@ aad        = kind, group, item, epoch
 - **The commitment keeps what signing the ciphertext gave:** a good signature proves its signer used this very key, which a key from a history grant proves itself by (`keyProvedItself`). Without it, a member who opens someone's signed body could seal it again under a key of their own choosing. A test fails without it.
 - **The authenticated data names the group, the item and the epoch,** so a signed body can't be moved.
 
-`checkEnvelope` says one of four things, and `ingest` in `session/ingest.ts` acts on each:
+`checkEnvelope` says one of four things, and `openArriving` in `session/ingest.ts` acts on each, for `ingest` to store:
 
 | It | What happens |
 |---|---|
