@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { download } from "./ffmpeg.mjs";
 import { root } from "./lib.mjs";
 import { askHidden, connectKey, fail, folderAndIssuer, holdEnvironment, keychainWith, main, needSecrets, one, plist, run, searchFirst, setSecrets } from "./signing.mjs";
 
@@ -101,16 +102,15 @@ async function dmgbuild() {
   const dir = join(homedir(), "Library", "Caches", "zuna-dmgbuild-75c8a6c");
   const program = join(dir, "dmgbuild");
   if (existsSync(program)) return program;
-  const response = await fetch(`https://github.com/electron-userland/electron-builder-binaries/releases/download/dmg-builder@1.2.5/${name}`);
-  if (!response.ok) fail(`dmgbuild: HTTP ${response.status}`);
-  const archive = Buffer.from(await response.arrayBuffer());
-  if (createHash("sha256").update(archive).digest("hex") !== hash) fail("dmgbuild's bundle isn't the one pinned.");
   const unpacking = `${dir}.part`;
   rmSync(unpacking, { recursive: true, force: true });
   mkdirSync(unpacking, { recursive: true });
-  writeFileSync(join(unpacking, name), archive);
-  run("tar", ["-xzf", join(unpacking, name), "-C", unpacking]);
-  rmSync(join(unpacking, name));
+  const archive = join(unpacking, name);
+  // Tried a few times, as every other download a release makes is: one dropped connection would fail it.
+  await download(`https://github.com/electron-userland/electron-builder-binaries/releases/download/dmg-builder@1.2.5/${name}`, archive);
+  if (createHash("sha256").update(readFileSync(archive)).digest("hex") !== hash) fail("dmgbuild's bundle isn't the one pinned.");
+  run("tar", ["-xzf", archive, "-C", unpacking]);
+  rmSync(archive);
   rmSync(dir, { recursive: true, force: true });
   renameSync(unpacking, dir);
   return program;

@@ -23,7 +23,9 @@ runs:
         mkdir -p "$bin"
         echo "$bin" >> "$GITHUB_PATH"
         file="wasm-bindgen-$version-$target.tar.gz"
-        curl -fsSL -o "$RUNNER_TEMP/$file" "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$file"
+        # Tried again on any error: GitHub's release downloads answered 618 twice on 2026-11-30, which curl's
+        # --retry alone doesn't count as passing.
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/$file" "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$file"
         # sha256sum on Linux, shasum on macOS.
         if command -v sha256sum >/dev/null 2>&1; then check="sha256sum -c -"; else check="shasum -a 256 -c -"; fi
         (cd "$RUNNER_TEMP" && echo "$sha  $file" | $check)
