@@ -26,7 +26,7 @@ use super::voice::mix;
 use crate::format::avatar_color;
 use crate::i18n::t;
 use crate::models::VoiceMember;
-use crate::state::{AppState, Overlay, ToastKind};
+use crate::state::{AppState, Overlay};
 use crate::theme::{self, RADIUS_L, RADIUS_S};
 use crate::voice::room::{VideoSource, VideoTile};
 use crate::voice::{self, Voice, VoiceStatus};

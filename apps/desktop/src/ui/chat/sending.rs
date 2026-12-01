@@ -609,11 +609,7 @@ impl ChatView {
                 state.act("sendMessage", vec![json!(key), body, options], cx);
             } else {
                 options["keepMetadata"] = json!(keep_metadata);
-                state.call(Some(&server_id), "sendWithAttachments", vec![json!(key), json!(files), body, options], cx, |state, result, cx| {
-                    if let Err(error) = result {
-                        state.toast(error.message, ToastKind::Error, cx);
-                    }
-                });
+                state.act_on(&server_id, "sendWithAttachments", vec![json!(key), json!(files), body, options], cx);
             }
             state.set_reply(&list_id, None, cx);
             state.drafts.remove(&key);

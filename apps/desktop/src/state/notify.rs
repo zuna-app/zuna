@@ -264,11 +264,7 @@ impl AppState {
             if let Some(reply_to) = &reply_to {
                 body["replyTo"] = json!(reply_to);
             }
-            state.call(Some(&server), "sendMessage", vec![json!(key), body], cx, |state, result, cx| {
-                if let Err(error) = result {
-                    state.toast(error.message, ToastKind::Error, cx);
-                }
-            });
+            state.act_on(&server, "sendMessage", vec![json!(key), body], cx);
         };
         // What goes out passes plugins' filters, as what's sent from the message box does.
         match crate::plugins::filter(crate::plugins::FilterKind::Outgoing, draft, cx) {

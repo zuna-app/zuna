@@ -97,17 +97,7 @@ impl SidePanel {
                                 let Some(prepared) = picked.await else { return };
                                 state
                                     .update(cx, |state, cx| match prepared {
-                                        Ok(file) => state.call(
-                                            Some(&server_id),
-                                            "updateGroupMeta",
-                                            vec![json!(group), json!({}), crate::host::file(&file.to_string_lossy(), "image/jpeg")],
-                                            cx,
-                                            |state, result, cx| {
-                                                if let Err(error) = result {
-                                                    state.toast(error.message, crate::state::ToastKind::Error, cx);
-                                                }
-                                            },
-                                        ),
+                                        Ok(file) => state.act_on(&server_id, "updateGroupMeta", vec![json!(group), json!({}), crate::host::file(&file.to_string_lossy(), "image/jpeg")], cx),
                                         Err(()) => state.toast(t("media.imageUnprocessable"), crate::state::ToastKind::Error, cx),
                                     });
                             })
@@ -143,13 +133,7 @@ impl SidePanel {
                                 let name = name_input.read(cx).text().trim().to_string();
                                 let description = description_input.read(cx).text().to_string();
                                 let name = if name.is_empty() { title.clone() } else { name };
-                                save_state.update(cx, |state, cx| {
-                                    state.call(Some(&server_id), "updateGroupMeta", vec![json!(save_group), json!({ "name": name, "description": description })], cx, |state, result, cx| {
-                                        if let Err(error) = result {
-                                            state.toast(error.message, crate::state::ToastKind::Error, cx);
-                                        }
-                                    })
-                                });
+                                save_state.update(cx, |state, cx| state.act_on(&server_id, "updateGroupMeta", vec![json!(save_group), json!({ "name": name, "description": description })], cx));
                                 panel.editing = false;
                                 cx.notify();
                             }))),
@@ -322,13 +306,7 @@ impl SidePanel {
                             .child(icon("eye", 17., theme.text2))
                             .child(div().flex_1().min_w_0().flex().flex_col().child(t("details.group.history")).child(div().text_size(px(12.)).text_color(theme.text3).child(t("details.group.historyHint"))))
                             .child(switch("history-visible", on, cx).on_click(move |_, _, cx| {
-                                state.update(cx, |state, cx| {
-                                    state.call(Some(&server_id), "updateGroupMeta", vec![json!(group), json!({}), serde_json::Value::Null, json!(!on)], cx, |state, result, cx| {
-                                        if let Err(error) = result {
-                                            state.toast(error.message, crate::state::ToastKind::Error, cx);
-                                        }
-                                    })
-                                })
+                                state.update(cx, |state, cx| state.act_on(&server_id, "updateGroupMeta", vec![json!(group), json!({}), serde_json::Value::Null, json!(!on)], cx))
                             })),
                     )
                     .into_any_element(),

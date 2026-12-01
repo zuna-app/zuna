@@ -43,13 +43,7 @@ impl VoiceStage {
                 let (state, server_id) = (self.state.clone(), self.room.server_id.clone());
                 move |_: &mut Window, cx: &mut App| {
                     let args = args.clone();
-                    state.update(cx, |state, cx| {
-                        state.call(Some(&server_id), method, args, cx, |state, result, cx| {
-                            if let Err(error) = result {
-                                state.toast(error.message, ToastKind::Error, cx);
-                            }
-                        })
-                    })
+                    state.update(cx, |state, cx| state.act_on(&server_id, method, args, cx))
                 }
             };
             let channel = serde_json::json!(self.room.id);

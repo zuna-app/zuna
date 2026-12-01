@@ -539,8 +539,6 @@ impl AppState {
         .detach();
     }
 
-    /// Calls a method of the active server's session, showing a failure as a toast.
-    /// An opened backup is only read: whatever would change something isn't asked of it.
     /// Moves the server being dragged on the rail to where another is, once the pointer is past
     /// that one's middle the way it's going, as motion's `Reorder` moves the web's rail.
     pub fn drag_server_over(&mut self, dragged: &str, target: &str, past_middle: f32, cx: &mut Context<Self>) {
@@ -563,12 +561,19 @@ impl AppState {
         });
     }
 
+    /// Calls a method of the active server's session, showing a failure as a toast.
+    /// An opened backup is only read: whatever would change something isn't asked of it.
     pub fn act(&self, method: &str, args: Vec<Value>, cx: &mut Context<Self>) {
         let Some(server) = self.active_server.clone() else { return };
         if server.starts_with(ARCHIVE_PREFIX) {
             return;
         }
-        self.call(Some(&server), method, args, cx, |state, result, cx| {
+        self.act_on(&server, method, args, cx);
+    }
+
+    /// Calls a method of a server's session, whichever is shown, showing a failure as a toast.
+    pub fn act_on(&self, server: &str, method: &str, args: Vec<Value>, cx: &mut Context<Self>) {
+        self.call(Some(server), method, args, cx, |state, result, cx| {
             if let Err(error) = result {
                 state.toast(error.message, ToastKind::Error, cx);
             }
@@ -986,13 +991,7 @@ impl AppState {
             return;
         }
         let server = server_id.to_string();
-        let go = move |state: &mut AppState, cx: &mut Context<AppState>| {
-            state.call(Some(&server), method, args, cx, |state, result, cx| {
-                if let Err(error) = result {
-                    state.toast(error.message, ToastKind::Error, cx);
-                }
-            })
-        };
+        let go = move |state: &mut AppState, cx: &mut Context<AppState>| state.act_on(&server, method, args, cx);
         match crate::plugins::filter(kind, payload, cx) {
             None => go(self, cx),
             Some(task) => cx

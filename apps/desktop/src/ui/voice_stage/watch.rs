@@ -178,7 +178,7 @@ impl VoiceStage {
         };
         if let Some(message) = message {
             let state = self.state.clone();
-            cx.defer(move |cx| state.update(cx, |state, cx| state.toast(message, ToastKind::Error, cx)));
+            cx.defer(move |cx| state.update(cx, |state, cx| state.toast(message, crate::state::ToastKind::Error, cx)));
         }
     }
 

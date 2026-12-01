@@ -358,11 +358,7 @@ impl ChatView {
                             if let crate::ui::picker::Pick::Sticker(sticker) = &pick {
                                 let args = vec![json!(sticker_key), json!(sticker.file), json!(sticker.emoji), json!(sticker.width), json!(sticker.height)];
                                 sticker_state.update(cx, |state, cx| {
-                                    state.call(Some(crate::telegram::SERVER_ID), "sendSticker", args, cx, |state, result, cx| {
-                                        if let Err(error) = result {
-                                            state.toast(error.message, ToastKind::Error, cx);
-                                        }
-                                    })
+                                    state.act_on(crate::telegram::SERVER_ID, "sendSticker", args, cx)
                                 });
                                 return;
                             }
