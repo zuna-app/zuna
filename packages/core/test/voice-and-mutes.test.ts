@@ -150,6 +150,8 @@ describe("several messages at once", () => {
     const dm = `user:${carol.userId}`;
     for (const text of ["one", "two", "three"]) alice.session.sendMessage(dm, { text });
     await waitFor(() => carol.texts(`user:${alice.userId}`).join(",") === "one,two,three", "carol to get all three");
+    // Alice's own copies are sent once her device hears back, which may come after carol has them.
+    await waitFor(() => ["one", "two", "three"].every((text) => latest(alice, text)), "alice's to be sent");
     const groupId = alice.session.getConversations().find((item) => item.key === dm)!.groupId!;
     const ids = ["one", "two", "three"].map((text) => latest(alice, text)!.id);
 
