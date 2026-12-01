@@ -351,11 +351,12 @@ final class AppUnderTest {
         app.descendants(matching: .any)[identifier]
     }
 
-    /// A row further down a list than the screen shows, which a SwiftUI list only makes once it's
-    /// scrolled to, as the Settings tab's lower rows are: the screen is swiped up until it's there to tap.
-    func scrolledTo(_ identifier: String, swipes: Int = 5) -> XCUIElement {
+    /// A row further down a form or list than the screen shows, which SwiftUI only makes once it's
+    /// scrolled to, as the Settings tab's lower rows, a channel editor's voice section and its details'
+    /// members are: the screen is swiped up until it's there to tap.
+    func scrolledTo(_ identifier: String) -> XCUIElement {
         let row = element(identifier)
-        for _ in 0..<swipes where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
         return row
     }
 

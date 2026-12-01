@@ -130,8 +130,8 @@ final class ChannelsTests: XCTestCase {
         zuna.element(A11y.Chat.title).tap()
         XCTAssertTrue(zuna.element(A11y.Channels.details).waitForExistence(timeout: 10))
         // Carol typed a moment ago, so she shows as online for a while, under bob. Alice isn't using Zuna, so she's offline, at the end.
-        XCTAssertTrue(scrolledTo(A11y.Channels.member(World.current["carol"].userId)).waitForExistence(timeout: 5))
-        let owner = scrolledTo(A11y.Channels.member(World.current["alice"].userId))
+        XCTAssertTrue(zuna.scrolledTo(A11y.Channels.member(World.current["carol"].userId)).waitForExistence(timeout: 5))
+        let owner = zuna.scrolledTo(A11y.Channels.member(World.current["alice"].userId))
         XCTAssertTrue(owner.waitForExistence(timeout: 5))
         XCTAssertTrue(owner.label.contains("Owner"))
         // Not an admin, so nothing to edit.
@@ -319,17 +319,9 @@ final class ChannelsTests: XCTestCase {
         try waitFor("alice to get the second") { try self.messages(alice, in: made).contains { $0["text"] as? String == "Second, after the wait" } }
     }
 
-    /// A row further down, scrolled to, as a form or list only draws the rows in sight:
-    /// the editor's voice section is below slow mode's, and the details' members are last.
-    private func scrolledTo(_ identifier: String) -> XCUIElement {
-        let element = zuna.element(identifier)
-        for _ in 0..<6 where !(element.exists && element.isHittable) { zuna.app.swipeUp(velocity: .slow) }
-        return element
-    }
-
     /// Picks an option from one of the editor's menus.
     private func choose(_ option: String, in picker: String) {
-        scrolledTo(picker).tap()
+        zuna.scrolledTo(picker).tap()
         let button = zuna.app.buttons[option]
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(option)")
         button.tap()
@@ -382,7 +374,7 @@ final class ChannelsTests: XCTestCase {
         row.press(forDuration: 1.0)
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.tap()
-        scrolledTo(A11y.Channels.delete).tap()
+        zuna.scrolledTo(A11y.Channels.delete).tap()
         let confirm = zuna.app.sheets.buttons["Delete channel"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
