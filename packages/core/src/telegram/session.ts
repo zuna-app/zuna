@@ -108,8 +108,6 @@ const KEPT_PER_CHAT = 400;
 const MOST_SOURCES = 20_000;
 /** How many withheld files are remembered as such, the latest seen, beyond whether what brought each is withheld now. */
 const MOST_WITHHELD = 50_000;
-/** How long typing shows for, as Telegram's apps show it, unless it's cancelled. */
-const TYPING_MS = 6000;
 /** How often this device says it's typing, at most. */
 const TYPING_EVERY_MS = 4000;
 /** How many messages heard of late wait to notify at once, the newest. */
@@ -181,7 +179,6 @@ const HANDLED = new Set([
   "updateNewCallSignalingData",
 ]);
 
-/** What Telegram's errors mean, in the app's words. */
 /** Why Telegram refused a message that was going, in words to show, from TDLib's error. */
 function refusal(error: unknown): string {
   const message = isObject(error) ? str(error.message, 200) : "";
@@ -189,6 +186,7 @@ function refusal(error: unknown): string {
   return explain(new TelegramError(message, isObject(error) ? int(error.code, 0, 1000, 400) : 400)).message;
 }
 
+/** What Telegram's errors mean, in the app's words. */
 function explain(error: unknown): Error {
   if (!(error instanceof TelegramError)) return error instanceof Error ? error : new Error(String(error));
   const message = error.message;
@@ -222,6 +220,16 @@ function explain(error: unknown): Error {
   // A code is matched whole, as one can end another: USER_CHANNELS_TOO_MUCH isn't CHANNELS_TOO_MUCH.
   for (const [code, text] of Object.entries(known)) if (new RegExp(`(^|[^A-Z_])${code}($|[^A-Z_])`).test(message)) return new Error(text);
   return new Error(error.code === 403 ? t("telegram.zunaDoesntSupportThatOn") : t("telegram.telegramSaid", { message }));
+}
+
+/** For a request's `.catch`: refused, as what Telegram's error means (`explain`). */
+function explaining(error: unknown): never {
+  throw explain(error);
+}
+
+/** The message a body replies to, as TDLib takes it, if it names one of Telegram's. */
+function replyToOf(body: MessageBody): TdObject | null {
+  return body.replyTo && /^\d+$/.test(body.replyTo) ? { "@type": "inputMessageReplyToMessage", message_id: Number(body.replyTo), quote: null } : null;
 }
 
 export interface TelegramSessionOptions {
@@ -295,7 +303,6 @@ export class TelegramSession {
   private onlineAt = 0;
   private opened: number | null = null;
   private typingSent = new Map<number, number>();
-  private typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private conversationsQueued = false;
   private usersQueued = false;
   private noted = new Set<string>();
@@ -471,9 +478,7 @@ export class TelegramSession {
 
   /** Links by a QR code, which Telegram on another device scans: the link to show comes as the `qr` step. */
   async linkWithQr(): Promise<void> {
-    await this.engine.request({ "@type": "requestQrCodeAuthentication", other_user_ids: [] }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "requestQrCodeAuthentication", other_user_ids: [] }).catch(explaining);
   }
 
   /** Links by a phone number, whose code comes in Telegram on another device, or by email. */
@@ -486,9 +491,7 @@ export class TelegramSession {
         phone_number: number,
         settings: { "@type": "phoneNumberAuthenticationSettings", allow_flash_call: false, allow_missed_call: false, is_current_phone_number: false, has_unknown_phone_number: false, allow_sms_retriever_api: false, authentication_tokens: [] },
       })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
   }
 
   async enterCode(code: string): Promise<void> {
@@ -498,22 +501,16 @@ export class TelegramSession {
       kind === "checkAuthenticationEmailCode"
         ? { "@type": kind, code: { "@type": "emailAddressAuthenticationCode", code: digits } }
         : { "@type": kind, code: digits };
-    await this.engine.request(query).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request(query).catch(explaining);
   }
 
   async resendCode(): Promise<void> {
-    await this.engine.request({ "@type": "resendAuthenticationCode", reason: null }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "resendAuthenticationCode", reason: null }).catch(explaining);
   }
 
   /** The account's two-step verification password, which TDLib proves it knows without sending it. */
   async enterPassword(password: string): Promise<void> {
-    await this.engine.request({ "@type": "checkAuthenticationPassword", password }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "checkAuthenticationPassword", password }).catch(explaining);
   }
 
   private setLink(link: TelegramLink): void {
@@ -1271,12 +1268,8 @@ export class TelegramSession {
     const chatId = idOf(update.chat_id);
     const userId = senderOf(update.sender_id);
     if (!chatId || !userId || !this.listed(chatId)) return;
-    const timerKey = `${chatId}/${userId}`;
-    clearTimeout(this.typingTimers.get(timerKey));
-    this.typingTimers.delete(timerKey);
     if (kindOf(update.action) === "chatActionCancel") return;
     this.options.onEvent({ type: "typing", serverId: TELEGRAM_ID, groupId: String(chatId), userId });
-    this.typingTimers.set(timerKey, setTimeout(() => this.typingTimers.delete(timerKey), TYPING_MS));
   }
 
   private queueConversations(): void {
@@ -1431,15 +1424,11 @@ export class TelegramSession {
     const peer = chat && chatKind(chat) === "dm" ? idOf((chat.type as TdObject).user_id) : null;
     const user = peer ? this.users.get(peer) : undefined;
     if (!this.options.calls || !peer || peer === this.selfId || kindOf(user?.type) === "userTypeBot") throw new Error(t("telegram.call.cantCallHere"));
-    return this.calls.start(peer, options?.video === true).catch((error) => {
-      throw explain(error);
-    });
+    return this.calls.start(peer, options?.video === true).catch(explaining);
   }
 
   async answerCall(id: number): Promise<void> {
-    await this.calls.answer(id).catch((error) => {
-      throw explain(error);
-    });
+    await this.calls.answer(id).catch(explaining);
   }
 
   /** Declines the call ringing in a chat, as a server's call is declined, by its group. */
@@ -1475,25 +1464,19 @@ export class TelegramSession {
 
   /** How a call was, one to five, and which of Telegram's problems it had (`PROBLEMS` in calls/call.ts). */
   async rateCall(id: number, stars: number, problems: string[]): Promise<void> {
-    await this.calls.rate(id, stars, problems).catch((error) => {
-      throw explain(error);
-    });
+    await this.calls.rate(id, stars, problems).catch(explaining);
   }
 
   /** Whether Telegram rings this device for calls: its own "Accept calls" for this session. */
   async takesCalls(): Promise<boolean> {
-    const sessions = await this.engine.request({ "@type": "getActiveSessions" }).catch((error) => {
-      throw explain(error);
-    });
+    const sessions = await this.engine.request({ "@type": "getActiveSessions" }).catch(explaining);
     const current = list(sessions.sessions, 1000).find((session) => isObject(session) && session.is_current === true) as TdObject | undefined;
     return current?.can_accept_calls !== false;
   }
 
   /** Turns that on or off. Off, no call rings here, and calls can still be made from here. */
   async setTakesCalls(on: boolean): Promise<void> {
-    await this.engine.request({ "@type": "toggleSessionCanAcceptCalls", session_id: 0, can_accept_calls: on === true }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "toggleSessionCanAcceptCalls", session_id: 0, can_accept_calls: on === true }).catch(explaining);
   }
 
   // --- Files ---
@@ -1519,9 +1502,7 @@ export class TelegramSession {
       const known = await this.engine.request({ "@type": "getFile", file_id: fileId }).catch(() => null);
       if (!known || lastingFileId(known) !== lasting) fileId = await this.renumbered(lasting);
     }
-    const file = await this.engine.request({ "@type": "downloadFile", file_id: fileId, priority: 16, offset: 0, limit: 0, synchronous: true }).catch((error) => {
-      throw explain(error);
-    });
+    const file = await this.engine.request({ "@type": "downloadFile", file_id: fileId, priority: 16, offset: 0, limit: 0, synchronous: true }).catch(explaining);
     // Only a `localFile`'s path, which the broker held to the engine's folder: a path anywhere else
     // in what the engine says was never looked at.
     const local = file.local as TdObject | undefined;
@@ -1591,7 +1572,7 @@ export class TelegramSession {
       names.push(name);
       contents.push(this.inputContent(file, name, source, index === 0 ? caption : ""));
     }
-    const replyTo = body.replyTo && /^\d+$/.test(body.replyTo) ? { "@type": "inputMessageReplyToMessage", message_id: Number(body.replyTo), quote: null } : null;
+    const replyTo = replyToOf(body);
     // Pictures and videos together go as one album, of up to ten, as Telegram's apps send them.
     const album = contents.length > 1 && contents.length <= 10 && contents.every((content) => content["@type"] === "inputMessagePhoto" || content["@type"] === "inputMessageVideo");
     // TDLib asks for each file only once its message is out (`generate`), and an app takes its
@@ -1602,17 +1583,13 @@ export class TelegramSession {
     const sent: TdObject[] = [];
     try {
       if (album) {
-        const answer = await this.engine.request({ "@type": "sendMessageAlbum", chat_id: chatId, topic_id: null, reply_to: replyTo, options: null, input_message_contents: contents }).catch((error) => {
-          throw explain(error);
-        });
+        const answer = await this.engine.request({ "@type": "sendMessageAlbum", chat_id: chatId, topic_id: null, reply_to: replyTo, options: null, input_message_contents: contents }).catch(explaining);
         sent.push(...list(answer.messages, 10).filter(isObject));
       } else {
         for (const [index, content] of contents.entries()) {
           const message = await this.engine
             .request({ "@type": "sendMessage", chat_id: chatId, topic_id: null, reply_to: index === 0 ? replyTo : null, options: null, reply_markup: null, input_message_content: content })
-            .catch((error) => {
-              throw explain(error);
-            });
+            .catch(explaining);
           sent.push(message);
         }
       }
@@ -1678,9 +1655,7 @@ export class TelegramSession {
     const group = groupKey.match(/^group:(-?\d+)$/);
     const id = group ? Number(group[1]) : 0;
     if (!group || !Number.isSafeInteger(id) || this.chats.has(id)) return;
-    const chat = await this.engine.request({ "@type": "getChat", chat_id: id }).catch((error) => {
-      throw explain(error);
-    });
+    const chat = await this.engine.request({ "@type": "getChat", chat_id: id }).catch(explaining);
     if (idOf(chat.id) === id && !this.chats.has(id)) this.chats.set(id, chat);
   }
 
@@ -1838,7 +1813,7 @@ export class TelegramSession {
       .catch(() => null);
     const messages = list(found?.messages, 100).filter(isObject);
     for (const message of messages) this.remember(message);
-    return messages.map((message) => this.view(message)).filter((view): view is MessageView => !!view);
+    return this.views(messages);
   }
 
   async search(query: string, groupId?: string, limit = 50): Promise<SearchResult[]> {
@@ -1909,9 +1884,7 @@ export class TelegramSession {
   private async chatForKey(key: string): Promise<number> {
     const user = key.match(/^user:(\d+)$/);
     if (user) {
-      const chat = await this.engine.request({ "@type": "createPrivateChat", user_id: Number(user[1]), force: false }).catch((error) => {
-        throw explain(error);
-      });
+      const chat = await this.engine.request({ "@type": "createPrivateChat", user_id: Number(user[1]), force: false }).catch(explaining);
       const id = idOf(chat.id);
       if (!id) throw new Error(t("telegram.thatChatIsntOnTelegram"));
       if (!this.chats.has(id)) this.chats.set(id, chat);
@@ -1938,15 +1911,13 @@ export class TelegramSession {
     const text = (body.text ?? "").trim();
     if (!text && !body.location) throw new Error(t("telegram.theresNothingToSend"));
     const chatId = await this.chatForKey(groupKey);
-    const replyTo = body.replyTo && /^\d+$/.test(body.replyTo) ? { "@type": "inputMessageReplyToMessage", message_id: Number(body.replyTo), quote: null } : null;
+    const replyTo = replyToOf(body);
     const content = body.location
       ? { "@type": "inputMessageLocation", location: { "@type": "location", latitude: body.location.lat, longitude: body.location.lon, horizontal_accuracy: body.location.accuracy ?? 0 }, live_period: 0, heading: 0, proximity_alert_radius: 0 }
       : { "@type": "inputMessageText", text: { "@type": "formattedText", ...fromMarkup(text) }, link_preview_options: null, clear_draft: true };
     const sent = await this.engine
       .request({ "@type": "sendMessage", chat_id: chatId, topic_id: null, reply_to: replyTo, options: null, reply_markup: null, input_message_content: content })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
     this.remember(sent);
     return sent;
   }
@@ -1955,9 +1926,7 @@ export class TelegramSession {
     const chatId = this.chatOf(groupId);
     await this.engine
       .request({ "@type": "editMessageText", chat_id: chatId, message_id: Number(id), reply_markup: null, input_message_content: { "@type": "inputMessageText", text: { "@type": "formattedText", ...fromMarkup(text) }, link_preview_options: null, clear_draft: false } })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
   }
 
   /** Deletes for everyone where Telegram allows it, and otherwise for this account alone. */
@@ -1969,9 +1938,7 @@ export class TelegramSession {
   async deleteMessages(groupId: string, ids: string[], forEveryone = true): Promise<void> {
     const chatId = this.chatOf(groupId);
     const messageIds = ids.map(Number).filter((id) => Number.isSafeInteger(id));
-    await this.engine.request({ "@type": "deleteMessages", chat_id: chatId, message_ids: messageIds, revoke: forEveryone }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "deleteMessages", chat_id: chatId, message_ids: messageIds, revoke: forEveryone }).catch(explaining);
   }
 
   /**
@@ -1993,9 +1960,7 @@ export class TelegramSession {
       if (!emoji) throw new Error(t("telegram.reaction.notAllowed"));
       query = { "@type": "addMessageReaction", chat_id: chatId, message_id: id, reaction_type: { "@type": "reactionTypeEmoji", emoji }, is_big: false, update_recent_reactions: true };
     }
-    await this.engine.request(query).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request(query).catch(explaining);
   }
 
   /**
@@ -2018,9 +1983,7 @@ export class TelegramSession {
     const query: TdObject = pinned
       ? { "@type": "pinChatMessage", chat_id: chatId, message_id: Number(id), disable_notification: true, only_for_self: false }
       : { "@type": "unpinChatMessage", chat_id: chatId, message_id: Number(id) };
-    await this.engine.request(query).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request(query).catch(explaining);
   }
 
   /** Telegram's apps say someone is typing every few seconds while they are. */
@@ -2082,9 +2045,7 @@ export class TelegramSession {
 
   async setMarkedUnread(key: string, marked: boolean): Promise<void> {
     const chatId = await this.chatForKey(key);
-    await this.engine.request({ "@type": "toggleChatIsMarkedAsUnread", chat_id: chatId, is_marked_as_unread: marked }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "toggleChatIsMarkedAsUnread", chat_id: chatId, is_marked_as_unread: marked }).catch(explaining);
   }
 
   /** Mutes a chat on Telegram, on every device of the account, as Telegram's own apps do. */
@@ -2103,9 +2064,7 @@ export class TelegramSession {
     const settings = isObject(current) ? { ...current } : { "@type": "chatNotificationSettings" };
     settings.use_default_mute_for = false;
     settings.mute_for = Math.min(seconds, 0x7fffffff);
-    await this.engine.request({ "@type": "setChatNotificationSettings", chat_id: chatId, notification_settings: settings }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "setChatNotificationSettings", chat_id: chatId, notification_settings: settings }).catch(explaining);
   }
 
   /** Pins or unpins chats in Telegram's list, as the person's pinned conversations say. */
@@ -2116,9 +2075,7 @@ export class TelegramSession {
       const position = positionIn(chat, "chatListMain");
       // One withheld here isn't in the list the app sends, and stays as it is on Telegram.
       if (!key || !position || position.pinned === wanted.has(key) || this.withheldChat(chat)) continue;
-      await this.engine.request({ "@type": "toggleChatIsPinned", chat_list: { "@type": "chatListMain" }, chat_id: chat.id, is_pinned: wanted.has(key) }).catch((error) => {
-        throw explain(error);
-      });
+      await this.engine.request({ "@type": "toggleChatIsPinned", chat_list: { "@type": "chatListMain" }, chat_id: chat.id, is_pinned: wanted.has(key) }).catch(explaining);
     }
   }
 
@@ -2142,9 +2099,7 @@ export class TelegramSession {
       const archived = !!positionIn(chat, "chatListArchive");
       if (archived === wanted.has(key) || (!archived && !positionIn(chat, "chatListMain"))) continue;
       const target = wanted.has(key) ? "chatListArchive" : "chatListMain";
-      await this.engine.request({ "@type": "addChatToList", chat_id: chat.id, chat_list: { "@type": target } }).catch((error) => {
-        throw explain(error);
-      });
+      await this.engine.request({ "@type": "addChatToList", chat_id: chat.id, chat_list: { "@type": target } }).catch(explaining);
     }
   }
 
@@ -2160,9 +2115,7 @@ export class TelegramSession {
     if (data === undefined) throw new Error(t("telegram.thatButtonIsntThereAny"));
     const answer = await this.engine
       .request({ "@type": "getCallbackQueryAnswer", chat_id: chatId, message_id: Number(messageId), payload: { "@type": "callbackQueryPayloadData", data } })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
     return str(answer.text, 200);
   }
 
@@ -2181,9 +2134,7 @@ export class TelegramSession {
     const toChat = await this.chatForKey(toKey);
     await this.engine
       .request({ "@type": "forwardMessages", chat_id: toChat, topic_id: null, from_chat_id: fromChat, message_ids: messageIds, options: null, send_copy: false, remove_caption: false })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
   }
 
   /** What Telegram has for a chat as written but not sent, on any device of the account. */
@@ -2257,9 +2208,7 @@ export class TelegramSession {
     const content = { "@type": "inputMessageSticker", sticker: { "@type": "inputSticker", sticker: { "@type": "inputFileId", id: file }, thumbnail: null, width: Math.round(width), height: Math.round(height) }, emoji: emoji.slice(0, 16) };
     const sent = await this.engine
       .request({ "@type": "sendMessage", chat_id: chatId, topic_id: null, reply_to: null, options: null, reply_markup: null, input_message_content: content })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
     this.remember(sent);
     const view = this.view(sent);
     if (view) this.options.onEvent({ type: "message", serverId: TELEGRAM_ID, message: view, isNew: true });
@@ -2272,9 +2221,7 @@ export class TelegramSession {
     const title = name.trim().slice(0, 128);
     if (!title) throw new Error(t("telegram.aGroupNeedsAName"));
     const users = memberIds.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
-    const created = await this.engine.request({ "@type": "createNewBasicGroupChat", user_ids: users, title, message_auto_delete_time: 0 }).catch((error) => {
-      throw explain(error);
-    });
+    const created = await this.engine.request({ "@type": "createNewBasicGroupChat", user_ids: users, title, message_auto_delete_time: 0 }).catch(explaining);
     const chatId = idOf(created.chat_id);
     if (!chatId) throw new Error(t("telegram.telegramCouldntCreateThatGroup"));
     return String(chatId);
@@ -2283,9 +2230,7 @@ export class TelegramSession {
   async addMembers(groupId: string, userIds: string[]): Promise<void> {
     const chatId = this.chatOf(groupId);
     const users = userIds.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
-    await this.engine.request({ "@type": "addChatMembers", chat_id: chatId, user_ids: users }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "addChatMembers", chat_id: chatId, user_ids: users }).catch(explaining);
     void this.loadMembers(chatId);
   }
 
@@ -2293,17 +2238,13 @@ export class TelegramSession {
     const chatId = this.chatOf(groupId);
     await this.engine
       .request({ "@type": "setChatMemberStatus", chat_id: chatId, member_id: { "@type": "messageSenderUser", user_id: Number(userId) }, status: { "@type": "chatMemberStatusLeft" } })
-      .catch((error) => {
-        throw explain(error);
-      });
+      .catch(explaining);
     void this.loadMembers(chatId);
   }
 
   async leaveGroup(groupId: string): Promise<void> {
     const chatId = this.chatOf(groupId);
-    await this.engine.request({ "@type": "leaveChat", chat_id: chatId }).catch((error) => {
-      throw explain(error);
-    });
+    await this.engine.request({ "@type": "leaveChat", chat_id: chatId }).catch(explaining);
     // Out of the list too, as Telegram's apps leave a group: a basic group left stays in it
     // otherwise, with nothing to do there. Its history goes for this account alone.
     await this.engine.request({ "@type": "deleteChatHistory", chat_id: chatId, remove_from_chat_list: true, revoke: false }).catch(() => undefined);
@@ -2315,9 +2256,7 @@ export class TelegramSession {
     if (changes.name !== undefined) {
       const title = changes.name.trim().slice(0, 128);
       if (!title) throw new Error(t("telegram.aGroupNeedsAName"));
-      await this.engine.request({ "@type": "setChatTitle", chat_id: chatId, title }).catch((error) => {
-        throw explain(error);
-      });
+      await this.engine.request({ "@type": "setChatTitle", chat_id: chatId, title }).catch(explaining);
     }
     if (avatarBlob) {
       const reader = this.options.files ?? blobFiles;
@@ -2327,18 +2266,14 @@ export class TelegramSession {
       this.outgoing.set(name, source);
       await this.engine
         .request({ "@type": "setChatPhoto", chat_id: chatId, photo: { "@type": "inputChatPhotoStatic", photo: { "@type": "inputFileGenerated", original_path: name, conversion: "zuna", expected_size: source.size } } })
-        .catch((error) => {
-          throw explain(error);
-        });
+        .catch(explaining);
     }
   }
 
   /** A link that brings people into a group, made by Telegram. */
   async createInvite(groupId: string): Promise<string> {
     const chatId = this.chatOf(groupId);
-    const link = await this.engine.request({ "@type": "createChatInviteLink", chat_id: chatId, name: "", expiration_date: 0, member_limit: 0, creates_join_request: false }).catch((error) => {
-      throw explain(error);
-    });
+    const link = await this.engine.request({ "@type": "createChatInviteLink", chat_id: chatId, name: "", expiration_date: 0, member_limit: 0, creates_join_request: false }).catch(explaining);
     const url = str(link.invite_link, 256);
     if (!/^https:\/\/t\.me\//.test(url)) throw new Error(t("telegram.couldntCreateLink"));
     return url;
@@ -2349,9 +2284,7 @@ export class TelegramSession {
     const url = link.trim();
     if (!/^(https?:\/\/)?(t\.me|telegram\.me)\/(\+|joinchat\/)[\w-]+$/i.test(url) && !/^tg:\/\/join\?invite=[\w-]+$/i.test(url)) throw new Error(t("telegram.thatIsntALinkTo"));
     // What it leads to, first: a channel or a paid group stays in Telegram's own app.
-    const info = await this.engine.request({ "@type": "checkChatInviteLink", invite_link: url }).catch((error) => {
-      throw explain(error);
-    });
+    const info = await this.engine.request({ "@type": "checkChatInviteLink", invite_link: url }).catch(explaining);
     if (kindOf(info.type) === "inviteLinkChatTypeChannel") throw new Error(t("telegram.thatsAChannel"));
     if (isObject(info.subscription_info)) throw new Error(t("telegram.thatGroupRequiresAPayment"));
     const known = idOf(info.chat_id);
@@ -2359,9 +2292,7 @@ export class TelegramSession {
     // A group withheld here isn't joined from here, where it can't be shown.
     const knownChat = known ? this.chats.get(known) : undefined;
     if (knownChat && this.withheldChat(knownChat)) throw new Error(t("telegram.thatChatIsntOnTelegram"));
-    const joined = await this.engine.request({ "@type": "joinChatByInviteLink", invite_link: url }).catch((error) => {
-      throw explain(error);
-    });
+    const joined = await this.engine.request({ "@type": "joinChatByInviteLink", invite_link: url }).catch(explaining);
     const result = kindOf(joined);
     if (result === "chatJoinResultRequestSent") throw new Error(t("telegram.requestSent"));
     if (result === "chatJoinResultGuardBotApprovalRequired") throw new Error(t("telegram.thatGroupsBotNeedsTo"));
