@@ -114,39 +114,13 @@ func (d *DB) DeleteFile(ctx context.Context, id string) error {
 
 // UnattachedFiles lists uploads never attached to a message or profile.
 func (d *DB) UnattachedFiles(ctx context.Context, olderThan int64) ([]string, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT id FROM files WHERE attached_at IS NULL AND created_at < ?`, olderThan)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return collectStrings(ctx, d.sql, `SELECT id FROM files WHERE attached_at IS NULL AND created_at < ?`, olderThan)
 }
 
 // AbandonedUploads lists uploads that stopped before finishing, with nothing
 // arriving since the given time.
 func (d *DB) AbandonedUploads(ctx context.Context, idleSince int64) ([]string, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT id FROM files WHERE completed_at IS NULL AND attached_at IS NULL AND COALESCE(touched_at, created_at) < ?`, idleSince)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return collectStrings(ctx, d.sql, `SELECT id FROM files WHERE completed_at IS NULL AND attached_at IS NULL AND COALESCE(touched_at, created_at) < ?`, idleSince)
 }
 
 // --- Emotes ---

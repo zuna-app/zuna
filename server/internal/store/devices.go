@@ -159,20 +159,10 @@ func (d *DB) ClaimKeyPackages(ctx context.Context, userID, claimer, groupID stri
 		if err := mayClaim(ctx, tx, userID, claimer, groupID, serverAdmin); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL`, userID)
+		devices, err := collectStrings(ctx, tx, `SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL`, userID)
 		if err != nil {
 			return err
 		}
-		var devices []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			devices = append(devices, id)
-		}
-		rows.Close()
 		for _, deviceID := range devices {
 			var id int64
 			var data []byte

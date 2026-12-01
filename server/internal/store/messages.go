@@ -563,20 +563,7 @@ func (d *DB) reaction(ctx context.Context, groupID, messageID, id string) (*Reac
 // MessageAudience is who in a group may be told about a message at seq: everyone but
 // those added after it without the group's history, who can't fetch it either.
 func (d *DB) MessageAudience(ctx context.Context, groupID string, seq int64) ([]string, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT user_id FROM group_members WHERE group_id = ? AND visible_from_seq < ?`, groupID, seq)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return collectStrings(ctx, d.sql, `SELECT user_id FROM group_members WHERE group_id = ? AND visible_from_seq < ?`, groupID, seq)
 }
 
 // Pin is what a device signed to pin or unpin a message, under the epoch it names.

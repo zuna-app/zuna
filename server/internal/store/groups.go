@@ -251,38 +251,12 @@ func (d *DB) groupMembers(ctx context.Context, groupID string) ([]GroupMember, e
 
 // GroupMemberIDs returns the user IDs in a group.
 func (d *DB) GroupMemberIDs(ctx context.Context, groupID string) ([]string, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT user_id FROM group_members WHERE group_id = ?`, groupID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return collectStrings(ctx, d.sql, `SELECT user_id FROM group_members WHERE group_id = ?`, groupID)
 }
 
 // UserGroupIDs returns the IDs of every group the user belongs to.
 func (d *DB) UserGroupIDs(ctx context.Context, userID string) ([]string, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT group_id FROM group_members WHERE user_id = ?`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return collectStrings(ctx, d.sql, `SELECT group_id FROM group_members WHERE user_id = ?`, userID)
 }
 
 // UserGroups returns every group the user belongs to, with their members, in two queries

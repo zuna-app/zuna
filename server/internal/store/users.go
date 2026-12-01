@@ -511,23 +511,12 @@ func (d *DB) UnbanUser(ctx context.Context, userID string) ([]string, error) {
 			return err
 		}
 		// A DM's key is its two people's IDs, which are hex, in order.
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM groups WHERE kind = 'dm' AND (dm_key LIKE ? OR dm_key LIKE ?)
+		var err error
+		dms, err = collectStrings(ctx, tx, `SELECT id FROM groups WHERE kind = 'dm' AND (dm_key LIKE ? OR dm_key LIKE ?)
 			AND id NOT IN (SELECT group_id FROM group_members WHERE user_id = ?)`, userID+":%", "%:"+userID, userID)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			dms = append(dms, id)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		rows.Close()
 		for _, id := range dms {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO group_members(group_id, user_id, role, joined_at) VALUES(?, ?, 'admin', ?)`, id, userID, now); err != nil {
 				return err
