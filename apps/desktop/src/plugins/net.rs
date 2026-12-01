@@ -166,17 +166,7 @@ async fn fetch_inner(uid: Option<&str>, args: Value, hosts: Vec<String>, local: 
         request = request.body(body);
     }
     let task = crate::host::tokio().spawn(async move {
-        let mut response = request.send().await.map_err(|error| {
-            use std::error::Error;
-            let mut text = error.to_string();
-            let mut source = error.source();
-            while let Some(inner) = source {
-                text.push_str(": ");
-                text.push_str(&inner.to_string());
-                source = inner.source();
-            }
-            text
-        })?;
+        let mut response = request.send().await.map_err(|error| crate::host::describe_request_error(&error))?;
         let status = response.status().as_u16();
         let mut fields = serde_json::Map::new();
         for (name, value) in response.headers() {
