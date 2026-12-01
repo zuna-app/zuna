@@ -704,6 +704,29 @@ fn open_microphone(settings: &VoiceSettings, muted: bool, processing: SharedProc
     })
 }
 
+/// Sound as a WAV file: 16-bit PCM, one channel, at `rate`.
+pub fn encode_wav(rate: u32, samples: &[i16]) -> Vec<u8> {
+    let size = samples.len() as u32 * 2;
+    let mut wav = Vec::with_capacity(44 + size as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + size).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    // PCM, one channel.
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&size.to_le_bytes());
+    for sample in samples {
+        wav.extend_from_slice(&sample.to_le_bytes());
+    }
+    wav
+}
+
 /// A sound's WAV, as the core checked it, as interleaved stereo at 48 kHz.
 pub fn decode_wav(bytes: &[u8]) -> Option<Vec<f32>> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
@@ -776,22 +799,7 @@ mod tests {
     #[test]
     fn reads_a_sound_s_wav() {
         let samples: Vec<i16> = (0..4800).map(|index| ((index as f32 / 10.).sin() * 8000.) as i16).collect();
-        let mut wav = Vec::new();
-        wav.extend_from_slice(b"RIFF");
-        wav.extend_from_slice(&(36 + samples.len() as u32 * 2).to_le_bytes());
-        wav.extend_from_slice(b"WAVEfmt ");
-        wav.extend_from_slice(&16u32.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&48_000u32.to_le_bytes());
-        wav.extend_from_slice(&96_000u32.to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
-        wav.extend_from_slice(&16u16.to_le_bytes());
-        wav.extend_from_slice(b"data");
-        wav.extend_from_slice(&(samples.len() as u32 * 2).to_le_bytes());
-        for sample in &samples {
-            wav.extend_from_slice(&sample.to_le_bytes());
-        }
+        let wav = encode_wav(48_000, &samples);
         let decoded = decode_wav(&wav).unwrap();
         assert_eq!(decoded.len(), samples.len() * 2);
     }

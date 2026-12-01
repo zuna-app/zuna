@@ -47,22 +47,7 @@ fn sound_from_file(path: &std::path::Path) -> Result<PathBuf, String> {
         let (a, b) = (samples[at.min(samples.len() - 1)], samples[(at + 1).min(samples.len() - 1)]);
         pcm.push(((a + (b - a) * fraction).clamp(-1., 1.) * 32767.) as i16);
     }
-    let mut wav = Vec::with_capacity(44 + pcm.len() * 2);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + pcm.len() as u32 * 2).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&48_000u32.to_le_bytes());
-    wav.extend_from_slice(&96_000u32.to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&(pcm.len() as u32 * 2).to_le_bytes());
-    for sample in pcm {
-        wav.extend_from_slice(&sample.to_le_bytes());
-    }
+    let wav = crate::voice::encode_wav(48_000, &pcm);
     let out = crate::host::cache_dir().join("media").join(format!("sound-{}.wav", crate::format::now_ms() as u64));
     std::fs::create_dir_all(out.parent().unwrap()).ok();
     std::fs::write(&out, wav).map_err(|error| error.to_string())?;
@@ -489,14 +474,7 @@ mod tests {
     fn tone() -> Vec<u8> {
         let rate = 8000u32;
         let samples: Vec<i16> = (0..rate / 5).map(|n| ((n as f32 * 0.3).sin() * 8000.) as i16).collect();
-        let mut out = Vec::new();
-        for part in [&b"RIFF"[..], &(36 + samples.len() as u32 * 2).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &rate.to_le_bytes(), &(rate * 2).to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(samples.len() as u32 * 2).to_le_bytes()] {
-            out.extend_from_slice(part);
-        }
-        for sample in samples {
-            out.extend_from_slice(&sample.to_le_bytes());
-        }
-        out
+        crate::voice::encode_wav(rate, &samples)
     }
 
     #[gpui::test]

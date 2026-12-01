@@ -280,23 +280,7 @@ pub fn app_icon(size: u32) -> RgbaImage {
 /// The notification sound as a WAV file, for macOS to play with a notification from the bundle.
 #[cfg(target_os = "macos")]
 pub fn notification_wav() -> Vec<u8> {
-    let rate = 48_000u32;
-    let data: Vec<u8> = notification_tones().iter().flat_map(|sample| sample.to_le_bytes()).collect();
-    let mut wav = Vec::with_capacity(44 + data.len());
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&rate.to_le_bytes());
-    wav.extend_from_slice(&(rate * 2).to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    wav.extend_from_slice(&data);
-    wav
+    crate::voice::encode_wav(48_000, notification_tones())
 }
 
 /// The notification sound, as the web synthesizes it: 880 Hz, then 1174.66 Hz 90 ms later,
