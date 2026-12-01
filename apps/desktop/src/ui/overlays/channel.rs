@@ -3,6 +3,25 @@
 use super::*;
 
 impl Dialog {
+    /// One of the channel form's switches, under what it's for: a click flips what `field`
+    /// picks of the form.
+    fn form_switch(id: &'static str, label: &'static str, hint: &'static str, on: bool, field: fn(&mut ChannelForm) -> &mut bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(label)).child(div().text_size(px(12.5)).text_color(theme.text3).child(hint)))
+            .child(switch(id, on, cx).on_click(cx.listener(move |dialog, _, _, cx| {
+                if let Some(form) = &mut dialog.channel_form {
+                    let value = field(form);
+                    *value = !*value;
+                }
+                cx.notify();
+            })))
+            .into_any_element()
+    }
+
     /// Making a channel, or changing one, for a server admin (ChannelDialog.tsx).
     pub(super) fn channel(&mut self, channel_id: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
@@ -77,35 +96,9 @@ impl Dialog {
         body.push(field(Some(t("channels.form.heading")), form.category.clone(), None, None, false, None, cx).into_any_element());
         let admin_only = form.admin_only;
         let admin_hint = if admin_only && channel.as_ref().is_some_and(|channel| !channel.admin_only) { t("channels.editor.adminOnlyNow") } else { t("channels.form.adminOnlyHint") };
-        body.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(t("channels.adminsOnly"))).child(div().text_size(px(12.5)).text_color(theme.text3).child(admin_hint)))
-                .child(switch("admin-only", admin_only, cx).on_click(cx.listener(|dialog, _, _, cx| {
-                    if let Some(form) = &mut dialog.channel_form {
-                        form.admin_only = !form.admin_only;
-                    }
-                    cx.notify();
-                })))
-                .into_any_element(),
-        );
+        body.push(Self::form_switch("admin-only", t("channels.adminsOnly"), admin_hint, admin_only, |form| &mut form.admin_only, cx));
         let (slow_on, slow_mode) = (form.slow_on, form.slow_mode);
-        body.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(t("channels.form.slowMode"))).child(div().text_size(px(12.5)).text_color(theme.text3).child(t("channels.form.slowModeHint"))))
-                .child(switch("slow-mode", slow_on, cx).on_click(cx.listener(|dialog, _, _, cx| {
-                    if let Some(form) = &mut dialog.channel_form {
-                        form.slow_on = !form.slow_on;
-                    }
-                    cx.notify();
-                })))
-                .into_any_element(),
-        );
+        body.push(Self::form_switch("slow-mode", t("channels.form.slowMode"), t("channels.form.slowModeHint"), slow_on, |form| &mut form.slow_on, cx));
         if slow_on {
             let mut times: Vec<f64> = SLOW_MODE_TIMES.to_vec();
             if !times.contains(&slow_mode) {
@@ -179,35 +172,9 @@ impl Dialog {
             let screen_choices = limits.iter().map(|(limit, label)| (label.clone(), pick(*limit, |form, value| form.screen_limit = value))).collect();
             body.push(labeled(t("channels.form.screenSharing"), select_box("screen-limit", screen_label, screen_choices, cx).into_any_element(), cx));
             let sounds = form.sounds;
-            body.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(t("channels.form.soundboard"))).child(div().text_size(px(12.5)).text_color(theme.text3).child(t("channels.form.soundboardHint"))))
-                    .child(switch("soundboard", sounds, cx).on_click(cx.listener(|dialog, _, _, cx| {
-                        if let Some(form) = &mut dialog.channel_form {
-                            form.sounds = !form.sounds;
-                        }
-                        cx.notify();
-                    })))
-                    .into_any_element(),
-            );
+            body.push(Self::form_switch("soundboard", t("channels.form.soundboard"), t("channels.form.soundboardHint"), sounds, |form| &mut form.sounds, cx));
             let watch = form.watch;
-            body.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(t("channels.form.watch"))).child(div().text_size(px(12.5)).text_color(theme.text3).child(t("channels.form.watchHint"))))
-                    .child(switch("watch-together", watch, cx).on_click(cx.listener(|dialog, _, _, cx| {
-                        if let Some(form) = &mut dialog.channel_form {
-                            form.watch = !form.watch;
-                        }
-                        cx.notify();
-                    })))
-                    .into_any_element(),
-            );
+            body.push(Self::form_switch("watch-together", t("channels.form.watch"), t("channels.form.watchHint"), watch, |form| &mut form.watch, cx));
         }
         let who = if admin_only { t("channels.form.adminsOnlyNote") } else { t("channels.form.everyoneNote") };
         body.push(div().text_size(px(12.5)).text_color(theme.text3).child(who).into_any_element());
