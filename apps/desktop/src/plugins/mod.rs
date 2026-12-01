@@ -339,10 +339,6 @@ impl Plugins {
         self.load_all();
     }
 
-    pub fn data_dir(&self) -> &Path {
-        &self.data_dir
-    }
-
     /// Whether plugins can be installed here at all: the device key was read.
     pub fn usable(&self) -> bool {
         self.keys.is_some()

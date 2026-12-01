@@ -40,7 +40,6 @@ const UI_CHANNEL: u32 = 1;
 pub struct CoreError {
     pub message: String,
     pub code: Option<String>,
-    pub status: Option<u16>,
 }
 
 impl std::fmt::Display for CoreError {
@@ -172,7 +171,6 @@ impl Core {
                                 .unwrap_or(crate::i18n::t("common.somethingWrong"))
                                 .to_string(),
                             code: error.and_then(|error| error.get("code")).and_then(Value::as_str).map(str::to_string),
-                            status: error.and_then(|error| error.get("status")).and_then(Value::as_u64).map(|status| status as u16),
                         })
                     };
                     reply.send(result).ok();
@@ -258,9 +256,9 @@ impl Core {
         let sent = self.ask(server, method, args, reply);
         async move {
             if !sent {
-                return Err(CoreError { message: crate::i18n::t("common.coreStopped").into(), code: None, status: None });
+                return Err(CoreError { message: crate::i18n::t("common.coreStopped").into(), code: None });
             }
-            wait.await.unwrap_or_else(|_| Err(CoreError { message: crate::i18n::t("common.coreStopped").into(), code: None, status: None }))
+            wait.await.unwrap_or_else(|_| Err(CoreError { message: crate::i18n::t("common.coreStopped").into(), code: None }))
         }
     }
 }
@@ -345,6 +343,7 @@ pub fn undefined() -> Value {
 }
 
 /// Bytes as the wire carries them.
+#[cfg(test)]
 pub fn bytes(data: &[u8]) -> Value {
     use base64::Engine;
     json!({ "$bytes": base64::engine::general_purpose::STANDARD.encode(data) })

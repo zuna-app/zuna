@@ -390,8 +390,7 @@ impl Voice {
             let screen = !local && self.telegram.as_ref().is_some_and(|call| call.remote.screen && !call.remote.camera);
             tiles.push(VideoTile {
                 key: if local { "telegram/camera".to_string() } else { format!("telegram/{user}/{index}") },
-                user_id: user.clone(),
-                identity: user,
+                user_id: user,
                 source: if screen { VideoSource::Screen } else { VideoSource::Camera },
                 local,
                 sound: false,

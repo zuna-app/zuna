@@ -190,7 +190,6 @@ pub enum VideoSource {
 pub struct VideoTile {
     pub key: String,
     pub user_id: String,
-    pub identity: String,
     pub source: VideoSource,
     pub local: bool,
     /// A share someone else is sending with its sound, which can be made quieter here.
@@ -345,10 +344,6 @@ impl VoiceRoom {
         &self.room
     }
 
-    pub fn identity(&self) -> &str {
-        &self.shared.identity
-    }
-
     /// Whether this device may publish a source, as the media server says.
     pub fn may_publish(&self, source: i32) -> bool {
         let allowed = self.room.local_participant().permission().map(|permission| permission.can_publish_sources).unwrap_or_default();
@@ -466,7 +461,7 @@ impl VoiceRoom {
         if let Some((publication, _, feed)) = self.camera.lock().as_ref() {
             if !publication.is_muted() {
                 if let Some(user) = user_of(&self.shared.identity) {
-                    tiles.push(VideoTile { key: format!("{}/{}", self.shared.identity, publication.sid()), user_id: user, identity: self.shared.identity.clone(), source: VideoSource::Camera, local: true, sound: false, feed: feed.clone() });
+                    tiles.push(VideoTile { key: format!("{}/{}", self.shared.identity, publication.sid()), user_id: user, source: VideoSource::Camera, local: true, sound: false, feed: feed.clone() });
                 }
             }
         }
@@ -490,7 +485,7 @@ impl VoiceRoom {
                 }
                 let Some(video) = videos.get(&sid) else { continue };
                 let source = if publication.source() == TrackSource::Screenshare { VideoSource::Screen } else { VideoSource::Camera };
-                tiles.push(VideoTile { key: format!("{identity}/{sid}"), user_id: user.clone(), identity: identity.clone(), source, local: false, sound: source == VideoSource::Screen && sound.contains(&user), feed: video.feed.clone() });
+                tiles.push(VideoTile { key: format!("{identity}/{sid}"), user_id: user.clone(), source, local: false, sound: source == VideoSource::Screen && sound.contains(&user), feed: video.feed.clone() });
             }
         }
         tiles

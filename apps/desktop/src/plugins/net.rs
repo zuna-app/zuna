@@ -120,6 +120,7 @@ fn client_for(uid: Option<&str>, hosts: Vec<String>, local: bool) -> reqwest::Cl
 }
 
 /// Makes a plugin's request, answering as the plugin API's `Response` is made: status, headers, and the body in base64.
+#[cfg(test)]
 pub async fn fetch(args: Value, hosts: Vec<String>, local: bool) -> Result<Value, String> {
     fetch_inner(None, args, hosts, local).await
 }

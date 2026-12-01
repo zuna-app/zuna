@@ -199,7 +199,6 @@ pub struct Dialog {
     /// The channel, by its id and name, whose deleting is being asked about.
     deleting_channel: Option<(String, String)>,
     check: Option<SafetyCheck>,
-    invite_link: Option<String>,
     busy: bool,
     focused: Option<usize>,
     channel_form: Option<ChannelForm>,
@@ -310,7 +309,7 @@ impl Dialog {
             DialogKind::DeleteChannel { channel_id, name } => Some((channel_id.clone(), name.clone())),
             _ => None,
         };
-        let mut dialog = Dialog { state, kind, name, people_search, selected: BTreeSet::new(), history: false, asking: false, deleting_channel, check: None, invite_link: None, busy: false, focused: None, channel_form, invite_panel: None, location: None, link_error: None, proxy_form, telegram_form, focus, _subscriptions: subscriptions };
+        let mut dialog = Dialog { state, kind, name, people_search, selected: BTreeSet::new(), history: false, asking: false, deleting_channel, check: None, busy: false, focused: None, channel_form, invite_panel: None, location: None, link_error: None, proxy_form, telegram_form, focus, _subscriptions: subscriptions };
         if matches!(dialog.kind, DialogKind::ShareLocation(_)) {
             dialog.locate(cx);
         }

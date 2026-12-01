@@ -1227,7 +1227,7 @@ mod tests {
         let clip = Attachment { mime: "video/quicktime".into(), name: "real.mov".into(), ..video("real") };
         let file = video_file("real.mov");
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/core/test/fixtures/metadata/timed.mov"), &file).unwrap();
-        app.state.update(cx, |state, cx| {
+        app.state.update(cx, |state, _| {
             state.media_files.insert(clip.cache_id(), MediaFile::Ready(file));
         });
         app.window.update(cx, |_, window, cx| open(Gallery::new(crate::testing::fixtures::SERVER, vec![Item::of(&clip)], 0, None), window, cx)).unwrap();

@@ -50,7 +50,7 @@ pub type Answer = Box<dyn Fn(&[Value]) -> Result<Value, CoreError> + Send>;
 
 /// An error as the core would give it.
 pub fn refused(message: &str) -> CoreError {
-    CoreError { message: message.into(), code: Some("refused".into()), status: Some(400) }
+    CoreError { message: message.into(), code: Some("refused".into()) }
 }
 
 /// The stand-in for the core: it notes each call, and answers it as the test said to, or from
@@ -66,7 +66,7 @@ fn fake_core(fixtures: Value, calls: Arc<Mutex<Vec<Call>>>, answers: Arc<Mutex<H
             .get(server.unwrap_or(""))
             .and_then(|table| table.get(method))
             .cloned()
-            .ok_or_else(|| CoreError { message: format!("The stand-in has no {method}."), code: Some("missing".into()), status: None })
+            .ok_or_else(|| CoreError { message: format!("The stand-in has no {method}."), code: Some("missing".into()) })
     }))
 }
 

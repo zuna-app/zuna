@@ -137,7 +137,7 @@ fn feed(width: u32, height: u32) -> crate::voice::room::Feed {
 }
 
 fn tile(key: &str, user: &str, source: crate::voice::room::VideoSource, sound: bool, local: bool, (width, height): (u32, u32)) -> crate::voice::room::VideoTile {
-    crate::voice::room::VideoTile { key: key.into(), user_id: user.into(), identity: user.into(), source, local, sound, feed: feed(width, height) }
+    crate::voice::room::VideoTile { key: key.into(), user_id: user.into(), source, local, sound, feed: feed(width, height) }
 }
 
 /// Where something is drawn.

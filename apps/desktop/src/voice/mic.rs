@@ -64,14 +64,12 @@ impl MicSettings {
 pub struct Reading {
     /// After noise suppression, in dB.
     pub level: f32,
-    /// How likely it is that this is speech, from 0 to 1.
-    pub vad: f32,
     pub open: bool,
 }
 
 impl Default for Reading {
     fn default() -> Self {
-        Reading { level: -100., vad: 0., open: false }
+        Reading { level: -100., open: false }
     }
 }
 
@@ -278,12 +276,12 @@ impl Gate {
         let open = self.decide(&settings, vad, level);
         if open != self.open {
             self.open = open;
-            *self.reading.lock() = Reading { level, vad, open };
+            *self.reading.lock() = Reading { level, open };
         }
         self.to_report -= 1;
         if self.to_report == 0 {
             self.to_report = REPORT_EVERY;
-            *self.reading.lock() = Reading { level: self.loudest, vad, open: self.open };
+            *self.reading.lock() = Reading { level: self.loudest, open: self.open };
             self.loudest = -100.;
         }
         // What leaves is the oldest frame held, through the gate as it is now.

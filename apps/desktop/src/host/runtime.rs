@@ -510,7 +510,6 @@ fn install_host<'js>(ctx: &Ctx<'js>, host: Rc<RefCell<Host>>, test_hooks: bool) 
             };
             event("open", None, 0);
             let (mut write, mut read) = stream.split();
-            let mut closing = false;
             loop {
                 tokio::select! {
                     message = read.next() => match message {
@@ -523,11 +522,11 @@ fn install_host<'js>(ctx: &Ctx<'js>, host: Rc<RefCell<Host>>, test_hooks: bool) 
                         }
                         Some(Ok(_)) => {}
                         Some(Err(_)) | None => {
-                            if !closing { event("error", None, 0); }
-                            return event("close", None, if closing { 1000 } else { 1006 });
+                            event("error", None, 0);
+                            return event("close", None, 1006);
                         }
                     },
-                    command = inbox.recv(), if !closing => match command {
+                    command = inbox.recv() => match command {
                         Some(SocketCommand::Send(text)) => {
                             if write.send(Message::Text(text.into())).await.is_err() {
                                 event("error", None, 0);
@@ -535,7 +534,6 @@ fn install_host<'js>(ctx: &Ctx<'js>, host: Rc<RefCell<Host>>, test_hooks: bool) 
                             }
                         }
                         Some(SocketCommand::Close(code)) => {
-                            closing = true;
                             let frame = CloseFrame { code: CloseCode::from(code), reason: "".into() };
                             write.send(Message::Close(Some(frame))).await.ok();
                             // The other end answers, or it doesn't, soon.

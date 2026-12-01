@@ -1,6 +1,6 @@
 //! Moving values between QuickJS and Rust.
 
-use rquickjs::{Array, Ctx, Exception, FromJs, IntoJs, Object, Result, TypedArray, Value};
+use rquickjs::{Array, Ctx, Exception, FromJs, Object, Result, TypedArray, Value};
 
 /// Borrows the bytes of a typed array, an array buffer or a data view without allocating.
 pub fn with_bytes<R>(value: &Value<'_>, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
@@ -139,8 +139,4 @@ pub fn describe_exception(ctx: &Ctx<'_>) -> String {
         .flatten()
         .and_then(|text| text.to_string().ok())
         .unwrap_or_else(|| "an unknown error".into())
-}
-
-pub fn into_value<'js, T: IntoJs<'js>>(ctx: &Ctx<'js>, value: T) -> Result<Value<'js>> {
-    value.into_js(ctx)
 }

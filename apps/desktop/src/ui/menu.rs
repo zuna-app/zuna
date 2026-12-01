@@ -195,6 +195,7 @@ pub fn is_open(cx: &App) -> bool {
     cx.try_global::<MenuGlobal>().is_some_and(|global| global.0.read(cx).open.is_some())
 }
 
+#[cfg(test)]
 pub fn close_menu(cx: &mut App) {
     let layer = menu_layer(cx);
     layer.update(cx, |layer, cx| {
