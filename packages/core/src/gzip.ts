@@ -1,9 +1,10 @@
 // Gzip (RFC 1952), for a Telegram call's signalling, which Telegram's apps gzip before they seal
-// it (docs/TELEGRAM_CALLS_PLAN.md). What goes out is stored, not compressed: a message is a few
-// hundred bytes of JSON, and every inflater reads stored blocks. What comes in is inflated here,
-// by a small inflater of the core's own written from RFC 1951, with no dependency, which stops at
-// the size it's given before it holds a byte more, so that a few bytes that inflate to gigabytes
-// cost nothing.
+// it (docs/TELEGRAM_CALLS_PLAN.md), and for the join request a LiveKit SDK may gzip, which the
+// voice relay reads (voice-relay.ts). What goes out is stored, not compressed: a call's message is
+// a few hundred bytes of JSON, and every inflater reads stored blocks. What comes in is inflated
+// here, by a small inflater of the core's own written from RFC 1951, with no dependency, which
+// stops at the size it's given before it holds a byte more, so that a few bytes that inflate to
+// gigabytes cost nothing.
 
 /** The most a stored block holds (RFC 1951, 3.2.4). */
 const STORED_MOST = 65_535;

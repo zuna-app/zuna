@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { JoinRequest, SessionDescription, SignalRequest, SignalResponse, SyncState, WrappedJoinRequest } from "@livekit/protocol";
 import { describe, expect, it } from "vitest";
-import { FROM_LIVEKIT, TO_LIVEKIT, bareSdp, fromLiveKit, gunzip, joinAddress, relayedSdp, toLiveKit, type Candidate } from "../src/voice-relay";
+import { FROM_LIVEKIT, TO_LIVEKIT, bareSdp, fromLiveKit, joinAddress, relayedSdp, toLiveKit, type Candidate } from "../src/voice-relay";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..", "..");
@@ -389,19 +389,5 @@ describe("the address the SDK joins by", () => {
     expect(() => joinAddress(`ws://x/rtc/v1?join_request=${Buffer.from(join).toString("base64url")}`)).toThrow();
     const odd = new WrappedJoinRequest({ compression: 7 as never, joinRequest: new Uint8Array([1]) }).toBinary();
     expect(() => joinAddress(`ws://x/rtc/v1?join_request=${Buffer.from(odd).toString("base64url")}`)).toThrow(/compressed/);
-  });
-});
-
-describe("gunzip", () => {
-  it("inflates what zlib compresses, at every level", () => {
-    const samples = [new Uint8Array(0), Buffer.from("a"), Buffer.from("hello hello hello hello hello".repeat(40)), Buffer.from(Array.from({ length: 70_000 }, (_, index) => (index * 7919) % 251))];
-    for (const sample of samples) {
-      for (const level of [0, 1, 6, 9]) expect(Buffer.from(gunzip(gzipSync(sample, { level }))).equals(Buffer.from(sample)), `level ${level}, ${sample.length} bytes`).toBe(true);
-    }
-  });
-
-  it("refuses what isn't gzip, and what would inflate past any join request", () => {
-    expect(() => gunzip(Buffer.from("not gzip at all, really"))).toThrow();
-    expect(() => gunzip(gzipSync(new Uint8Array(2 << 20)))).toThrow(/larger/);
   });
 });

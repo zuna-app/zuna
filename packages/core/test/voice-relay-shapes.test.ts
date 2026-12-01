@@ -1,11 +1,13 @@
 // The relay's rewriting of LiveKit's signalling (voice-relay.ts) on messages built here byte by
 // byte, in the shapes the captured ones don't have: fields of fixed size, every message it changes
-// with every field it takes out, candidates of every shape, a host whose relays throw, and gzip
-// streams built bit by bit, with each of their headers' fields and each way deflate goes wrong.
+// with every field it takes out, candidates of every shape, a host whose relays throw, and the gzip
+// a join request may come in, built bit by bit, with each way deflate goes wrong, which the core's
+// inflater (gzip.ts) refuses as zlib does.
 
-import { gzipSync } from "node:zlib";
+import { crc32, gzipSync, inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { bareSdp, fromLiveKit, gunzip, joinAddress, relayedSdp, toLiveKit, type Candidate } from "../src/voice-relay";
+import { gunzip } from "../src/gzip";
+import { bareSdp, fromLiveKit, joinAddress, relayedSdp, toLiveKit, type Candidate } from "../src/voice-relay";
 
 type Bytes = number[];
 const ascii = (text: string): Bytes => [...Buffer.from(text, "latin1")];
@@ -156,23 +158,30 @@ class Bits {
   }
 }
 
-/** A gzip member around deflate's bytes, with a header's fields if given, and room for its trailer. */
-const gzip = (deflate: number[], flags = 0, headerFields: number[] = [], trailer = true) => Uint8Array.from([0x1f, 0x8b, 8, flags, 0, 0, 0, 0, 0, 3, ...headerFields, ...deflate, ...(trailer ? new Array(8).fill(0) : [])]);
+/**
+ * A gzip member around deflate's bytes, with a header's fields if given, and a trailer that says
+ * it holds `inflated`, which for a stream that can't be read is a thousand zeros, so that the
+ * inflater meets the stream before it meets the size.
+ */
+const gzip = (deflate: number[], inflated: number[] = new Array(1000).fill(0), flags = 0, headerFields: number[] = []) => {
+  const trailer = Buffer.alloc(8);
+  trailer.writeUInt32LE(crc32(Uint8Array.from(inflated)), 0);
+  trailer.writeUInt32LE(inflated.length, 4);
+  return Uint8Array.from([0x1f, 0x8b, 8, flags, 0, 0, 0, 0, 0, 3, ...headerFields, ...deflate, ...trailer]);
+};
+/** A deflate stream that the core's inflater refuses, and so does zlib's. */
+const refused = (deflate: number[]) => {
+  expect(gunzip(gzip(deflate), 1 << 20)).toBeNull();
+  expect(() => inflateRawSync(Uint8Array.from(deflate))).toThrow();
+};
 // Fixed Huffman codes (RFC 1951, 3.2.6): literals 144 to 255 in nine bits, 256 to 279 in seven, 280 to 287 in eight.
 const literalHigh = (bits: Bits, symbol: number) => bits.code(0b110010000 + symbol - 144, 9);
 const lengthCode = (bits: Bits, symbol: number) => (symbol < 280 ? bits.code(symbol - 256, 7) : bits.code(0b11000000 + symbol - 280, 8));
 
 describe("gzip built by hand", () => {
-  it("reads past every field a header can have", () => {
-    const sample = Buffer.from("hello, relay");
-    const plain = gzipSync(sample);
-    const head = [...plain.subarray(0, 10)];
-    head[3] = 4 | 8 | 16 | 2;
-    const fields = [3, 0, 1, 2, 3, ...ascii("name\0"), ...ascii("a comment\0"), 0xab, 0xcd];
-    const member = Uint8Array.from([...head, ...fields, ...plain.subarray(10)]);
-    expect(Buffer.from(gunzip(member)).toString()).toBe("hello, relay");
-    // A name that runs to the end leaves nothing to inflate.
-    expect(() => gunzip(gzip([], 8, ascii("12345678"), false))).toThrow("gzip with nothing in it");
+  it("refuses a header that runs to the end", () => {
+    // A name with no end leaves nothing to inflate.
+    expect(gunzip(Uint8Array.from([0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3, ...ascii("a name that never ends")]), 1 << 20)).toBeNull();
   });
 
   it("aligns a stored block that starts on a byte, and inflates one after a block of fixed codes", () => {
@@ -182,27 +191,28 @@ describe("gzip built by hand", () => {
     bits.put(1, 1).put(0, 2);
     expect(bits.aligned).toBe(true);
     const deflate = [...bits.done(), 2, 0, 0xfd, 0xff, 0x41, 0x42];
-    expect([...gunzip(gzip(deflate))]).toEqual([200, 200, 200, 0x41, 0x42]);
+    const inflated = [200, 200, 200, 0x41, 0x42];
+    expect([...gunzip(gzip(deflate, inflated), 1 << 20)!]).toEqual(inflated);
+    expect([...inflateRawSync(Uint8Array.from(deflate))]).toEqual(inflated);
   });
 
   it("refuses a stored block, or any, that runs off the end", () => {
     const stored = new Bits().put(1, 1).put(0, 2).done();
-    // The comment keeps it long enough to be read as gzip at all.
-    expect(() => gunzip(gzip([...stored, 5, 0], 16, ascii("comment\0"), false))).toThrow("a stored block runs off the end");
-    expect(() => gunzip(gzip([...stored, 100, 0, 155, 255, 1, 2], 16, ascii("comment\0"), false))).toThrow("a stored block runs off the end");
-    expect(() => gunzip(gzip(new Bits().put(0, 1).put(1, 2).done(), 16, ascii("comment\0"), false))).toThrow("deflate runs off the end");
+    refused([...stored, 5, 0]);
+    refused([...stored, 100, 0, 155, 255, 1, 2]);
+    refused(new Bits().put(0, 1).put(1, 2).done());
   });
 
   it("refuses codes, lengths and distances deflate hasn't got, and a block of type 3", () => {
     const fixed = () => new Bits().put(1, 1).put(1, 2);
-    expect(() => gunzip(gzip(lengthCode(fixed(), 286).done()))).toThrow("a length deflate doesn't have");
+    refused(lengthCode(fixed(), 286).done());
     // Fixed codes have no thirtieth distance: a code that isn't there.
     const far = fixed().code(0x30 + 0x41, 8);
     lengthCode(far, 257).code(30, 5);
-    expect(() => gunzip(gzip(far.done()))).toThrow("a code deflate doesn't have");
+    refused(far.done());
     // A length of three from one back, with nothing before it.
-    expect(() => gunzip(gzip(lengthCode(fixed(), 257).code(0, 5).done()))).toThrow("a distance back past the start");
-    expect(() => gunzip(gzip(new Bits().put(1, 1).put(3, 2).done()))).toThrow("a deflate block of type 3");
+    refused(lengthCode(fixed(), 257).code(0, 5).done());
+    refused(new Bits().put(1, 1).put(3, 2).done());
   });
 
   it("refuses dynamic codes that repeat nothing, or that a stream doesn't fit", () => {
@@ -213,9 +223,9 @@ describe("gzip built by hand", () => {
       return bits;
     };
     // 0 and 16 in one bit each: 16 is 1, a repeat of the length before, of which there's none.
-    expect(() => gunzip(gzip(header([1, 0, 0, 1]).code(1, 1).done()))).toThrow("a repeat with nothing before it");
+    refused(header([1, 0, 0, 1]).code(1, 1).done());
     // Only 0 has a code, 0: a run of ones is no code at all.
-    expect(() => gunzip(gzip(header([0, 0, 0, 1]).put(0xffff, 16).done()))).toThrow("a code deflate doesn't have");
+    refused(header([0, 0, 0, 1]).put(0xffff, 16).done());
   });
 
   it("refuses a dynamic code's distance past the thirty deflate has", () => {
@@ -236,10 +246,12 @@ describe("gzip built by hand", () => {
     one();
     // 'A', a length of three, and the distance code 30.
     bits.code(0, 1).code(1, 1).code(1, 1);
-    expect(() => gunzip(gzip(bits.done()))).toThrow("a distance deflate doesn't have");
+    refused(bits.done());
   });
 
-  it("refuses stored blocks that would inflate past any join request", () => {
-    expect(() => gunzip(gzipSync(new Uint8Array(1_100_000), { level: 0 }))).toThrow("a join request larger than any is");
+  it("refuses a join request that would inflate past any there is", () => {
+    const join = (request: Uint8Array) => `wss://voice.example/rtc/v1?join_request=${Buffer.from([8, 1, ...field(2, [...request])]).toString("base64url")}`;
+    expect(() => joinAddress(join(gzipSync(new Uint8Array(1_100_000), { level: 0 })))).toThrow("gzip member");
+    expect(joinAddress(join(gzipSync(message(field(20, "x".repeat(1000))), { level: 0 })))).toMatch(/^wss:\/\/voice\.example\/rtc\/v1\?join_request=/);
   });
 });

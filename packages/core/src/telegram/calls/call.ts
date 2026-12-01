@@ -14,7 +14,7 @@ import { TELEGRAM_ID } from "../../types";
 import { fromBase64, fromUtf8, toBase64, utf8 } from "../../encoding";
 import type { TdObject } from "../engine";
 import { idOf, int, isObject, kindOf, list, str } from "../map";
-import { gunzip, gzip, isGzip } from "./gzip";
+import { gunzip, gzip, isGzip } from "../../gzip";
 import { CallSeal } from "./seal";
 import { SctpAssociation } from "./sctp";
 import { acceptContent, contentOf, isLiteralAddress, prepareOffer, readCandidateLine, SCREEN_TRACK, takenOf, trackOf, writeAnswer, type Answered, type Description, type Role, type Section } from "./sdp";

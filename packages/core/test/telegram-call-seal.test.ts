@@ -6,7 +6,7 @@ import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { constants, crc32, gunzipSync, gzipSync, inflateRawSync } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as wasm from "@zuna/crypto";
-import { gunzip, gzip, isGzip } from "../src/telegram/calls/gzip";
+import { gunzip, gzip, isGzip } from "../src/gzip";
 import { CallSeal } from "../src/telegram/calls/seal";
 import { loadCrypto } from "./helpers";
 

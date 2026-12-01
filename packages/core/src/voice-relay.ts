@@ -19,6 +19,7 @@
 // here, so that an SDK that would read those bytes another way is handed only what this read.
 
 import { fromBase64Url, fromUtf8, toBase64Url, utf8 } from "./encoding";
+import { gunzip } from "./gzip";
 
 /** One of LiveKit's candidates, as its SDP or trickle names it. */
 export interface Candidate {
@@ -381,6 +382,9 @@ export function toLiveKit(message: Uint8Array): Rewritten {
   }
 }
 
+/** The most a join request is let grow to once inflated. */
+const MOST_INFLATED = 1 << 20;
+
 /**
  * The address the SDK joins by, with no candidate in the `JoinRequest` its `join_request`
  * carries: in its publisher's offer (6) or the state it resyncs with (10). It goes on
@@ -404,8 +408,11 @@ export function joinAddress(url: string): string {
       if (field.number === 1 && field.wire === VARINT) compression = readVarint(field.raw, 1)[0];
       else if (field.number === 2 && field.body) request = field.body;
     }
-    if (compression === 1) request = gunzip(request);
-    else if (compression !== 0) throw new Malformed(`a join request compressed in a way the relay doesn't know (${compression})`);
+    if (compression === 1) {
+      const inflated = gunzip(request, MOST_INFLATED);
+      if (!inflated) throw new Malformed("a join request that isn't one whole gzip member of at most a mebibyte");
+      request = inflated;
+    } else if (compression !== 0) throw new Malformed(`a join request compressed in a way the relay doesn't know (${compression})`);
     const bare = rewriteFields(request, (number, body) => {
       if (number === 6) return rewriteDescription(body, bareSdp);
       if (number === 10) return bareSyncState(body);
@@ -417,139 +424,4 @@ export function joinAddress(url: string): string {
     return `${name}=${encodeURIComponent(encoded)}`;
   });
   return `${url.slice(0, query + 1)}${changed.join("&")}${url.slice(end)}`;
-}
-
-// --- Gzip ---
-
-/** Length codes 257 to 285: their base length and extra bits, and distance codes': RFC 1951, 3.2.5. */
-const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-const DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-/** The most a join request is let grow to once inflated. */
-const MOST_INFLATED = 1 << 20;
-
-/** A canonical Huffman code, as counts of codes of each length and the symbols in order. */
-interface Huffman {
-  counts: number[];
-  symbols: number[];
-}
-
-function huffman(lengths: number[]): Huffman {
-  const counts = new Array(16).fill(0) as number[];
-  for (const length of lengths) counts[length]!++;
-  counts[0] = 0;
-  const offsets = new Array(16).fill(0) as number[];
-  for (let length = 1; length < 16; length++) offsets[length] = offsets[length - 1]! + counts[length - 1]!;
-  const symbols = new Array(lengths.length).fill(0) as number[];
-  lengths.forEach((length, symbol) => {
-    if (length) symbols[offsets[length]!++] = symbol;
-  });
-  return { counts, symbols };
-}
-
-/** Inflates a gzip member (RFC 1952), checking nothing but its framing. */
-export function gunzip(data: Uint8Array): Uint8Array {
-  if (data.length < 18 || data[0] !== 0x1f || data[1] !== 0x8b || data[2] !== 8) throw new Malformed("not gzip");
-  const flags = data[3]!;
-  let at = 10;
-  if (flags & 4) at += 2 + (data[at]! | (data[at + 1]! << 8));
-  if (flags & 8) while (data[at++] !== 0 && at < data.length);
-  if (flags & 16) while (data[at++] !== 0 && at < data.length);
-  if (flags & 2) at += 2;
-  if (at >= data.length) throw new Malformed("gzip with nothing in it");
-
-  const out: number[] = [];
-  let bit = 0;
-  let byte = at;
-  const bits = (count: number): number => {
-    let value = 0;
-    for (let index = 0; index < count; index++) {
-      if (byte >= data.length) throw new Malformed("deflate runs off the end");
-      value |= ((data[byte]! >> bit) & 1) << index;
-      if (++bit === 8) {
-        bit = 0;
-        byte++;
-      }
-    }
-    return value;
-  };
-  const decode = (code: Huffman): number => {
-    let value = 0;
-    let first = 0;
-    let index = 0;
-    for (let length = 1; length < 16; length++) {
-      value |= bits(1);
-      const count = code.counts[length]!;
-      if (value - count < first) return code.symbols[index + (value - first)]!;
-      index += count;
-      first += count;
-      first <<= 1;
-      value <<= 1;
-    }
-    throw new Malformed("a code deflate doesn't have");
-  };
-  const fixedLengths = [...new Array(144).fill(8), ...new Array(112).fill(9), ...new Array(24).fill(7), ...new Array(8).fill(8)];
-  const fixed = { literals: huffman(fixedLengths), distances: huffman(new Array(30).fill(5)) };
-
-  let last = 0;
-  while (!last) {
-    last = bits(1);
-    const type = bits(2);
-    if (type === 0) {
-      if (bit) {
-        bit = 0;
-        byte++;
-      }
-      if (byte + 4 > data.length) throw new Malformed("a stored block runs off the end");
-      const length = data[byte]! | (data[byte + 1]! << 8);
-      byte += 4;
-      if (byte + length > data.length) throw new Malformed("a stored block runs off the end");
-      for (let index = 0; index < length; index++) out.push(data[byte + index]!);
-      byte += length;
-    } else if (type === 1 || type === 2) {
-      let codes = fixed;
-      if (type === 2) {
-        const literalCount = bits(5) + 257;
-        const distanceCount = bits(5) + 1;
-        const codeLengthCount = bits(4) + 4;
-        const codeLengths = new Array(19).fill(0) as number[];
-        for (let index = 0; index < codeLengthCount; index++) codeLengths[CODE_LENGTH_ORDER[index]!] = bits(3);
-        const lengthCode = huffman(codeLengths);
-        const lengths: number[] = [];
-        while (lengths.length < literalCount + distanceCount) {
-          const symbol = decode(lengthCode);
-          if (symbol < 16) lengths.push(symbol);
-          else if (symbol === 16) {
-            if (!lengths.length) throw new Malformed("a repeat with nothing before it");
-            const previous = lengths[lengths.length - 1]!;
-            for (let count = 3 + bits(2); count > 0; count--) lengths.push(previous);
-          } else if (symbol === 17) for (let count = 3 + bits(3); count > 0; count--) lengths.push(0);
-          else for (let count = 11 + bits(7); count > 0; count--) lengths.push(0);
-        }
-        codes = { literals: huffman(lengths.slice(0, literalCount)), distances: huffman(lengths.slice(literalCount, literalCount + distanceCount)) };
-      }
-      for (;;) {
-        const symbol = decode(codes.literals);
-        if (symbol < 256) out.push(symbol);
-        else if (symbol === 256) break;
-        else {
-          const lengthIndex = symbol - 257;
-          if (lengthIndex >= LENGTH_BASE.length) throw new Malformed("a length deflate doesn't have");
-          const length = LENGTH_BASE[lengthIndex]! + bits(LENGTH_EXTRA[lengthIndex]!);
-          const distanceIndex = decode(codes.distances);
-          if (distanceIndex >= DISTANCE_BASE.length) throw new Malformed("a distance deflate doesn't have");
-          const distance = DISTANCE_BASE[distanceIndex]! + bits(DISTANCE_EXTRA[distanceIndex]!);
-          if (distance > out.length) throw new Malformed("a distance back past the start");
-          for (let index = 0; index < length; index++) out.push(out[out.length - distance]!);
-        }
-        if (out.length > MOST_INFLATED) throw new Malformed("a join request larger than any is");
-      }
-    } else {
-      throw new Malformed("a deflate block of type 3");
-    }
-    if (out.length > MOST_INFLATED) throw new Malformed("a join request larger than any is");
-  }
-  return Uint8Array.from(out);
 }
