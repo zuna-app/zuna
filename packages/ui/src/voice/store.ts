@@ -518,14 +518,13 @@ export const useVoice = create<VoiceState>((set, get) => {
     const self = useApp.getState().servers[serverId]?.self;
     if (member.deviceId !== self?.deviceId || member.serverMuted === get().serverMuted) return;
     set({ serverMuted: member.serverMuted });
-    void room?.setMuted(member.serverMuted || get().muted || get().deafened || get().noMic);
+    void room?.setMuted(micShut(get()));
     useApp.getState().toast(member.serverMuted ? t("voice.adminMuted") : t("voice.adminUnmuted"), "info");
     sound(member.serverMuted ? "mute" : "unmute");
   };
 
   const applyMute = () => {
-    const { muted, deafened, serverMuted, noMic } = get();
-    void room?.setMuted(muted || deafened || serverMuted || noMic);
+    void room?.setMuted(micShut(get()));
     announce();
   };
 
@@ -802,6 +801,9 @@ export const useVoice = create<VoiceState>((set, get) => {
   };
 });
 
+/** Whether this device's microphone is shut: muted, by this person or an admin, deafened, or missing. */
+export const micShut = (state: Pick<VoiceState, "muted" | "deafened" | "serverMuted" | "noMic">): boolean =>
+  state.muted || state.deafened || state.serverMuted || state.noMic;
+
 /** Whether this person is being heard from this device, for how they're drawn. */
-export const selfIsSpeaking = (state: Pick<VoiceState, "open" | "muted" | "deafened" | "serverMuted" | "noMic">): boolean =>
-  state.open && !state.muted && !state.deafened && !state.serverMuted && !state.noMic;
+export const selfIsSpeaking = (state: Pick<VoiceState, "open" | "muted" | "deafened" | "serverMuted" | "noMic">): boolean => state.open && !micShut(state);

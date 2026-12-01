@@ -1,0 +1,43 @@
+// The camera's and the screen's switches, which the voice panel in the sidebar and the stage both show.
+
+import { Camera, CameraOff, MonitorOff, MonitorUp } from "lucide-react";
+import { Tooltip } from "@/components/ui";
+import { t, translate } from "@/lib/i18n";
+import { useVoice } from "@/voice/store";
+
+interface ToggleLook {
+  /** The button's own class, which " is-on" is added to while it's on. */
+  className: string;
+  /** The icon's size. */
+  size: number;
+}
+
+/** Turns this device's camera on or off. */
+export function CameraToggle({ className, size }: ToggleLook) {
+  const camera = useVoice((state) => state.camera);
+  const toggleCamera = useVoice((state) => state.toggleCamera);
+  const label = camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn");
+  return (
+    <Tooltip text={label} side="top">
+      <button className={`${className}${camera ? " is-on" : ""}`} onClick={() => void toggleCamera()} aria-label={label} aria-pressed={camera}>
+        {camera ? <Camera size={size} /> : <CameraOff size={size} />}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** Shares a screen, or stops sharing it. `refusal` is why this person can't share one here, if they can't. */
+export function ScreenToggle({ className, size, refusal }: ToggleLook & { refusal: string | null }) {
+  const screen = useVoice((state) => state.screen);
+  const startScreen = useVoice((state) => state.startScreen);
+  const stopScreen = useVoice((state) => state.stopScreen);
+  // The browser asks what to share, and offers its sound when this asks for that.
+  const shareSound = useVoice((state) => state.settings.screenSoundByDefault);
+  return (
+    <Tooltip text={screen ? t("voice.controls.stopSharing") : refusal ? translate(refusal) : t("voice.controls.shareScreen")} side="top">
+      <button className={`${className}${screen ? " is-on" : ""}`} disabled={!screen && !!refusal} onClick={() => (screen ? void stopScreen() : void startScreen({ audio: shareSound }))} aria-label={screen ? t("voice.controls.stopSharing") : t("voice.controls.shareScreen")} aria-pressed={!!screen}>
+        {screen ? <MonitorOff size={size} /> : <MonitorUp size={size} />}
+      </button>
+    </Tooltip>
+  );
+}

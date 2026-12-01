@@ -2,8 +2,6 @@ import type { ConversationView, VoiceMember } from "@zuna/core";
 import {
   Activity,
   BellRing,
-  Camera,
-  CameraOff,
   ChevronUp,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -30,10 +28,11 @@ import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState
 import { Avatar, PopupMenu, Spinner, Tooltip, useContextMenu, type MenuEntry } from "@/components/ui";
 import { useScreenAwake } from "@/lib/awake";
 import { avatarColor } from "@/lib/format";
-import { t, translate } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useActiveField, useActiveServer, useApp } from "@/state/store";
 import type { VideoTile } from "@/voice/room";
-import { selfIsSpeaking, useVoice, WATCH_FOCUS } from "@/voice/store";
+import { micShut, selfIsSpeaking, useVoice, WATCH_FOCUS } from "@/voice/store";
+import { CameraToggle, ScreenToggle } from "./MediaToggles";
 import { screenRefusal } from "@zuna/core/voice";
 import { ChatView } from "@/features/chat/ChatView";
 import { SoundboardButton } from "./Soundboard";
@@ -305,23 +304,15 @@ function Controls({
   /** Whether people may watch YouTube together here. */
   watch: boolean;
 }) {
-  const muted = useVoice((state) => state.muted);
+  const micOff = useVoice(micShut);
   const deafened = useVoice((state) => state.deafened);
   const serverMuted = useVoice((state) => state.serverMuted);
   const noMic = useVoice((state) => state.noMic);
-  const camera = useVoice((state) => state.camera);
-  const screen = useVoice((state) => state.screen);
   const open = useVoice((state) => state.open);
   const toggleMute = useVoice((state) => state.toggleMute);
   const toggleDeafen = useVoice((state) => state.toggleDeafen);
-  const toggleCamera = useVoice((state) => state.toggleCamera);
-  const stopScreen = useVoice((state) => state.stopScreen);
   const leave = useVoice((state) => state.leave);
-  const startScreen = useVoice((state) => state.startScreen);
-  // The browser asks what to share, and offers its sound when this asks for that.
-  const shareSound = useVoice((state) => state.settings.screenSoundByDefault);
   const [deviceMenu, setDeviceMenu] = useState<{ kind: "audioinput" | "audiooutput"; x: number; y: number } | null>(null);
-  const micOff = muted || deafened || serverMuted || noMic;
   const showDevices = (kind: "audioinput" | "audiooutput") => (event: React.MouseEvent) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setDeviceMenu({ kind, x: rect.left, y: rect.top - 8 });
@@ -348,16 +339,8 @@ function Controls({
           <ChevronUp size={14} />
         </button>
       </div>
-      <Tooltip text={camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn")} side="top">
-        <button className={`voice-control${camera ? " is-on" : ""}`} onClick={() => void toggleCamera()} aria-label={camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn")} aria-pressed={camera}>
-          {camera ? <Camera size={20} /> : <CameraOff size={20} />}
-        </button>
-      </Tooltip>
-      <Tooltip text={screen ? t("voice.controls.stopSharing") : (shareRefusal ? translate(shareRefusal) : t("voice.controls.shareScreen"))} side="top">
-        <button className={`voice-control${screen ? " is-on" : ""}`} disabled={!screen && !!shareRefusal} onClick={() => (screen ? void stopScreen() : void startScreen({ audio: shareSound }))} aria-label={screen ? t("voice.controls.stopSharing") : t("voice.controls.shareScreen")} aria-pressed={!!screen}>
-          {screen ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
-        </button>
-      </Tooltip>
+      <CameraToggle className="voice-control" size={20} />
+      <ScreenToggle className="voice-control" size={20} refusal={shareRefusal} />
       <SoundboardButton roomSounds={sounds} />
       <WatchButton allowed={watch} />
       {onToggleChat && (

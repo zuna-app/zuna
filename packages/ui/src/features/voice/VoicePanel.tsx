@@ -1,12 +1,13 @@
-import { Camera, CameraOff, Headphones, HeadphoneOff, Lock, Mic, MicOff, MonitorOff, MonitorUp, PhoneOff, Settings as SettingsIcon, Signal, SignalLow, SignalMedium } from "lucide-react";
+import { Headphones, HeadphoneOff, Lock, Mic, MicOff, PhoneOff, Settings as SettingsIcon, Signal, SignalLow, SignalMedium } from "lucide-react";
 import { useEffect } from "react";
 import { screenRefusal } from "@zuna/core/voice";
 import { Spinner, Tooltip } from "@/components/ui";
 import { useScreenAwake } from "@/lib/awake";
-import { t, translate } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { keyName } from "@/voice/settings";
 import { conversationOfGroup, useApp } from "@/state/store";
-import { selfIsSpeaking, useVoice } from "@/voice/store";
+import { micShut, selfIsSpeaking, useVoice } from "@/voice/store";
+import { CameraToggle, ScreenToggle } from "./MediaToggles";
 
 function QualityIcon() {
   const quality = useVoice((state) => state.quality);
@@ -26,7 +27,7 @@ export function VoicePanel() {
   const serverId = useVoice((state) => state.serverId);
   const channelId = useVoice((state) => state.channelId);
   const isCall = useVoice((state) => state.call);
-  const muted = useVoice((state) => state.muted);
+  const micOff = useVoice(micShut);
   const deafened = useVoice((state) => state.deafened);
   const serverMuted = useVoice((state) => state.serverMuted);
   const noMic = useVoice((state) => state.noMic);
@@ -37,16 +38,11 @@ export function VoicePanel() {
   const settings = useVoice((state) => state.settings);
   const toggleMute = useVoice((state) => state.toggleMute);
   const toggleDeafen = useVoice((state) => state.toggleDeafen);
-  const toggleCamera = useVoice((state) => state.toggleCamera);
-  const stopScreen = useVoice((state) => state.stopScreen);
   const leave = useVoice((state) => state.leave);
   const server = useApp((state) => (serverId ? state.servers[serverId] : null));
   const shareRefusal = screenRefusal(server?.info?.screen_share, server?.self?.role, isCall ? 0 : server?.channels.find((item) => item.id === channelId)?.screenLimit);
   const selectServer = useApp((state) => state.selectServer);
   const setOverlay = useApp((state) => state.setOverlay);
-  const startScreen = useVoice((state) => state.startScreen);
-  // The browser asks what to share, and offers its sound when this asks for that.
-  const shareSound = useVoice((state) => state.settings.screenSoundByDefault);
 
   // Leaves cleanly when the page goes, instead of being left in the channel for a while.
   useEffect(() => {
@@ -63,7 +59,6 @@ export function VoicePanel() {
   const channel = server.channels.find((item) => item.id === channelId);
   const conversation = isCall ? conversationOfGroup(server, channelId) : undefined;
   const self = server.self ? server.users[server.self.userId] : null;
-  const micOff = muted || deafened || serverMuted || noMic;
   const statusText = status === "connected" ? (isCall ? t("voice.panel.callConnected") : t("voice.panel.voiceConnected")) : status === "reconnecting" ? t("voice.panel.reconnecting") : t("voice.panel.connecting");
   const where = isCall ? (conversation?.title ?? t("voice.panel.call")) : (channel?.name ?? t("voice.panel.voiceChannel"));
 
@@ -95,16 +90,8 @@ export function VoicePanel() {
         </Tooltip>
       </div>
       <div className="voice-panel-actions">
-        <Tooltip text={camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn")} side="top">
-          <button className={`voice-action${camera ? " is-on" : ""}`} onClick={() => void toggleCamera()} aria-label={camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn")} aria-pressed={camera}>
-            {camera ? <Camera size={16} /> : <CameraOff size={16} />}
-          </button>
-        </Tooltip>
-        <Tooltip text={screen ? t("voice.controls.stopSharing") : (shareRefusal ? translate(shareRefusal) : t("voice.controls.shareScreen"))} side="top">
-          <button className={`voice-action${screen ? " is-on" : ""}`} disabled={!screen && !!shareRefusal} onClick={() => (screen ? void stopScreen() : void startScreen({ audio: shareSound }))} aria-label={screen ? t("voice.controls.stopSharing") : t("voice.controls.shareScreen")} aria-pressed={!!screen}>
-            {screen ? <MonitorOff size={16} /> : <MonitorUp size={16} />}
-          </button>
-        </Tooltip>
+        <CameraToggle className="voice-action" size={16} />
+        <ScreenToggle className="voice-action" size={16} refusal={shareRefusal} />
       </div>
       <div className="voice-panel-self">
         <span className="grow voice-self-name">
