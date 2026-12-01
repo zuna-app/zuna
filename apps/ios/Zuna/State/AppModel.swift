@@ -301,8 +301,8 @@ final class AppModel {
     @ObservationIgnored var onMessageGone: ((String, String, String) -> Void)?
     /// Called when a server's conversations are up to date: caught up with the server, and no refresh on its way.
     @ObservationIgnored var onCaughtUp: ((String) -> Void)?
-    @ObservationIgnored private var refreshesInFlight: Set<String> = []
-    private var pendingRefreshes: Set<String> = []
+    @ObservationIgnored private var refreshesInFlight: Set<Refresh> = []
+    private var pendingRefreshes: Set<Refresh> = []
     private var nextToast = 1
     @ObservationIgnored private var emotePrefetch: Task<Void, Never>?
     /// By server: the set last fetched ahead, so it's fetched again only when it changes.
@@ -689,12 +689,12 @@ final class AppModel {
                 probeProxy()
             }
         case let .conversations(serverId):
-            refresh("conversations", serverId)
+            refresh(.conversations, serverId)
         case let .read(serverId, groupId, userId, seq):
             readMoved(serverId, groupId: groupId, userId: userId, seq: seq)
         case let .channels(serverId):
-            refresh("conversations", serverId)
-            refresh("voice", serverId)
+            refresh(.conversations, serverId)
+            refresh(.voice, serverId)
         case let .voice(serverId, channelId, userId, deviceId, member):
             servers[serverId]?.voice[deviceId] = member
             if let member { voice.memberChanged(serverId: serverId, member) } else { voice.memberLeft(serverId: serverId, roomId: channelId, userId: userId) }
@@ -708,10 +708,10 @@ final class AppModel {
             servers[serverId]?.calls[groupId] = call
             voice.callChanged(serverId: serverId, groupId: groupId, call: call)
         case let .calls(serverId):
-            refresh("calls", serverId)
+            refresh(.calls, serverId)
         case let .users(serverId):
-            refresh("users", serverId)
-            refresh("conversations", serverId)
+            refresh(.users, serverId)
+            refresh(.conversations, serverId)
         case let .message(serverId, message, isNew, replaces):
             // A message sent to Telegram, under the number Telegram gave it: where it was.
             if let replaces { replace(serverId, replaces, with: message) } else { upsert(serverId, message) }
@@ -737,15 +737,15 @@ final class AppModel {
             servers[serverId]?.entry.name = info.name
             servers[serverId]?.entry.hasIcon = info.hasIcon
         case let .emotes(serverId):
-            refresh("emotes", serverId)
+            refresh(.emotes, serverId)
         case let .sounds(serverId):
-            refresh("sounds", serverId)
+            refresh(.sounds, serverId)
         case let .sound(serverId, channelId, userId, soundId):
             voice.soundPlayed(serverId: serverId, channelId: channelId, userId: userId, soundId: soundId)
         case let .watch(serverId, channelId, watch):
             voice.watchChanged(serverId: serverId, channelId: channelId, watch: watch)
         case let .preferences(serverId):
-            refresh("preferences", serverId)
+            refresh(.preferences, serverId)
         case let .signedOut(serverId, reason):
             voice.serverGone(serverId)
             let name = servers[serverId]?.entry.name
@@ -856,9 +856,16 @@ final class AppModel {
         servers[serverId]?.conversations[index].readBy[userId] = seq
     }
 
+    /// Something the core said changed on a server, which is fetched again once a burst of such events is over.
+    private struct Refresh: Hashable {
+        enum Kind { case conversations, voice, calls, users, emotes, sounds, preferences }
+        let kind: Kind
+        let serverId: String
+    }
+
     /// Coalesces bursts of events into one refresh, like the desktop's `debounced`.
-    private func refresh(_ what: String, _ serverId: String) {
-        let key = "\(what):\(serverId)"
+    private func refresh(_ kind: Refresh.Kind, _ serverId: String) {
+        let key = Refresh(kind: kind, serverId: serverId)
         guard pendingRefreshes.insert(key).inserted else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(60))
@@ -867,46 +874,44 @@ final class AppModel {
             refreshesInFlight.insert(key)
             defer {
                 refreshesInFlight.remove(key)
-                if what == "conversations" { checkCaughtUp(serverId) }
+                if kind == .conversations { checkCaughtUp(serverId) }
             }
             let session = core.session(serverId)
             do {
-                switch what {
-                case "conversations":
+                switch kind {
+                case .conversations:
                     async let conversations = session.getConversations()
                     async let channels = session.getChannels()
                     let (listed, joined) = try await (conversations, channels)
                     servers[serverId]?.conversations = listed
                     servers[serverId]?.channels = joined
                     if serverId == ServerEntry.telegram, servers[serverId] != nil { onTelegramChats?(listed) }
-                case "voice":
+                case .voice:
                     let members = try await session.getVoiceMembers()
                     servers[serverId]?.voice = Dictionary(members.map { ($0.deviceId, $0) }, uniquingKeysWith: { $1 })
-                case "calls":
+                case .calls:
                     async let calls = session.getCalls()
                     async let members = session.getVoiceMembers()
                     let (listed, inRooms) = try await (calls, members)
                     servers[serverId]?.voice = Dictionary(inRooms.map { ($0.deviceId, $0) }, uniquingKeysWith: { $1 })
                     servers[serverId]?.calls = Dictionary(listed.map { ($0.groupId, $0) }, uniquingKeysWith: { $1 })
                     voice.callsChanged(serverId: serverId)
-                case "users":
+                case .users:
                     let users = try await session.getUsers()
                     let me = try await session.getSelf()
                     servers[serverId]?.setUsers(Dictionary(uniqueKeysWithValues: users.map { ($0.id, $0) }))
                     servers[serverId]?.me = me
                     liveStates[serverId]?.forgetPresence()
-                case "emotes":
+                case .emotes:
                     let emotes = try await session.getEmotes()
                     servers[serverId]?.emotes = emotes
                     prefetchEmotesSoon()
-                case "sounds":
+                case .sounds:
                     let sounds = try await session.getSounds()
                     servers[serverId]?.sounds = sounds
-                case "preferences":
+                case .preferences:
                     let prefs = try await session.getPreferences()
                     servers[serverId]?.prefs = prefs
-                default:
-                    break
                 }
             } catch {
                 // The server may have just been removed.
@@ -916,7 +921,7 @@ final class AppModel {
 
     /// Tells `onCaughtUp` once a server's conversations reflect everything it said, and not before.
     private func checkCaughtUp(_ serverId: String) {
-        let key = "conversations:\(serverId)"
+        let key = Refresh(kind: .conversations, serverId: serverId)
         guard servers[serverId]?.connection == .online, !pendingRefreshes.contains(key), !refreshesInFlight.contains(key) else { return }
         onCaughtUp?(serverId)
     }
