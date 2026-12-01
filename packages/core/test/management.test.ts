@@ -1,6 +1,7 @@
 // What a person changes of their account, their groups and their server, end to end through a
 // real server, in the ways the other tests don't take: pictures added without a type and taken
-// away, the export naming each kind of chat as this device does, roles and members an admin
+// away, a profile changed again before the server's word of the first change came back, the
+// export naming each kind of chat as this device does, roles and members an admin
 // can't change, verification asked of someone unknown or compared against the wrong thing, and
 // an admin's roles, icon and open sign-ups.
 
@@ -41,6 +42,27 @@ describe("a person's own picture and devices", () => {
     await alice.session.updateProfile({}, null);
     await waitFor(() => bob.session.getUsers().find((user) => user.id === alice.userId)?.avatar === null, "bob to see it gone");
     expect(bob.session.getUsers().find((user) => user.id === alice.userId)?.bio).toBe("hello");
+  });
+
+  it("starts a change from what was just saved, before the server's word of it comes back", async () => {
+    const aliceOf = (app: TestApp) => app.session.getUsers().find((user) => user.id === alice.userId)!;
+    const name = aliceOf(alice).displayName;
+    // Alice's own word of her profile held back, as on a slow connection.
+    const session = alice.session as unknown as { onFrame(frame: { t: string }): void };
+    const onFrame = session.onFrame.bind(session);
+    const held: { t: string }[] = [];
+    session.onFrame = (frame) => void (frame.t === "user" ? held.push(frame) : onFrame(frame));
+    try {
+      await alice.session.updateProfile({ bio: "saved first" });
+      await alice.session.updateProfile({ displayName: "Alice A." });
+    } finally {
+      delete (session as { onFrame?: unknown }).onFrame;
+      for (const frame of held) onFrame(frame);
+    }
+    await waitFor(() => aliceOf(bob).displayName === "Alice A.", "bob to see the name");
+    expect(aliceOf(bob).bio).toBe("saved first");
+    await alice.session.updateProfile({ displayName: name });
+    await waitFor(() => aliceOf(bob).displayName === name, "bob to see the name as it was");
   });
 
   it("asks nothing of a device it doesn't know that someone says wasn't theirs", async () => {

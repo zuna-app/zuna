@@ -7,6 +7,7 @@ import { safetyEmoji, sealHistoryGrant, sealProfile, signProfileAtGeneration, ve
 import type { Link } from "../generations";
 import { equalBytes, fromBase64, toBase64 } from "../encoding";
 import { describeExport } from "../export";
+import { parseProfile } from "../validate";
 import type { AvatarRef, DeviceView, GroupRole, Profile, SafetyCheck, ServerDataExport } from "../types";
 import { PROFILE_AGAIN, rotationTiming, type GroupMeta, emptyProfile } from "./shared";
 import { SessionSending } from "./sending";
@@ -27,6 +28,16 @@ export abstract class SessionManagement extends SessionSending {
       avatarFile = null;
     }
     await this.putProfile(profile, avatarFile);
+    // Held as saved before the server's word of it comes back, as every other device opens it: a change made
+    // straight after, as a picture after a bio, starts from it, or puts the older profile back.
+    const held = this.users.get(this.account.userId);
+    const saved = parseProfile(JSON.parse(JSON.stringify(profile)));
+    if (held && !held.deleted && saved) {
+      const user = { ...held, profile: saved };
+      this.users.set(user.id, user);
+      this.persistUser(user);
+      this.emit({ type: "users", serverId: this.serverId });
+    }
   }
 
   protected async putProfile(profile: Profile, avatarFile: string | null | undefined): Promise<void> {
