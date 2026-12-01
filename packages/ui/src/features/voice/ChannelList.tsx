@@ -8,6 +8,8 @@ import { muteEntries } from "@/lib/mute";
 import { activeServerNow, activeServerOf, useActiveField, useApp } from "@/state/store";
 import { useShallow } from "zustand/react/shallow";
 import { selfIsSpeaking, useVoice } from "@/voice/store";
+import { isServerAdmin } from "@/lib/roles";
+import { countBadge } from "@/lib/format";
 
 const COLLAPSED_KEY = "zuna-collapsed-categories";
 
@@ -141,7 +143,7 @@ function ChannelRow({ channel, onMenu, canEdit }: { channel: ChannelView; onMenu
         )}
         {mentions > 0 && (
           <span className="channel-mentions" aria-label={t("channels.mentions", { count: mentions })}>
-            {mentions > 99 ? "99+" : mentions}
+            {countBadge(mentions)}
           </span>
         )}
       </button>
@@ -175,7 +177,7 @@ export function ChannelSections({ query }: { query: string }) {
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const dragged = useRef(false);
 
-  const isAdmin = role === "owner" || role === "admin";
+  const isAdmin = isServerAdmin(role);
   const needle = query.trim().toLowerCase();
   const ordered = useMemo(() => {
     if (!dragOrder) return channels;

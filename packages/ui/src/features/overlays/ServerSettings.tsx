@@ -13,6 +13,7 @@ import { ServerSoundboardSection } from "@/features/voice/Soundboard";
 import { useActiveServer, useApp } from "@/state/store";
 import { InvitePanel } from "./Overlays";
 import { SettingRow, SettingsFrame } from "./Settings";
+import { isServerAdmin } from "@/lib/roles";
 
 function OverviewSection() {
   const server = useActiveServer();
@@ -524,7 +525,7 @@ function DeleteAccountSection({ onClose }: { onClose: () => void }) {
 
 export function ServerSettings({ initialSection, onClose }: { initialSection?: string; onClose: () => void }) {
   const server = useActiveServer();
-  const isAdmin = server?.self?.role === "owner" || server?.self?.role === "admin";
+  const isAdmin = isServerAdmin(server?.self?.role);
   // For whoever may make a bot, and whoever has one already.
   const hasBots = isAdmin || !!server?.info?.allow_member_bots || Object.values(server?.users ?? {}).some((user) => user.bot?.ownerId === server?.self?.userId && !user.deleted);
   const [section, setSection] = useState(initialSection ?? (isAdmin ? "overview" : "leave"));

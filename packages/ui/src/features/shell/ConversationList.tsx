@@ -32,13 +32,14 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Avatar, BotBadge, ConnectionStatus, PopupMenu, Tooltip, TypingDots, useContextMenu, type MenuEntry } from "@/components/ui";
 import { refocusComposer } from "@/lib/focus";
 import { timerText } from "@/lib/disappearing";
-import { formatListTime } from "@/lib/format";
+import { countBadge, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { motionReduced } from "@/lib/motion";
 import { muteEntries } from "@/lib/mute";
 import { ReadTicks, readUpToOf } from "@/features/chat/MessageDetails";
 import { ChannelSections } from "@/features/voice/ChannelList";
 import { findConversation, useActiveServer, useApp } from "@/state/store";
+import { isServerAdmin } from "@/lib/roles";
 
 type Filter = "all" | "channels" | "people" | "bots" | "groups" | "unread";
 
@@ -168,7 +169,7 @@ const ConversationRow = memo(function ConversationRow({
               <AtSign size={12} strokeWidth={2.4} />
             </span>
           )}
-          {item.unread > 0 && <span className={`conv-badge${item.muted ? " is-muted" : ""}`}>{item.unread > 99 ? "99+" : item.unread}</span>}
+          {item.unread > 0 && <span className={`conv-badge${item.muted ? " is-muted" : ""}`}>{countBadge(item.unread)}</span>}
           {item.unread === 0 && item.markedUnread && <span className={`conv-badge${item.muted ? " is-muted" : ""}`} aria-label={t("conversations.markedUnread")} />}
         </span>
       </span>
@@ -224,7 +225,7 @@ export function ConversationList() {
   const conversations = server?.conversations ?? [];
   const users = server?.users ?? {};
   const selfId = server?.self?.userId ?? "";
-  const isAdmin = server?.self?.role === "owner" || server?.self?.role === "admin";
+  const isAdmin = isServerAdmin(server?.self?.role);
 
   // Message search runs against the encrypted index on this device.
   const [messageHits, setMessageHits] = useState<SearchResult[]>([]);

@@ -19,6 +19,7 @@ import { BotBadge } from "@/components/ui";
 import { MessageList } from "./MessageList";
 import { SidePanel } from "./SidePanel";
 import { t, tx } from "@/lib/i18n";
+import { isServerAdmin } from "@/lib/roles";
 
 const MEMBERS_KEY = "zuna-member-list";
 
@@ -248,7 +249,7 @@ function ChannelWelcome({ conversation, voice }: { conversation: ConversationVie
   const role = useActiveField((server) => server.self?.role, undefined);
   const adminOnly = useActiveField((server) => !!server.channels.find((channel) => channel.id === conversation.groupId)?.adminOnly, false);
   const setOverlay = useApp((state) => state.setOverlay);
-  const isAdmin = role === "owner" || role === "admin";
+  const isAdmin = isServerAdmin(role);
   return (
     <div className="channel-welcome">
       <span className="channel-welcome-icon">{voice ? <Volume2 size={40} /> : <Hash size={44} />}</span>

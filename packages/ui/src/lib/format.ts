@@ -122,6 +122,9 @@ export function formatBytes(bytes: number): string {
   return t(units[unit]!, { size: value >= 100 ? Math.round(value) : value.toFixed(1) });
 }
 
+/** A count on a badge, which stops at 99+. */
+export const countBadge = (count: number): string | number => (count > 99 ? "99+" : count);
+
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   const minutes = Math.floor(total / 60);

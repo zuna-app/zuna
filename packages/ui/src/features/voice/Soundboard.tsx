@@ -13,6 +13,7 @@ import { t } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
 import { playClip } from "@/voice/sounds";
 import { useVoice } from "@/voice/store";
+import { isServerAdmin } from "@/lib/roles";
 
 /**
  * What someone picked, as the core makes a sound from: WAV in one channel at 48 kHz, of
@@ -65,7 +66,7 @@ function SoundboardPanel({ anchor, roomSounds, onClose }: { anchor: DOMRect; roo
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: anchor.left, top: anchor.top });
   const sounds = server?.sounds ?? [];
-  const isAdmin = server?.self?.role === "owner" || server?.self?.role === "admin";
+  const isAdmin = isServerAdmin(server?.self?.role);
   useReturnFocus();
 
   useLayoutEffect(() => {

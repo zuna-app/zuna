@@ -6,6 +6,7 @@ import { Avatar, Tooltip } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { countedUnread, useApp } from "@/state/store";
 import { selfIsSpeaking, useVoice } from "@/voice/store";
+import { countBadge } from "@/lib/format";
 
 const ServerButton = memo(function ServerButton({ serverId, dragged }: { serverId: string; dragged: RefObject<boolean> }) {
   const select = useApp((state) => state.selectServer);
@@ -32,7 +33,7 @@ const ServerButton = memo(function ServerButton({ serverId, dragged }: { serverI
           <Avatar name={entry.name} seed={entry.url} size={42} rounded serverId={serverId} imageUrl={entry.hasIcon ? `${entry.url}/api/icon` : null} />
         </button>
       </Tooltip>
-      {!active && unread > 0 && <span className="rail-badge">{unread > 99 ? "99+" : unread}</span>}
+      {!active && unread > 0 && <span className="rail-badge">{countBadge(unread)}</span>}
     </div>
   );
 });

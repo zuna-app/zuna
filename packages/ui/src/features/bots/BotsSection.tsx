@@ -11,6 +11,7 @@ import { mark, t, tx, type MessageKey } from "@/lib/i18n";
 import { prepareAvatar } from "@/lib/media";
 import { useActiveServer, useApp } from "@/state/store";
 import { SettingRow } from "@/features/overlays/Settings";
+import { isServerAdmin } from "@/lib/roles";
 
 const ADD_LABELS: Record<BotAdd, MessageKey> = {
   owner: mark("bots.add.owner"),
@@ -123,7 +124,7 @@ function BotSettings({ bot, onChanged, onLink, onClose }: { bot: BotView; onChan
   const fileInput = useRef<HTMLInputElement>(null);
   if (!server) return null;
   const own = bot.ownerId === server.self?.userId;
-  const isAdmin = server.self?.role === "owner" || server.self?.role === "admin";
+  const isAdmin = isServerAdmin(server.self?.role);
   // A bot is never one of the server's admins, so admin-only channels aren't for it.
   const textChannels = server.channels.filter((channel) => channel.type === "text" && !channel.unreadable && !channel.adminOnly);
   const change = (changes: Parameters<ReturnType<typeof session>["updateBot"]>[1]) => void run(async () => {
@@ -278,7 +279,7 @@ export function BotsSection() {
   useEffect(load, [load, known]);
   if (!server) return null;
   const selfId = server.self?.userId;
-  const isAdmin = server.self?.role === "owner" || server.self?.role === "admin";
+  const isAdmin = isServerAdmin(server.self?.role);
   const mayMake = isAdmin || !!server.info?.allow_member_bots;
   const mine = (bots ?? []).filter((bot) => bot.ownerId === selfId).length;
   const most = server.info?.max_bots ?? 5;

@@ -40,6 +40,7 @@ import { REPORT_REASON_LABELS } from "@/lib/report";
 import { useActiveServer, useApp } from "@/state/store";
 import { SharedMediaContent, SharedMediaRows, sharedTitle } from "./SharedMedia";
 import { t } from "@/lib/i18n";
+import { isServerAdmin } from "@/lib/roles";
 
 export function SidePanel({ conversation }: { conversation: ConversationView }) {
   const panel = useApp((state) => state.panel);
@@ -321,7 +322,7 @@ function ChannelInfo({ conversation }: { conversation: ConversationView }) {
   const session = useApp((state) => state.session);
   const setOverlay = useApp((state) => state.setOverlay);
   const [muteMenu, setMuteMenu] = useState<{ x: number; y: number } | null>(null);
-  const isAdmin = server?.self?.role === "owner" || server?.self?.role === "admin";
+  const isAdmin = isServerAdmin(server?.self?.role);
   const adminOnly = !!server?.channels.find((channel) => channel.id === conversation.groupId)?.adminOnly;
   return (
     <div className="side-body">

@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
 import { bitrateName, heightName, rateName, SCREEN_BITRATES, SCREEN_HEIGHTS, SCREEN_LIMIT_BITRATES, SCREEN_RATES, screenLimitsText, VOICE_DEFAULTS } from "@/voice/settings";
 import { useVoice } from "@/voice/store";
+import { isServerAdmin } from "@/lib/roles";
 
 /**
  * A choice among numbers, with those a server's limit rules out shown as unavailable. Extras
@@ -77,7 +78,7 @@ export function ScreenSettingsSection() {
   const rules = server?.info?.screen_share;
   const role = server?.self?.role;
   const shown = rules ?? DEFAULT_SCREEN_RULES;
-  const exempt = shown.admins_exempt && (role === "owner" || role === "admin");
+  const exempt = shown.admins_exempt && isServerAdmin(role);
   const limit = (value: number) => (exempt ? 0 : value);
   const automatic = screenTerms({ height: settings.screenHeight, fps: settings.screenFps, kbps: null }, rules, role).kbps;
   const limits = screenLimitsText(rules, role);

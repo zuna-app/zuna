@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Virtuoso, type IndexLocationWithAlign, type VirtuosoHandle } from "react-virtuoso";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Spinner } from "@/components/ui";
-import { formatDate, formatDaySeparator, formatTime, sameDay } from "@/lib/format";
+import { countBadge, formatDate, formatDaySeparator, formatTime, sameDay } from "@/lib/format";
 import { motionReduced } from "@/lib/motion";
 import { activeServerNow, isUnread, useActiveField, useApp } from "@/state/store";
 import { MessageItem } from "./MessageItem";
@@ -148,7 +148,7 @@ function MentionButton({ conversation, groupId, hidden, raised }: { conversation
   return (
     <button className={`to-bottom to-mention${raised ? " is-raised" : ""}`} onClick={go} aria-label={t("chat.nextMention", { count: mentions.length })}>
       <AtSign size={21} strokeWidth={1.7} />
-      <span className="to-bottom-badge">{mentions.length > 99 ? "99+" : mentions.length}</span>
+      <span className="to-bottom-badge">{countBadge(mentions.length)}</span>
     </button>
   );
 }
@@ -623,8 +623,8 @@ export function MessageList({
             <span className="truncate">
               {unreadBelow > 0
                 ? firstUnreadAt
-                  ? t("chat.newMessagesSince", { count: unreadBelow > 99 ? "99+" : unreadBelow, time: formatTime(firstUnreadAt) })
-                  : t("chat.newMessages", { count: unreadBelow > 99 ? "99+" : unreadBelow })
+                  ? t("chat.newMessagesSince", { count: countBadge(unreadBelow), time: formatTime(firstUnreadAt) })
+                  : t("chat.newMessages", { count: countBadge(unreadBelow) })
                 : t("chat.viewingOlder")}
             </span>
             <span className="jump-present-go">
@@ -634,7 +634,7 @@ export function MessageList({
         ) : (
           <button className="to-bottom" onClick={scrollToBottom} aria-label={t("chat.toNewest")}>
             <ChevronDown size={30} strokeWidth={1.5} />
-            {unreadBelow > 0 && <span className="to-bottom-badge">{unreadBelow > 99 ? "99+" : unreadBelow}</span>}
+            {unreadBelow > 0 && <span className="to-bottom-badge">{countBadge(unreadBelow)}</span>}
           </button>
         ))}
     </div>

@@ -5,6 +5,7 @@ import type { Role, ScreenRules } from "@zuna/core";
 import { SCREEN_DEFAULT_FPS } from "@zuna/core/voice";
 import { keepKnown, readSaved } from "@/lib/saved";
 import { mark, t, type MessageKey } from "@/lib/i18n";
+import { isServerAdmin } from "@/lib/roles";
 
 export type NoiseSuppression = "zuna" | "standard" | "off";
 
@@ -95,7 +96,7 @@ export const bitrateName = (kbps: number): string => (kbps >= 1000 ? `${kbps / 1
 
 /** What a server holds someone's shares to, in words, or null if it doesn't. */
 export function screenLimitsText(rules: ScreenRules | undefined, role: Role | undefined): string | null {
-  if (!rules || (rules.admins_exempt && (role === "owner" || role === "admin"))) return null;
+  if (!rules || (rules.admins_exempt && isServerAdmin(role))) return null;
   const limits = [rules.max_height > 0 && heightName(rules.max_height), rules.max_fps > 0 && rateName(rules.max_fps), rules.max_kbps > 0 && bitrateName(rules.max_kbps)].filter(Boolean);
   return limits.length ? t("voice.screen.serverLimits", { limits: limits.join(", ") }) : null;
 }
