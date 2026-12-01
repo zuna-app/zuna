@@ -133,9 +133,7 @@ struct ProfileView: View {
             guard let item else { return }
             photo = nil
             run {
-                guard let media = try await item.loadTransferable(type: PickedMedia.self) else { return }
-                let url = media.url
-                let file = try await Task.detached(priority: .userInitiated) { try OutgoingFiles.avatar(from: url) }.value
+                guard let file = try await item.avatarFile() else { return }
                 try await model.core.session(serverId).updateProfile(ProfileChanges(), avatar: .set(file))
             }
         }

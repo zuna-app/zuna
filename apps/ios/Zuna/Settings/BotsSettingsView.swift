@@ -335,9 +335,7 @@ struct BotDetailView: View {
             guard let item else { return }
             picture = nil
             model.run {
-                guard let media = try await item.loadTransferable(type: PickedMedia.self) else { return }
-                let url = media.url
-                let file = try await Task.detached(priority: .userInitiated) { try OutgoingFiles.avatar(from: url) }.value
+                guard let file = try await item.avatarFile() else { return }
                 try await model.core.session(serverId).updateBotProfile(botId, ProfileChanges(), avatar: .set(file))
                 model.toast(t(Self.sent))
             }
