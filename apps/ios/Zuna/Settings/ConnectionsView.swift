@@ -88,16 +88,6 @@ struct ConnectionsView: View {
         .background(Theme.bg0)
         .navigationTitle(t("settings.connections.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            SettingsView.signOutWarning(leaving.flatMap { model.servers[$0]?.entry.name } ?? ""),
-            isPresented: $leaving.isPresent(),
-            titleVisibility: .visible,
-            presenting: leaving
-        ) { serverId in
-            Button(t("settings.signOut.confirm"), role: .destructive) {
-                Task { await model.signOut(serverId) }
-            }
-        }
         .fileImporter(isPresented: $choosingBackup, allowedContentTypes: [.data]) { result in
             if case let .success(url) = result { model.pickedBackup = url }
         }
@@ -114,27 +104,7 @@ struct ConnectionsView: View {
             BackupSheet(kind: kind)
                 .presentationBackground(Theme.bg1)
         }
-        .confirmationDialog(
-            t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
-            isPresented: $removingArchive.isPresent(),
-            titleVisibility: .visible,
-            presenting: removingArchive
-        ) { id in
-            Button(t("backups.remove"), role: .destructive) {
-                Task { await model.removeArchive(id) }
-            }
-        } message: { _ in
-            Text(t("backups.removeText"))
-        }
-        .confirmationDialog(
-            t("telegram.unlink.confirm"),
-            isPresented: $unlinking,
-            titleVisibility: .visible
-        ) {
-            Button(t("telegram.unlink.action"), role: .destructive) {
-                Task { await model.unlinkTelegram() }
-            }
-        }
+        .modifier(LeavingConfirmations(signingOut: $leaving, removingArchive: $removingArchive, unlinkingTelegram: $unlinking))
     }
 
     /// A server: its icon, its name, its address on one line, its version or how its connection
@@ -282,5 +252,49 @@ struct ConnectionsView: View {
     private var problem: String? {
         guard model.telegram != nil, case let .failed(reason)? = model.telegramLink else { return nil }
         return reason
+    }
+}
+
+/// Asking before signing out of a server, removing an opened backup or unlinking the Telegram
+/// account, the same wherever servers are listed: the list of servers and Connections.
+struct LeavingConfirmations: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var signingOut: String?
+    @Binding var removingArchive: String?
+    @Binding var unlinkingTelegram: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                SettingsView.signOutWarning(signingOut.flatMap { model.servers[$0]?.entry.name } ?? ""),
+                isPresented: $signingOut.isPresent(),
+                titleVisibility: .visible,
+                presenting: signingOut
+            ) { serverId in
+                Button(t("settings.signOut.confirm"), role: .destructive) {
+                    Task { await model.signOut(serverId) }
+                }
+            }
+            .confirmationDialog(
+                t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
+                isPresented: $removingArchive.isPresent(),
+                titleVisibility: .visible,
+                presenting: removingArchive
+            ) { id in
+                Button(t("backups.remove"), role: .destructive) {
+                    Task { await model.removeArchive(id) }
+                }
+            } message: { _ in
+                Text(t("backups.removeText"))
+            }
+            .confirmationDialog(
+                t("telegram.unlink.confirm"),
+                isPresented: $unlinkingTelegram,
+                titleVisibility: .visible
+            ) {
+                Button(t("telegram.unlink.action"), role: .destructive) {
+                    Task { await model.unlinkTelegram() }
+                }
+            }
     }
 }

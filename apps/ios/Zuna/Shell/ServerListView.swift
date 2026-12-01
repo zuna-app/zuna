@@ -134,37 +134,7 @@ struct ServerListView: View {
             }
         }
         .sheet(item: Binding(get: { inviting.map(SheetServer.init) }, set: { inviting = $0?.id })) { InviteSheet(serverId: $0.id) }
-        .confirmationDialog(
-            SettingsView.signOutWarning(signingOut.flatMap { model.servers[$0]?.entry.name } ?? ""),
-            isPresented: $signingOut.isPresent(),
-            titleVisibility: .visible,
-            presenting: signingOut
-        ) { serverId in
-            Button(t("settings.signOut.confirm"), role: .destructive) {
-                Task { await model.signOut(serverId) }
-            }
-        }
-        .confirmationDialog(
-            t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
-            isPresented: $removingArchive.isPresent(),
-            titleVisibility: .visible,
-            presenting: removingArchive
-        ) { id in
-            Button(t("backups.remove"), role: .destructive) {
-                Task { await model.removeArchive(id) }
-            }
-        } message: { _ in
-            Text(t("backups.removeText"))
-        }
-        .confirmationDialog(
-            t("telegram.unlink.confirm"),
-            isPresented: $unlinkingTelegram,
-            titleVisibility: .visible
-        ) {
-            Button(t("telegram.unlink.action"), role: .destructive) {
-                Task { await model.unlinkTelegram() }
-            }
-        }
+        .modifier(LeavingConfirmations(signingOut: $signingOut, removingArchive: $removingArchive, unlinkingTelegram: $unlinkingTelegram))
         .accessibilityIdentifier(A11y.Servers.list)
     }
 
