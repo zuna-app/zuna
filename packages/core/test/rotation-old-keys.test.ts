@@ -9,7 +9,7 @@ import { createCertificate, newDeviceKey, newLastingKey, sealVaultCore, sealVaul
 import { toBase64, utf8 } from "../src/encoding";
 import { buildLink, hash, keyCommitment, rootHash, sealBundle, signSealProof, slotsHash, verifyLink } from "../src/generations";
 import { joinManifestParts, manifestParts, readManifestPart, type TrustManifest } from "../src/manifest";
-import { TestApp, sleep, waitFor, sendKeyOf } from "./helpers";
+import { TestApp, atOneEpoch, sleep, waitFor, sendKeyOf } from "./helpers";
 import { appendToLog, b64, entryOf, useLogDatabase } from "./log-setup";
 import {
   server,
@@ -302,6 +302,8 @@ describe("someone holding old keys, with the server's help", () => {
     const oldSecret = sessionOf(dave).account.core.identitySecret.slice();
     await dave.session.rotate();
     await waitFor(() => sessionOf(alice).headGeneration(dave.userId) === 1, "alice to follow");
+    // Dave's app renews his leaf a moment after the rotation, which would leave the ghost's join behind.
+    await waitFor(() => !sessionOf(dave).leafIsBehind(groupId) && atOneEpoch(groupId, alice, dave), "dave's leaf to be renewed");
 
     // A ghost with a certificate signed by the old key, as someone holding it could make.
     const keys = wasm.signingKeygen();
