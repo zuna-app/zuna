@@ -864,9 +864,8 @@ export abstract class SessionSending extends SessionConversations {
     return true;
   }
 
-  /** How many tokens of a size this device may spend. */
-  protected tokenCount(size: TokenSize): number {
-    const periods = this.tokenPeriods();
+  /** How many tokens of a size this device may spend: of the periods it holds both sizes' keys for, unless given them. */
+  protected tokenCount(size: TokenSize, periods = this.tokenPeriods()): number {
     if (periods.length === 0) return 0;
     return this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tokens WHERE size = ? AND period IN (${periods.map(() => "?").join(", ")})`, [size, ...periods])?.n ?? 0;
   }
@@ -931,11 +930,14 @@ export abstract class SessionSending extends SessionConversations {
    */
   protected topUpTokensSoon(now = false): void {
     if (this.stopped || this.tokenTopUp) return;
-    const { period } = this.heldTokenKeys();
-    const behind = period === null || this.tokenPeriod() > period;
-    const low = TOKEN_SIZES.filter((size) => this.tokenCount(size) < TOKEN_LOW[size]);
+    // Read once: each read opens the keys kept, and this runs with everything sealed that's sent.
+    const held = this.heldTokenKeys();
+    const periods = this.tokenPeriods(held);
+    const behind = held.period === null || this.tokenPeriod() > held.period;
+    const counts = new Map(TOKEN_SIZES.map((size) => [size, this.tokenCount(size, periods)]));
+    const low = TOKEN_SIZES.filter((size) => counts.get(size)! < TOKEN_LOW[size]);
     if (low.length === 0 && !behind) return;
-    const soon = now && (behind || low.some((size) => this.tokenCount(size) === 0));
+    const soon = now && (behind || low.some((size) => counts.get(size) === 0));
     const [least, most] = tokenTiming.topUpMs;
     this.tokenTopUp = setTimeout(
       () => {
