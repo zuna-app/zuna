@@ -63,6 +63,23 @@ export function fromHex(text: string): Uint8Array {
   return bytes;
 }
 
+let crcTable: Uint32Array | null = null;
+
+/** CRC-32 as gzip and PNG have it: IEEE 802.3's, reflected, and inverted at both ends. */
+export function crc32(data: Uint8Array, start = 0, end = data.length): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = start; i < end; i++) crc = crcTable[(crc ^ data[i]!) & 0xff]! ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 export function concat(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let offset = 0;

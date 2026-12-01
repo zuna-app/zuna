@@ -14,12 +14,12 @@ import {
 import { serverAddress, Api, ApiError } from "./api";
 import { coreFromJson, coreToJson, randomId } from "./crypto";
 import type { RotationPlan } from "./generations";
-import { equalBytes, fromBase64, fromUtf8, toBase64, utf8 } from "./encoding";
+import { equalBytes, fromBase64, fromUtf8, toBase64, toHex, utf8 } from "./encoding";
 import { migrate, type DbProvider, type LocalDb, type SqlValue } from "./db";
 import type { FileAdapter } from "./files";
 import { findLink, makeLinkPreview, makeVideoPreview, type WebAdapter } from "./links";
 import { ServerSession } from "./session";
-import { BACKUP, backupId, writeBackup } from "./backup/export";
+import { BACKUP, writeBackup } from "./backup/export";
 import { BackupReader, newBackupKey, type BackupSecret, type ByteSource } from "./backup/format";
 import { ArchiveSeal, importBackup, type ArchiveMeta } from "./archive/import";
 import { ArchiveSession } from "./archive/session";
@@ -686,7 +686,7 @@ export class ZunaClient {
     this.backupJobs.set(options.job, job);
     try {
       const sink = await files.sink("zunabackup", "application/octet-stream");
-      const result = await writeBackup(source, sink, secret, backupId(wasm.randomBytes(16)), {
+      const result = await writeBackup(source, sink, secret, toHex(wasm.randomBytes(16)), {
         files: options.files,
         app: options.app,
         cancelled: () => job.cancelled,

@@ -4,6 +4,7 @@
 // through the checks here, held to its kind, a length and a range, and anything else is left out.
 
 import type { Attachment, AvatarRef, ConversationView, GroupMemberView, MessageButton, MessageView, ReactionView, ReplyPreview, SystemEvent, UserView } from "../types";
+import { fromBase64, toBase64 } from "../encoding";
 import type { TdObject } from "./engine";
 import { toMarkup, type TdEntity } from "./markup";
 import { t } from "../i18n";
@@ -161,16 +162,10 @@ export function avatarOf(photo: unknown): AvatarRef | null {
 
 function bytesOf(base64: string): Uint8Array | null {
   try {
-    return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    return fromBase64(base64);
   } catch {
     return null;
   }
-}
-
-function base64Of(bytes: Uint8Array): string {
-  let text = "";
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text);
 }
 
 /** A voice message's loudness, as Telegram packs it, five bits a bar, as the app's: a byte a bar. */
@@ -185,7 +180,7 @@ export function waveformFromTelegram(packed: string): string | undefined {
     const pair = bytes[bit >> 3]! | ((bytes[(bit >> 3) + 1] ?? 0) << 8);
     bars[index] = Math.round((((pair >> (bit & 7)) & 31) * 255) / 31);
   }
-  return base64Of(bars);
+  return toBase64(bars);
 }
 
 /** The app's waveform, a byte a bar, as Telegram's: a hundred bars of five bits each. */
@@ -200,7 +195,7 @@ export function waveformToTelegram(bars: string | undefined): string {
     packed[bit >> 3] = (packed[bit >> 3]! | (value << (bit & 7))) & 0xff;
     packed[(bit >> 3) + 1] = (packed[(bit >> 3) + 1]! | (value >> (8 - (bit & 7)))) & 0xff;
   }
-  return base64Of(packed.subarray(0, Math.ceil((count * 5) / 8)));
+  return toBase64(packed.subarray(0, Math.ceil((count * 5) / 8)));
 }
 
 /** An attachment for one of TDLib's files, with what else is known of it. */

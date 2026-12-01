@@ -72,7 +72,6 @@ export class BackupCancelled extends Error {
 }
 
 /** A backup's own random ID, as `meta` carries it. */
-export const backupId = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /**
  * Writes one server's backup to `sink`, which it finishes, or aborts on any failure or a cancel.

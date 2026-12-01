@@ -8,6 +8,8 @@
 // or I-DATA and no zero checksum; there's one path, no congestion window and no shutdown of its
 // own. Nothing in a packet is trusted but to carry the messages, which are sealed above it.
 
+import { concat, toHex } from "../../encoding";
+
 export interface SctpOptions {
   /** One SCTP packet to give the other side. */
   send: (packet: Uint8Array) => void;
@@ -384,7 +386,7 @@ export class SctpAssociation {
     const handle = new Uint8Array(8);
     viewOf(handle).setUint32(0, random32());
     viewOf(handle).setUint32(4, random32());
-    this.cookies.set(keyOf(handle), { ...cookie, handle });
+    this.cookies.set(toHex(handle), { ...cookie, handle });
     if (this.cookies.size > MOST_COOKIES) this.cookies.delete(this.cookies.keys().next().value!);
     return handle;
   }
@@ -411,7 +413,7 @@ export class SctpAssociation {
    * cookie says and answer COOKIE-ACK; C, a stale cookie, and anything else are dropped.
    */
   private heardCookieEcho(packet: Uint8Array, tag: number, chunk: Chunk, heard: Heard): boolean {
-    const cookie = this.cookies.get(keyOf(packet.subarray(chunk.start, chunk.end)));
+    const cookie = this.cookies.get(toHex(packet.subarray(chunk.start, chunk.end)));
     if (!cookie || cookie.local !== tag) return false;
     const localMatches = cookie.local === this.localTag;
     if (this.state === "closed" || this.state === "cookie-wait") {
@@ -521,7 +523,7 @@ export class SctpAssociation {
       if (at === last) break;
     }
     // Pieces that don't agree on whose they are make no message, and only a broken peer sends them.
-    if (agree) this.whole(head, concat(parts), heard);
+    if (agree) this.whole(head, concat(...parts), heard);
   }
 
   /** A whole message: delivered now if it's unordered or next on its stream, else held for those before it. */
@@ -742,8 +744,6 @@ const viewOf = (bytes: Uint8Array): DataView => new DataView(bytes.buffer, bytes
 /** A chunk's length with the padding that takes it to a multiple of 4. */
 const padded = (length: number): number => (length + 3) & ~3;
 
-const keyOf = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 /**
  * A random 32-bit number, for tags, TSNs and cookies' handles. They guard nothing secret: the
  * packets travel inside Telegram's own connections between the two accounts, and what they carry
@@ -757,16 +757,6 @@ function newTag(other: number): number {
     const tag = random32();
     if (tag !== 0 && tag !== other) return tag;
   }
-}
-
-function concat(parts: Uint8Array[]): Uint8Array {
-  const whole = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    whole.set(part, at);
-    at += part.length;
-  }
-  return whole;
 }
 
 /** The chunks of a packet, or null if one runs past its end. The last may leave out its padding. */

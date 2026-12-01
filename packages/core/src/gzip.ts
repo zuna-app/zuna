@@ -6,25 +6,10 @@
 // stops at the size it's given before it holds a byte more, so that a few bytes that inflate to
 // gigabytes cost nothing.
 
+import { crc32 } from "./encoding";
+
 /** The most a stored block holds (RFC 1951, 3.2.4). */
 const STORED_MOST = 65_535;
-
-let crcTable: Uint32Array | null = null;
-
-/** CRC-32 as gzip has it: IEEE 802.3's, reflected, and inverted at both ends. */
-function crc32(data: Uint8Array, start = 0, end = data.length): number {
-  if (!crcTable) {
-    crcTable = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      crcTable[n] = c >>> 0;
-    }
-  }
-  let crc = 0xffffffff;
-  for (let i = start; i < end; i++) crc = crcTable[(crc ^ data[i]!) & 0xff]! ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
 
 function writeU32le(out: Uint8Array, at: number, value: number): void {
   out[at] = value & 0xff;
