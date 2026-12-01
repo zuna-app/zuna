@@ -40,20 +40,12 @@ enum FilePreview {
     }
 
     static func show(_ url: URL) {
-        guard source == nil, let top = topViewController() else { return }
+        guard source == nil, let top = UIApplication.shared.topViewController else { return }
         let source = Source(url: url)
         self.source = source
         let controller = QLPreviewController()
         controller.dataSource = source
         controller.delegate = source
         top.present(controller, animated: true)
-    }
-
-    private static func topViewController() -> UIViewController? {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        return top
     }
 }

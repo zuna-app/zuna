@@ -194,10 +194,7 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
 
     /// Where only some photos are shared, lets the person change which.
     func manage() {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        if let top { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top) }
+        if let top = UIApplication.shared.topViewController { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top) }
     }
 
     private static var mediaOptions: PHFetchOptions {

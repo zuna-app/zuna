@@ -27,8 +27,7 @@ final class NewDeviceWindow {
 
     func show(_ shown: Bool, model: AppModel) {
         if shown, window == nil {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
+            guard let scene = UIApplication.shared.shownScene else { return }
             let window = UIWindow(windowScene: scene)
             // Over the app's sheets and its own alerts.
             window.windowLevel = .alert + 1

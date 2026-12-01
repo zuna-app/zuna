@@ -66,7 +66,7 @@ final class PhotoViewer: UIViewController, UIPageViewControllerDataSource, UIPag
     /// Another tap as it comes up does nothing, so there's one viewer to close.
     static func show(_ items: [Item], at index: Int) {
         if let shown, shown.presentingViewController != nil { return }
-        guard items.indices.contains(index), let top = topViewController() else { return }
+        guard items.indices.contains(index), let top = UIApplication.shared.topViewController else { return }
         let viewer = PhotoViewer(items: items, index: index)
         viewer.modalPresentationStyle = .overFullScreen
         viewer.modalTransitionStyle = .crossDissolve
@@ -382,14 +382,6 @@ final class PhotoViewer: UIViewController, UIPageViewControllerDataSource, UIPag
         view.layer.cornerCurve = .continuous
         view.clipsToBounds = true
         return view
-    }
-
-    private static func topViewController() -> UIViewController? {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        return top
     }
 }
 
