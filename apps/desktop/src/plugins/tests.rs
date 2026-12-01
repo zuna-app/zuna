@@ -253,6 +253,11 @@ fn a_package_must_be_what_the_index_says() {
     assert!(matches_with("other", &expected, &package, &keys).is_err(), "another plugin's entry");
 }
 
+/// A plugin holding these permissions, as `may_call` asks.
+fn holding(granted: &[Permission]) -> impl Fn(Permission) -> bool + '_ {
+    move |permission| granted.contains(&permission)
+}
+
 #[test]
 fn the_table_refuses_every_method_without_its_permission_and_every_never_with_all() {
     let all: Vec<Permission> = Permission::ALL.to_vec();
@@ -260,22 +265,22 @@ fn the_table_refuses_every_method_without_its_permission_and_every_never_with_al
     assert!(methods.len() > 150, "every method of the client and the session is classified");
     for (server, method, rule) in methods {
         match rule {
-            Rule::Never => assert!(may_call(&all, server, &method).is_err(), "{method} is never"),
+            Rule::Never => assert!(may_call(holding(&all), server, &method).is_err(), "{method} is never"),
             Rule::Needs(permission) => {
-                assert!(may_call(&[], server, &method).is_err(), "{method} needs {}", permission.name());
+                assert!(may_call(holding(&[]), server, &method).is_err(), "{method} needs {}", permission.name());
                 let others: Vec<Permission> = all.iter().copied().filter(|other| *other != permission).collect();
-                assert!(may_call(&others, server, &method).is_err(), "{method} needs exactly {}", permission.name());
-                assert!(may_call(&[permission], server, &method).is_ok());
+                assert!(may_call(holding(&others), server, &method).is_err(), "{method} needs exactly {}", permission.name());
+                assert!(may_call(holding(&[permission]), server, &method).is_ok());
             }
         }
     }
     for never in ["voiceKey", "voiceAccess", "voiceScreenAccess", "changePassword", "regenerateRecoveryKey", "rotate", "deleteAccount", "signOut", "answerNewDevice", "prepareNewDevice", "revokeDevice", "markVerified", "clearVerification", "getDevices", "createBot", "banUser", "updateServerSettings"] {
-        assert!(may_call(&all, true, never).is_err(), "{never} is out of reach");
+        assert!(may_call(holding(&all), true, never).is_err(), "{never} is out of reach");
     }
     for never in ["login", "register", "recover", "deleteAccount", "leaveServer", "linkPreview", "serverInfo", "open"] {
-        assert!(may_call(&all, false, never).is_err(), "{never} is out of reach");
+        assert!(may_call(holding(&all), false, never).is_err(), "{never} is out of reach");
     }
-    assert!(may_call(&all, true, "noSuchMethod").is_err(), "a method the table doesn't have is never");
+    assert!(may_call(holding(&all), true, "noSuchMethod").is_err(), "a method the table doesn't have is never");
     for never in ["voice_key", "security", "new_devices", "button", "activity", "preferences"] {
         assert_eq!(surface().event(never), Rule::Never, "{never} is told to no plugin");
     }

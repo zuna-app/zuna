@@ -190,12 +190,12 @@ fn json_fits(value: &[Value], max: usize) -> bool {
     serde_json::to_writer(&mut counter, value).is_ok()
 }
 
-/// Whether a plugin granted these may call a method of the core, as the table says: of a server's
-/// session with `server`, of the client without.
-pub fn may_call(granted: &[Permission], server: bool, method: &str) -> Result<(), String> {
+/// Whether a plugin holding what `granted` says it holds may call a method of the core, as the
+/// table says: of a server's session with `server`, of the client without.
+pub fn may_call(granted: impl Fn(Permission) -> bool, server: bool, method: &str) -> Result<(), String> {
     match surface().method(server, method) {
         Rule::Never => Err(format!("No plugin may call {method}.")),
-        Rule::Needs(permission) if !granted.contains(&permission) => Err(needs(permission)),
+        Rule::Needs(permission) if !granted(permission) => Err(needs(permission)),
         Rule::Needs(_) => Ok(()),
     }
 }
@@ -626,10 +626,8 @@ impl Plugins {
             plugins.log(uid, "warn", format!("Refused core.call {method}: {error}"));
             Some(Err(error))
         };
-        match surface().method(server.is_some(), &method) {
-            Rule::Never => return refused(self, format!("No plugin may call {method}.")),
-            Rule::Needs(permission) if !self.granted(uid, permission) => return refused(self, needs(permission)),
-            Rule::Needs(_) => {}
+        if let Err(error) = may_call(|permission| self.granted(uid, permission), server.is_some(), &method) {
+            return refused(self, error);
         }
         if let Some(server) = &server {
             if !self.server_known(server, cx) {
