@@ -94,7 +94,9 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
   const setEditing = useApp((state) => state.setEditing);
   const panel = useApp((state) => state.panel);
   const setPanel = useApp((state) => state.setPanel);
-  const lastOwn = useApp((state) => {
+  /** Your newest message here that can be edited, which ArrowUp in an empty box edits: looked up only then, not on every change to the store. */
+  const lastOwn = (): MessageView | null => {
+    const state = useApp.getState();
     const items = state.lists[listId]?.items ?? [];
     const selfId = activeServerOf(state)?.self?.userId;
     for (let i = items.length - 1; i >= 0; i--) {
@@ -102,7 +104,7 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
       if (item.senderId === selfId && item.text && item.seq !== null && !item.deletedAt && !item.system && !item.forwarded) return item;
     }
     return null;
-  });
+  };
 
   const [text, setText] = useState(drafts.get(conversation.key) ?? "");
   const [files, setFiles] = useState<PreparedFile[]>([]);
@@ -492,9 +494,10 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
       }
       return;
     }
-    if (event.key === "ArrowUp" && !text && lastOwn) {
+    const own = event.key === "ArrowUp" && !text ? lastOwn() : null;
+    if (own) {
       event.preventDefault();
-      setEditing(listId, lastOwn);
+      setEditing(listId, own);
     }
   };
 

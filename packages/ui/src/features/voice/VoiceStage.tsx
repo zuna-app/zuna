@@ -26,12 +26,12 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, PopupMenu, Spinner, Tooltip, useContextMenu, type MenuEntry } from "@/components/ui";
 import { useScreenAwake } from "@/lib/awake";
 import { avatarColor } from "@/lib/format";
 import { t, translate } from "@/lib/i18n";
-import { useActiveServer, useApp } from "@/state/store";
+import { useActiveField, useActiveServer, useApp } from "@/state/store";
 import type { VideoTile } from "@/voice/room";
 import { selfIsSpeaking, useVoice, WATCH_FOCUS } from "@/voice/store";
 import { screenRefusal } from "@zuna/core/voice";
@@ -58,7 +58,10 @@ const VideoView = memo(function VideoView({ tile, contain }: { tile: VideoTile; 
 function useMemberMenu() {
   const menu = useContextMenu();
   const [target, setTarget] = useState<string | null>(null);
-  return { ...menu, target, openFor: (event: React.MouseEvent, userId: string) => (setTarget(userId), menu.open(event)) };
+  // The same function every render, so the tiles handed it don't redraw.
+  const { open } = menu;
+  const openFor = useCallback((event: React.MouseEvent, userId: string) => (setTarget(userId), open(event)), [open]);
+  return { ...menu, target, openFor };
 }
 
 function VolumeSlider({ userId, stream }: { userId: string; /** The sound of their shared screen, rather than their voice. */ stream?: boolean }) {
@@ -175,12 +178,11 @@ function RingingTile({ userId }: { userId: string }) {
 
 /** One person in the call: their camera, or their picture, ringed while they talk. */
 const PersonTile = memo(function PersonTile({ member, camera, onMenu }: { member: VoiceMember; camera?: VideoTile; onMenu: (event: React.MouseEvent, userId: string) => void }) {
-  const server = useActiveServer();
-  const isSelf = member.userId === server?.self?.userId;
+  const isSelf = useActiveField((server) => member.userId === server.self?.userId, false);
   const speaking = useVoice((state) => (isSelf ? selfIsSpeaking(state) : !!state.speaking[member.userId]));
   const localMuted = useVoice((state) => !!state.localMutes[member.userId]);
   const sounding = useVoice((state) => state.sounding[member.userId]);
-  const user = server?.users[member.userId];
+  const user = useActiveField((server) => server.users[member.userId], undefined);
   const name = user?.displayName ?? t("common.someone");
   return (
     <div className={`voice-tile${speaking ? " is-speaking" : ""}`} onContextMenu={(event) => onMenu(event, member.userId)} style={camera ? undefined : { background: `color-mix(in srgb, ${avatarColor(member.userId)} 16%, var(--bg-2))` }}>
