@@ -467,7 +467,7 @@ export abstract class SessionConversations extends SessionIngest {
     if (!this.backfilled(groupId)) {
       try {
         const remote = await this.api.messages(groupId, { before: before ?? undefined, limit: PAGE_SIZE });
-        if (remote.length > 0) this.db.transaction(() => { for (const message of remote) this.ingest(message, false); });
+        this.ingestPage(remote);
       } catch (error) {
         console.warn("[zuna] couldn't fetch history", error);
       }
@@ -498,7 +498,7 @@ export abstract class SessionConversations extends SessionIngest {
   /** Loads the messages around a sequence number, for jumping to a reply or search hit. */
   async loadAround(groupId: string, seq: number): Promise<MessageView[]> {
     const remote = await this.api.messages(groupId, { around: seq, limit: PAGE_SIZE }).catch(() => []);
-    if (remote.length > 0) this.db.transaction(() => { for (const message of remote) this.ingest(message, false); });
+    this.ingestPage(remote);
     const rows = this.db.all<MessageRow>(
       `SELECT * FROM (
          SELECT * FROM messages WHERE group_id = ? AND seq <= ? ORDER BY seq DESC LIMIT ?
@@ -519,7 +519,7 @@ export abstract class SessionConversations extends SessionIngest {
   async loadNewer(groupId: string, after: number): Promise<{ messages: MessageView[]; hasMore: boolean }> {
     try {
       const remote = await this.api.messages(groupId, { after, limit: PAGE_SIZE });
-      if (remote.length > 0) this.db.transaction(() => { for (const message of remote) this.ingest(message, false); });
+      this.ingestPage(remote);
     } catch (error) {
       console.warn("[zuna] couldn't fetch newer messages", error);
     }
@@ -574,7 +574,7 @@ export abstract class SessionConversations extends SessionIngest {
   async loadPins(groupId: string): Promise<MessageView[]> {
     try {
       const remote = await this.api.pins(groupId);
-      if (remote.length > 0) this.db.transaction(() => { for (const message of remote) this.ingest(message, false); });
+      this.ingestPage(remote);
     } catch (error) {
       console.warn("[zuna] couldn't fetch pins", error);
     }

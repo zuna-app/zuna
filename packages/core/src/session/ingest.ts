@@ -296,6 +296,11 @@ export abstract class SessionIngest extends SessionChanges {
     return !!this.db.get("SELECT 1 FROM epoch_keys WHERE group_id = ? AND epoch = ? AND uploaded = ?", [groupId, epoch, KEY_UNPROVEN]);
   }
 
+  /** A page of messages fetched, not heard live, taken in in one transaction. */
+  protected ingestPage(messages: ApiMessage[]): void {
+    if (messages.length > 0) this.db.transaction(() => messages.forEach((message) => this.ingest(message, false)));
+  }
+
   /**
    * Stores a message's current state, decrypting it if the keys are available. Who wrote it
    * is whoever's device signed it, inside: the server isn't told. One that opens but names a

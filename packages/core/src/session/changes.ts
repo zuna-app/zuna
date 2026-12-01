@@ -67,7 +67,7 @@ export abstract class SessionChanges extends SessionJoining {
         const page = await this.api.changes(groupId, after);
         if (this.stopped || page.events.length > 0 || !page.messages.every((message) => this.readableNow(message))) return;
         const messages = page.messages.sort((a, b) => a.updated_seq - b.updated_seq);
-        if (messages.length > 0) this.db.transaction(() => messages.forEach((message) => this.ingest(message, false)));
+        this.ingestPage(messages);
         if (page.cursor > after) this.setSyncedSeq(groupId, page.cursor);
         const current = this.groups.get(groupId);
         if (messages.length > 0 && current) {
@@ -120,7 +120,7 @@ export abstract class SessionChanges extends SessionJoining {
     const writeRun = () => {
       const messages = run;
       run = [];
-      if (messages.length > 0) this.db.transaction(() => messages.forEach((message) => this.ingest(message, false)));
+      this.ingestPage(messages);
     };
     for (const item of items) {
       if ("event" in item) {

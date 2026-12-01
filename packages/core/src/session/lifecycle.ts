@@ -287,7 +287,7 @@ export abstract class SessionLifecycle extends SessionServer {
         for (;;) {
           const page = await this.api.messages(groupId, { after, limit: REFETCH_PAGE });
           if (this.stopped) return;
-          if (page.length > 0) this.db.transaction(() => page.forEach((message) => this.ingest(message, false)));
+          this.ingestPage(page);
           if (page.length < REFETCH_PAGE) break;
           after = Math.max(after, ...page.map((message) => message.seq));
         }
