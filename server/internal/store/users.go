@@ -425,7 +425,6 @@ func (d *DB) SetRole(ctx context.Context, userID, role string) error {
 	return nil
 }
 
-// BanUser marks the user banned by the admin bannedBy and ends all of their sessions.
 // MarkBanned marks an account banned and ends its sessions, the first thing a ban does, so
 // that nothing it does while it's taken out of its conversations counts, such as joining
 // a channel. BanUser does the rest.
@@ -444,6 +443,7 @@ func (d *DB) MarkBanned(ctx context.Context, userID, bannedBy string) error {
 	})
 }
 
+// BanUser marks the user banned by the admin bannedBy and ends all of their sessions.
 func (d *DB) BanUser(ctx context.Context, userID, bannedBy string) error {
 	return d.logTx(ctx, func(tx handle) error {
 		now := Now()

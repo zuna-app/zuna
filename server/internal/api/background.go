@@ -22,6 +22,7 @@ func (s *Server) background(loop func()) {
 	}()
 }
 
+// RunBackground runs periodic maintenance until ctx ends.
 func (s *Server) RunBackground(ctx context.Context) {
 	s.background(func() {
 		// Keep trying until the first load succeeds, then refresh occasionally.

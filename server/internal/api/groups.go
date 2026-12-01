@@ -137,7 +137,6 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, sess *stor
 		Commit        []byte   `json:"commit"`
 		GroupInfo     []byte   `json:"group_info"`
 		SendKey       []byte   `json:"send_key"`
-		Kind          string   `json:"kind"`
 		AddUsers      []string `json:"add_users"`
 		RemoveUsers   []string `json:"remove_users"`
 		// One welcome, for every device it adds: with hybrid keys it carries a tree of several
@@ -186,7 +185,6 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, sess *stor
 		Data:          body.Commit,
 		GroupInfo:     body.GroupInfo,
 		SendKey:       body.SendKey,
-		Kind:          body.Kind,
 		AddUsers:      body.AddUsers,
 		RemoveUsers:   body.RemoveUsers,
 		Welcomes:      welcomes,

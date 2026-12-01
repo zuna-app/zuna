@@ -50,16 +50,8 @@ type ServerInfo struct {
 	LogKey []byte `json:"log_key,omitempty"`
 }
 
-// publicServerInfo is what someone without an account may hear: what the join
-// screen needs, and nothing about which version this runs or who's here.
-func (s *Server) publicServerInfo(r *http.Request) (*ServerInfo, error) {
-	info, err := s.serverInfo(r)
-	if err != nil {
-		return nil, err
-	}
-	return publicPart(info), nil
-}
-
+// publicPart is what someone without an account may hear: what the join screen
+// needs, and nothing about which version this runs or who's here.
 func publicPart(info *ServerInfo) *ServerInfo {
 	return &ServerInfo{
 		Name:         info.Name,

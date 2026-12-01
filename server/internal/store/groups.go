@@ -68,7 +68,6 @@ type Commit struct {
 	GroupInfo     []byte
 	// SendKey is the public half of the new epoch's send key (SendKeyLen bytes).
 	SendKey       []byte
-	Kind          string
 	AddUsers      []string
 	RemoveUsers   []string
 	Welcomes      []Welcome

@@ -338,7 +338,6 @@ func (s *Server) EnsureSetupInvite(ctx context.Context) (string, error) {
 	return code, nil
 }
 
-// RunBackground runs periodic maintenance until ctx ends.
 // track counts a piece of work Wait waits for, unless the server is stopping already.
 func (s *Server) track() bool {
 	s.workMu.Lock()
