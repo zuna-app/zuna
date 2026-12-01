@@ -78,8 +78,7 @@ final class RoundRecorder {
     func start() async throws {
         guard !isRecording else { return }
         if fake {
-            try FileManager.default.createDirectory(at: OutgoingFiles.folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-            try begin(OutgoingFiles.folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov"))
+            try begin(OutgoingFiles.newFile("mov"))
             return
         }
         guard await AVCaptureDevice.requestAccess(for: .video) else { throw Failure.camera }
@@ -148,8 +147,7 @@ final class RoundRecorder {
             try await Task.sleep(for: .milliseconds(25))
         }
         delegate.error = nil
-        try FileManager.default.createDirectory(at: OutgoingFiles.folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-        let raw = OutgoingFiles.folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
+        let raw = try OutgoingFiles.newFile("mov")
         // The clock starts once the camera really writes, a moment after it's asked to, so what's shown is what's sent.
         await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
             delegate.onStart = { started.resume() }

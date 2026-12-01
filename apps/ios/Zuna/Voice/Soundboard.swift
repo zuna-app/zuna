@@ -325,9 +325,7 @@ enum SoundFile {
         append(UInt32(samples.count).littleEndian)
         wav.append(samples)
 
-        let folder = OutgoingFiles.folder
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-        let target = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
+        let target = try OutgoingFiles.newFile("wav")
         try wav.write(to: target, options: .completeFileProtection)
         return WireFile(path: target.path, type: "audio/wav")
     }

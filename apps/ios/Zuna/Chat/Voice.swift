@@ -93,8 +93,7 @@ final class VoiceRecorder {
                 try session.setActive(true)
             }
         }
-        try FileManager.default.createDirectory(at: OutgoingFiles.folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-        let url = OutgoingFiles.folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("m4a")
+        let url = try OutgoingFiles.newFile("m4a")
         if !fake {
             let recorder = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,

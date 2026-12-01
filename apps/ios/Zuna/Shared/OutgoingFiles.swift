@@ -26,6 +26,13 @@ enum OutgoingFiles {
         return caches.appendingPathComponent("outgoing", isDirectory: true)
     }
 
+    /// Where a new file goes in the staging folder, which is made first, with complete protection,
+    /// where it isn't there yet.
+    static func newFile(_ pathExtension: String) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        return folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(pathExtension)
+    }
+
     /// Copies a file into the staging folder, or `destination`, and reads what a message records about it.
     static func stage(_ source: URL, name: String? = nil, into destination: URL? = nil) throws -> StagedFile {
         let fileManager = FileManager.default
@@ -140,9 +147,8 @@ enum OutgoingFiles {
         context.interpolationQuality = .high
         context.draw(square, in: CGRect(x: 0, y: 0, width: size, height: size))
         guard let scaled = context.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
         for (type, mime, ext) in [(UTType.webP, "image/webp", "webp"), (UTType.jpeg, "image/jpeg", "jpg")] {
-            let target = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+            let target = try newFile(ext)
             guard let destination = CGImageDestinationCreateWithURL(target as CFURL, type.identifier as CFString, 1, nil) else { continue }
             CGImageDestinationAddImage(destination, scaled, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
             if CGImageDestinationFinalize(destination) { return WireFile(path: target.path, type: mime) }
