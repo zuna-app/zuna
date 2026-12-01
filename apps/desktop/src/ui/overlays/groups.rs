@@ -100,72 +100,15 @@ impl Dialog {
     pub(super) fn new_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let Some(server) = self.state.read(cx).active().cloned() else { return div().into_any_element() };
-        let query = self.people_search.read(cx).text().trim().to_lowercase();
         // Of the bots, only the ones this person may add.
         // On Telegram, people only: a chat speaking as itself in a group is no one to add.
         let mut users: Vec<_> = server.users.values().filter(|user| user.id != server.self_id() && !user.banned && !user.deleted && server.may_add(user) && !user.id.starts_with("chat:")).cloned().collect();
         users.sort_by_cached_key(|user| user.display_name.to_lowercase());
-        let filtered: Vec<_> = users.into_iter().filter(|user| query.is_empty() || user.display_name.to_lowercase().contains(&query) || user.username.to_lowercase().contains(&query)).collect();
-        let people_scroll = scroll_handle("new-group-people");
-        let mut people = div().id("people-list").max_h(px(260.)).overflow_y_scroll().track_scroll(&people_scroll).pr(gutter(&people_scroll)).flex().flex_col().gap(px(1.)).mx(px(-4.));
-        if filtered.is_empty() {
-            people = people.child(div().p(px(16.)).text_center().text_color(theme.text2).child(t("groups.people.noMatch")));
-        }
-        for user in filtered {
-            let selected = self.selected.contains(&user.id);
-            let id = user.id.clone();
-            let image = user.avatar.as_ref().and_then(|avatar| {
-                let server_id = server.entry.id.clone();
-                self.state.update(cx, |state, cx| state.decrypted_picture(&server_id, avatar, cx))
-            });
-            let row_bg = if selected { theme.bg3 } else { theme.bg1 };
-            people = people.child(
-                named_div(SharedString::from(format!("person-{}", user.id)))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(RADIUS_M)
-                    .text_size(px(13.5))
-                    .bg(row_bg)
-                    .cursor_pointer()
-                    .hover(move |style| if selected { style } else { style.bg(theme.hover) })
-                    .on_click(cx.listener(move |dialog, _, _, cx| {
-                        if !dialog.selected.remove(&id) {
-                            dialog.selected.insert(id.clone());
-                        }
-                        cx.notify();
-                    }))
-                    .child(avatar(AvatarProps { name: user.display_name.clone(), seed: user.id.clone(), image, size: 36., online: user.online, rounded: false, dot_border: row_bg }, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(div().flex().items_center().gap(px(6.)).child(div().min_w_0().one_line().font_weight(FontWeight::SEMIBOLD).child(user.display_name.clone())).when(user.bot.is_some(), |el| el.child(bot_badge(cx))))
-                            .when(!user.username.is_empty(), |el| el.child(div().text_size(px(12.)).text_color(theme.text3).child(format!("@{}", user.username)))),
-                    )
-                    .child(
-                        div()
-                            .size(px(18.))
-                            .rounded(px(4.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .border_1()
-                            .border_color(if selected { theme.accent } else { theme.line_strong })
-                            .when(selected, |el| el.bg(theme.accent).child(icon("check", 13., theme.on_accent))),
-                    ),
-            );
-        }
         let name = self.name.read(cx).text().trim().to_string();
         let count = self.selected.len();
         let history = self.history;
         let busy = self.busy;
+        let people = self.people_list(&server, users, "people-list", "new-group-people", cx);
         let body = vec![
             field(Some(t("groups.new.name")), self.name.clone(), None, None, self.focused == Some(0), None, cx).into_any_element(),
             div()
@@ -173,22 +116,8 @@ impl Dialog {
                 .flex_col()
                 .gap(px(5.))
                 .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(t("groups.new.invitePeople")))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .bg(theme.bg3)
-                        .rounded(RADIUS_M)
-                        .border_1()
-                        .border_color(if self.focused == Some(1) { theme.line_strong } else { gpui::transparent_black() })
-                        .px(px(11.))
-                        .h(px(34.))
-                        .text_size(px(13.5))
-                        .child(icon("search", 14., theme.text3))
-                        .child(div().flex_1().min_w_0().child(self.people_search.clone())),
-                )
-                .child(people.child(scrollbar("new-group-people", Scrolls::Div(people_scroll.clone()))))
+                .child(self.people_search_box(cx))
+                .child(people)
                 .into_any_element(),
             div()
                 .flex()
@@ -317,7 +246,20 @@ impl Dialog {
             }
             list = list.child(section);
         }
-        let search = div()
+        let search = self.people_search_box(cx);
+        self.modal(Some(t("groups.forward.title").into()), 440., vec![div().flex().flex_col().child(search).child(list.child(scrollbar("forward-list", Scrolls::Div(forward_scroll.clone())))).into_any_element()], None, cx)
+    }
+
+    /// People to pick from, with a search above them, as `PeoplePicker` lists them.
+    pub(super) fn people_picker(&mut self, server: &crate::state::ServerState, users: Vec<crate::models::UserView>, cx: &mut Context<Self>) -> AnyElement {
+        let people = self.people_list(server, users, "add-people", "add-people", cx);
+        div().flex().flex_col().gap(px(8.)).child(self.people_search_box(cx)).child(people).into_any_element()
+    }
+
+    /// The search over the people, or the chats, to pick from.
+    fn people_search_box(&self, cx: &App) -> gpui::Div {
+        let theme = theme(cx);
+        div()
             .flex()
             .items_center()
             .gap(px(8.))
@@ -329,17 +271,17 @@ impl Dialog {
             .h(px(34.))
             .text_size(px(13.5))
             .child(icon("search", 14., theme.text3))
-            .child(div().flex_1().min_w_0().child(self.people_search.clone()));
-        self.modal(Some(t("groups.forward.title").into()), 440., vec![div().flex().flex_col().child(search).child(list.child(scrollbar("forward-list", Scrolls::Div(forward_scroll.clone())))).into_any_element()], None, cx)
+            .child(div().flex_1().min_w_0().child(self.people_search.clone()))
     }
 
-    /// People to pick from, with a search above them, as `PeoplePicker` lists them.
-    pub(super) fn people_picker(&mut self, server: &crate::state::ServerState, users: Vec<crate::models::UserView>, cx: &mut Context<Self>) -> AnyElement {
+    /// Those of `users` the search finds, each picked or not by a click, in a list of their own
+    /// that scrolls (`list_id`, `scroll_id`).
+    fn people_list(&mut self, server: &crate::state::ServerState, users: Vec<crate::models::UserView>, list_id: &'static str, scroll_id: &'static str, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let theme = theme(cx);
         let query = self.people_search.read(cx).text().trim().to_lowercase();
         let filtered: Vec<_> = users.into_iter().filter(|user| query.is_empty() || user.display_name.to_lowercase().contains(&query) || user.username.to_lowercase().contains(&query)).collect();
-        let people_scroll = scroll_handle("add-people");
-        let mut people = div().id("add-people").max_h(px(260.)).overflow_y_scroll().track_scroll(&people_scroll).pr(gutter(&people_scroll)).flex().flex_col().gap(px(1.)).mx(px(-4.));
+        let people_scroll = scroll_handle(scroll_id);
+        let mut people = div().id(list_id).max_h(px(260.)).overflow_y_scroll().track_scroll(&people_scroll).pr(gutter(&people_scroll)).flex().flex_col().gap(px(1.)).mx(px(-4.));
         if filtered.is_empty() {
             people = people.child(div().p(px(16.)).text_center().text_color(theme.text2).child(t("groups.people.noMatch")));
         }
@@ -394,27 +336,7 @@ impl Dialog {
                     ),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .bg(theme.bg3)
-                    .rounded(RADIUS_M)
-                    .border_1()
-                    .border_color(if self.focused == Some(1) { theme.line_strong } else { gpui::transparent_black() })
-                    .px(px(11.))
-                    .h(px(34.))
-                    .text_size(px(13.5))
-                    .child(icon("search", 14., theme.text3))
-                    .child(div().flex_1().min_w_0().child(self.people_search.clone())),
-            )
-            .child(people.child(scrollbar("add-people", Scrolls::Div(people_scroll.clone()))))
-            .into_any_element()
+        people.child(scrollbar(scroll_id, Scrolls::Div(people_scroll.clone())))
     }
 
     /// People to add to a group: everyone on the server who isn't in it yet.
