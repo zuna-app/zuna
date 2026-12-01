@@ -259,6 +259,7 @@ final class ChannelsTests: XCTestCase {
         let topic = zuna.element(A11y.Channels.editorTopic)
         topic.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         topic.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "Who drives, and where we stop")
+        putKeyboardAway()
         // Slow mode, off until it's turned on, at a time chosen from the desktop's.
         let slowMode = zuna.app.switches[A11y.Channels.editorSlowMode]
         XCTAssertEqual(slowMode.value as? String, "0")
@@ -319,6 +320,16 @@ final class ChannelsTests: XCTestCase {
         try waitFor("alice to get the second") { try self.messages(alice, in: made).contains { $0["text"] as? String == "Second, after the wait" } }
     }
 
+    /// The keyboard, put away before the editor's switches, menus and slider, as it stays up over
+    /// the form once a field has been typed in, and the form scrolls back to that field as a menu
+    /// opens: Return in the name's field, which has one line, ends editing.
+    private func putKeyboardAway() {
+        let name = zuna.element(A11y.Channels.editorName)
+        name.tap()
+        name.typeText("\n")
+        XCTAssertTrue(zuna.app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard stayed up")
+    }
+
     /// Picks an option from one of the editor's menus.
     private func choose(_ option: String, in picker: String) {
         zuna.scrolledTo(picker).tap()
@@ -340,10 +351,10 @@ final class ChannelsTests: XCTestCase {
         add.tap()
         XCTAssertTrue(zuna.element(A11y.Channels.editor).waitForExistence(timeout: 5))
         zuna.type("Studio", into: A11y.Channels.editorName)
+        putKeyboardAway()
         choose("Best (256 kbit/s)", in: A11y.Channels.editorBitrate)
-        // The last menu brings the slider up from under the keyboard.
         choose("1 at a time", in: A11y.Channels.editorScreenLimit)
-        zuna.element(A11y.Channels.editorUserLimit).adjust(toNormalizedSliderPosition: 0.3)
+        zuna.scrolledTo(A11y.Channels.editorUserLimit).adjust(toNormalizedSliderPosition: 0.3)
         zuna.screenshot("93b-new-voice-channel")
         zuna.element(A11y.Channels.editorSave).tap()
         var made = ""
@@ -363,7 +374,7 @@ final class ChannelsTests: XCTestCase {
         XCTAssertTrue(zuna.element(A11y.Channels.editor).waitForExistence(timeout: 5))
         choose("Standard (64 kbit/s)", in: A11y.Channels.editorBitrate)
         choose("Off", in: A11y.Channels.editorScreenLimit)
-        zuna.element(A11y.Channels.editorUserLimit).adjust(toNormalizedSliderPosition: 0)
+        zuna.scrolledTo(A11y.Channels.editorUserLimit).adjust(toNormalizedSliderPosition: 0)
         zuna.element(A11y.Channels.editorSave).tap()
         try waitFor("carol to see it changed", timeout: 30) {
             guard let channel = try self.channels(carol).first(where: { $0["id"] as? String == made }) else { return false }
