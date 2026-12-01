@@ -674,18 +674,14 @@ struct Composer: View {
     private func finishRecording() {
         locked = false
         if let round, round.isRecording {
-            Task {
-                do {
-                    guard let recording = try await round.stop() else { return }
-                    if recording.duration < 0.5 {
-                        try? FileManager.default.removeItem(at: recording.url)
-                        return
-                    }
-                    model.sendRound(serverId, conversation, recording)
-                    startSlowWait()
-                } catch {
-                    model.toast(ErrorText.describe(error), .error)
+            model.run {
+                guard let recording = try await round.stop() else { return }
+                if recording.duration < 0.5 {
+                    try? FileManager.default.removeItem(at: recording.url)
+                    return
                 }
+                model.sendRound(serverId, conversation, recording)
+                startSlowWait()
             }
             return
         }

@@ -167,7 +167,7 @@ struct ConversationDetails: View {
         .confirmationDialog(reporting.map { t("details.report.reasonTitle", ["name": $0.displayName]) } ?? t("details.report.reasonTitleThem"), isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible, presenting: reporting) { user in
             ForEach(ReportReason.allCases, id: \.self) { reason in
                 Button(reason.label) {
-                    run {
+                    model.run {
                         try await model.core.session(serverId).reportUser(user.id, reason: reason)
                         model.toast(t("details.report.done"))
                     }
@@ -178,7 +178,7 @@ struct ConversationDetails: View {
         .onChange(of: photo) { _, item in
             guard let item, let groupId = conversation.groupId else { return }
             photo = nil
-            run {
+            model.run {
                 guard let media = try await item.loadTransferable(type: PickedMedia.self) else { return }
                 let url = media.url
                 let file = try await Task.detached(priority: .userInitiated) { try OutgoingFiles.avatar(from: url) }.value
@@ -282,14 +282,10 @@ struct ConversationDetails: View {
             Section {
                 Button {
                     let groupId = conversation.groupId ?? ""
-                    Task {
-                        do {
-                            let link = try await model.core.session(ServerEntry.telegram).groupInviteLink(groupId)
-                            UIPasteboard.general.string = link
-                            model.toast(t("telegram.inviteLink.copied", ["name": conversation.title]))
-                        } catch {
-                            model.toast(ErrorText.describe(error), .error)
-                        }
+                    model.run {
+                        let link = try await model.core.session(ServerEntry.telegram).groupInviteLink(groupId)
+                        UIPasteboard.general.string = link
+                        model.toast(t("telegram.inviteLink.copied", ["name": conversation.title]))
                     }
                 } label: {
                     Label(t("telegram.inviteLink.copy"), systemImage: "link")
@@ -565,7 +561,7 @@ struct ConversationDetails: View {
         }
         if isAdmin, let groupId = conversation.groupId {
             Button(member.role == .admin ? t("details.member.removeAdmin") : t("details.member.makeAdmin")) {
-                run { try await model.core.session(serverId).setGroupRole(groupId, userId: member.userId, role: member.role == .admin ? .member : .admin) }
+                model.run { try await model.core.session(serverId).setGroupRole(groupId, userId: member.userId, role: member.role == .admin ? .member : .admin) }
             }
             Button(t("details.member.remove"), role: .destructive) {
                 // A second dialog can't open while this one is still closing.
@@ -603,17 +599,17 @@ struct ConversationDetails: View {
         let session = model.core.session(serverId)
         switch confirmation {
         case .leave:
-            run {
+            model.run {
                 try await session.leaveGroup(groupId)
                 model.chatPath = []
             }
         case .delete:
-            run {
+            model.run {
                 try await session.deleteGroup(groupId)
                 model.chatPath = []
             }
         case let .remove(userId):
-            run { try await session.removeMember(groupId, userId: userId) }
+            model.run { try await session.removeMember(groupId, userId: userId) }
         }
     }
 
@@ -627,7 +623,7 @@ struct ConversationDetails: View {
             Section {
                 if canChange {
                     Picker(selection: Binding(get: { current }, set: { seconds in
-                        run { try await model.core.session(server.entry.id).setDisappearing(groupId, seconds: seconds) }
+                        model.run { try await model.core.session(server.entry.id).setDisappearing(groupId, seconds: seconds) }
                     })) {
                         ForEach([0] + Format.disappearingTimes, id: \.self) { seconds in
                             Text(Format.timer(seconds)).tag(seconds)
@@ -650,16 +646,6 @@ struct ConversationDetails: View {
                 Text(current > 0 ? t("details.disappearing.on", ["time": Format.timer(current)]) : t("details.disappearing.off"))
             }
             .listRowBackground(Theme.bg2)
-        }
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await action()
-            } catch {
-                model.toast(ErrorText.describe(error), .error)
-            }
         }
     }
 }

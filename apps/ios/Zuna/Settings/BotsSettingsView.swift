@@ -89,7 +89,7 @@ struct BotsSettingsView: View {
                         try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(allowMemberBots: value))
                     }
                     Picker(t("serverSettings.bots.perPerson"), selection: Binding(get: { most }, set: { value in
-                        run { try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(maxBots: value)) }
+                        model.run { try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(maxBots: value)) }
                     })) {
                         ForEach(Self.limits.contains(most) ? Self.limits : (Self.limits + [most]).sorted(), id: \.self) { value in
                             Text("\(value)").tag(value)
@@ -126,12 +126,6 @@ struct BotsSettingsView: View {
 
     private func load() async {
         bots = (try? await model.core.session(serverId).getBots()) ?? []
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do { try await action() } catch { model.toast(ErrorText.describe(error), .error) }
-        }
     }
 }
 
@@ -302,7 +296,7 @@ struct BotDetailView: View {
                 if !bot.setUp {
                     Section {
                         Button(t("serverSettings.bots.newSetupLink"), systemImage: "arrow.clockwise") {
-                            run { link = try await model.core.session(serverId).newBotLink(bot.id) }
+                            model.run { link = try await model.core.session(serverId).newBotLink(bot.id) }
                         }
                         .disabled(!own)
                     } footer: {
@@ -340,7 +334,7 @@ struct BotDetailView: View {
         .onChange(of: picture) { _, item in
             guard let item else { return }
             picture = nil
-            run {
+            model.run {
                 guard let media = try await item.loadTransferable(type: PickedMedia.self) else { return }
                 let url = media.url
                 let file = try await Task.detached(priority: .userInitiated) { try OutgoingFiles.avatar(from: url) }.value
@@ -350,7 +344,7 @@ struct BotDetailView: View {
         }
         .confirmationDialog(warning, isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button(t("serverSettings.bots.delete"), role: .destructive) {
-                run {
+                model.run {
                     try await model.core.session(serverId).deleteBot(botId)
                     dismiss()
                 }
@@ -384,7 +378,7 @@ struct BotDetailView: View {
             }
             Button(t("common.save")) {
                 let changes = ProfileChanges(displayName: name.trimmingCharacters(in: .whitespaces), bio: about.trimmingCharacters(in: .whitespaces))
-                run {
+                model.run {
                     try await model.core.session(serverId).updateBotProfile(bot.id, changes)
                     model.toast(t(Self.sent))
                 }
@@ -407,7 +401,7 @@ struct BotDetailView: View {
                 }
             }
             if bot.listed {
-                BotAddPicker(add: Binding(get: { bot.add }, set: { value in run { try await change(BotChanges(add: value)) } }))
+                BotAddPicker(add: Binding(get: { bot.add }, set: { value in model.run { try await change(BotChanges(add: value)) } }))
             }
             SavingToggle(t("serverSettings.bots.letSendFiles"), value: bot.files) { value in
                 try await change(BotChanges(files: value))
@@ -428,7 +422,7 @@ struct BotDetailView: View {
                     let given = bot.channels.contains(channel.id)
                     Button {
                         let next = given ? bot.channels.filter { $0 != channel.id } : bot.channels + [channel.id]
-                        run {
+                        model.run {
                             try await model.core.session(serverId).setBotChannels(bot.id, channelIds: next)
                             await load()
                         }
@@ -465,12 +459,6 @@ struct BotDetailView: View {
             loaded = true
             name = user.displayName
             about = user.bio
-        }
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do { try await action() } catch { model.toast(ErrorText.describe(error), .error) }
         }
     }
 }

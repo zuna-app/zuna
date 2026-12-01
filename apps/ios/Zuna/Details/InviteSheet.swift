@@ -153,13 +153,9 @@ struct InviteSheet: View {
     }
 
     private func revoke(_ code: String) {
-        Task {
-            do {
-                try await model.core.session(serverId).revokeInvite(code)
-                await refresh(true)
-            } catch {
-                model.toast(ErrorText.describe(error), .error)
-            }
+        model.run {
+            try await model.core.session(serverId).revokeInvite(code)
+            await refresh(true)
         }
     }
 

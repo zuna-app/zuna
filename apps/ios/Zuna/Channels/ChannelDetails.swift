@@ -144,13 +144,9 @@ struct ChannelDetails: View {
         }
         .confirmationDialog(t("channels.deleteConfirm", ["name": channel.title]), isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button(t("channels.delete"), role: .destructive) {
-                Task {
-                    do {
-                        try await model.core.session(serverId).deleteChannel(channel.id)
-                        model.chatPath = []
-                    } catch {
-                        model.toast(ErrorText.describe(error), .error)
-                    }
+                model.run {
+                    try await model.core.session(serverId).deleteChannel(channel.id)
+                    model.chatPath = []
                 }
             }
         }

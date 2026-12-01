@@ -179,13 +179,9 @@ struct ChatListView: View {
                 .autocorrectionDisabled()
             Button(t("telegram.join.join")) {
                 let link = telegramLink
-                Task {
-                    do {
-                        let key = try await model.core.session(ServerEntry.telegram).joinByLink(link)
-                        model.openChat(key)
-                    } catch {
-                        model.toast(ErrorText.describe(error), .error)
-                    }
+                model.run {
+                    let key = try await model.core.session(ServerEntry.telegram).joinByLink(link)
+                    model.openChat(key)
                 }
             }
             Button(t("common.cancel"), role: .cancel) {}

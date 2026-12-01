@@ -191,7 +191,7 @@ struct ChatScreen: View {
                     case let .emote(emote): (emote.name, EmoteRef(id: emote.id, animated: emote.animated, zeroWidth: emote.zeroWidth, owner: emote.owner))
                     case let .sticker(sticker): (sticker.emoji, nil)
                     }
-                    run { try await model.core.session(serverId).toggleReaction(groupId, messageId: messageId, key: key, emote: emote) }
+                    model.run { try await model.core.session(serverId).toggleReaction(groupId, messageId: messageId, key: key, emote: emote) }
                 }
                 .task { prepareReactions(messageId) }
                 .presentationDetents([.medium, .large])
@@ -207,17 +207,17 @@ struct ChatScreen: View {
                 // As Telegram allows it: for everyone, or for this account alone, saying which.
                 if deleteChoices?.forEveryone == true {
                     Button(t("message.action.deleteForEveryone"), role: .destructive) {
-                        run { try await model.core.session(serverId).deleteMessages(message.groupId, ids: [message.id], forEveryone: true) }
+                        model.run { try await model.core.session(serverId).deleteMessages(message.groupId, ids: [message.id], forEveryone: true) }
                     }
                 }
                 if deleteChoices?.forSelf == true || deleteChoices?.forEveryone == false {
                     Button(t("message.delete.forMe"), role: .destructive) {
-                        run { try await model.core.session(serverId).deleteMessages(message.groupId, ids: [message.id], forEveryone: false) }
+                        model.run { try await model.core.session(serverId).deleteMessages(message.groupId, ids: [message.id], forEveryone: false) }
                     }
                 }
             } else {
                 Button(t("message.action.deleteForEveryone"), role: .destructive) {
-                    run { try await model.core.session(serverId).deleteMessage(message.groupId, id: message.id) }
+                    model.run { try await model.core.session(serverId).deleteMessage(message.groupId, id: message.id) }
                 }
             }
         }
@@ -421,15 +421,11 @@ struct ChatScreen: View {
             },
             react: { messageId, key, emote in
                 guard !server.entry.isArchive, let groupId = conversation.groupId else { return }
-                Task {
-                    do {
-                        try await model.core.session(serverId).toggleReaction(groupId, messageId: messageId, key: key, emote: emote)
-                    } catch {
-                        model.toast(ErrorText.describe(error), .error)
-                    }
+                model.run {
+                    try await model.core.session(serverId).toggleReaction(groupId, messageId: messageId, key: key, emote: emote)
                 }
             },
-            retry: { id in run { try await model.core.session(serverId).retryMessage(listId, id: id) } },
+            retry: { id in model.run { try await model.core.session(serverId).retryMessage(listId, id: id) } },
             mention: { sheet = .verify(userId: $0) },
             emoteCard: { name, emote, note in emoteCard = EmoteCardInfo(name: name, emote: emote, note: note) },
             reply: { model.reply(serverId, conversation.key, to: $0) },
@@ -447,13 +443,13 @@ struct ChatScreen: View {
                     model.edit(serverId, conversation.key, message)
                 }
             },
-            pin: { message, pinned in run { try await model.core.session(serverId).setPinned(message.groupId, id: message.id, pinned: pinned) } },
+            pin: { message, pinned in model.run { try await model.core.session(serverId).setPinned(message.groupId, id: message.id, pinned: pinned) } },
             delete: { deletingOne = $0 },
-            discard: { id in run { try await model.core.session(serverId).discardMessage(listId, id: id) } },
+            discard: { id in model.run { try await model.core.session(serverId).discardMessage(listId, id: id) } },
             // Goes to the whole chat, as its messages do, and shows nowhere: the bot answers as it likes.
             press: { message, row, column in
                 guard !server.entry.isArchive else { return }
-                run { try await model.core.session(serverId).pressButton(message.groupId, messageId: message.id, row: row, column: column) }
+                model.run { try await model.core.session(serverId).pressButton(message.groupId, messageId: message.id, row: row, column: column) }
             },
             pickReaction: { sheet = .react(messageId: $0) },
             prepareReactions: { messageId in prepareReactions(messageId) },
@@ -570,19 +566,19 @@ struct ChatScreen: View {
                 Button(t("message.action.deleteForEveryone"), role: .destructive) {
                     guard let groupId = conversation.groupId else { return }
                     selection = nil
-                    run { try await model.core.session(ServerEntry.telegram).deleteMessages(groupId, ids: picked.map(\.id), forEveryone: true) }
+                    model.run { try await model.core.session(ServerEntry.telegram).deleteMessages(groupId, ids: picked.map(\.id), forEveryone: true) }
                 }
                 Button(t("message.delete.forMe"), role: .destructive) {
                     guard let groupId = conversation.groupId else { return }
                     selection = nil
-                    run { try await model.core.session(ServerEntry.telegram).deleteMessages(groupId, ids: picked.map(\.id), forEveryone: false) }
+                    model.run { try await model.core.session(ServerEntry.telegram).deleteMessages(groupId, ids: picked.map(\.id), forEveryone: false) }
                 }
             } else {
                 Button(t("message.action.deleteForEveryone"), role: .destructive) {
                     guard let groupId = conversation.groupId else { return }
                     let serverId = server.entry.id
                     selection = nil
-                    run { try await model.core.session(serverId).deleteMessages(groupId, ids: picked.map(\.id)) }
+                    model.run { try await model.core.session(serverId).deleteMessages(groupId, ids: picked.map(\.id)) }
                 }
             }
         }
@@ -626,17 +622,6 @@ struct ChatScreen: View {
     private func offeredReactions(_ messageId: String) -> OfferedReactions {
         guard model.activeServer?.entry.isTelegram == true else { return .any }
         return telegramReactions[messageId].map { .only($0) } ?? .asking
-    }
-
-    /// Runs an action on the core, explaining a failure in a toast.
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await action()
-            } catch {
-                model.toast(ErrorText.describe(error), .error)
-            }
-        }
     }
 
     private func toBottom(unread: Int, action: @escaping () -> Void) -> some View {

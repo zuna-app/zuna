@@ -46,7 +46,7 @@ struct ServerSettingsView: View {
                     }
                     Button(t("serverSettings.saveName")) {
                         let value = name.trimmingCharacters(in: .whitespaces)
-                        run {
+                        model.run {
                             try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(name: value))
                             model.toast(t("common.saved"))
                         }
@@ -132,7 +132,7 @@ struct ServerSettingsView: View {
             guard let item, let server else { return }
             icon = nil
             uploadingIcon = true
-            run {
+            model.run {
                 defer { uploadingIcon = false }
                 guard let media = try await item.loadTransferable(type: PickedMedia.self) else { return }
                 let url = media.url
@@ -140,12 +140,6 @@ struct ServerSettingsView: View {
                 try await model.core.session(serverId).updateServerIcon(file)
                 images.forgetServerIcon(server.entry)
             }
-        }
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do { try await action() } catch { model.toast(ErrorText.describe(error), .error) }
         }
     }
 }
@@ -210,25 +204,19 @@ struct ServerMembersView: View {
             // A bot is never one of the server's admins.
             if selfRole == .owner, user.bot == nil {
                 Button(user.role == .admin ? t("serverSettings.members.removeAdmin") : t("serverSettings.members.makeAdmin")) {
-                    run { try await model.core.session(serverId).setServerRole(user.id, role: user.role == .admin ? .member : .admin) }
+                    model.run { try await model.core.session(serverId).setServerRole(user.id, role: user.role == .admin ? .member : .admin) }
                 }
             }
             Button(t("serverSettings.ban.action"), role: .destructive) { banning = user }
         }
         .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: Binding(get: { banning != nil }, set: { if !$0 { banning = nil } }), titleVisibility: .visible, presenting: banning) { user in
-            Button(t("serverSettings.ban.action"), role: .destructive) { run { try await model.core.session(serverId).banUser(user.id) } }
+            Button(t("serverSettings.ban.action"), role: .destructive) { model.run { try await model.core.session(serverId).banUser(user.id) } }
         }
     }
 
     /// What banning someone does, asked before it's done.
     static func banWarning(_ user: UserView?) -> String {
         user.map { t("serverSettings.members.banConfirm", ["name": $0.displayName]) } ?? t("serverSettings.members.banConfirmUnnamed")
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do { try await action() } catch { model.toast(ErrorText.describe(error), .error) }
-        }
     }
 }
 
@@ -288,14 +276,11 @@ struct ReportsView: View {
         reports = (try? await model.core.session(serverId).getReports()) ?? []
     }
 
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await action()
-                await load()
-            } catch {
-                model.toast(ErrorText.describe(error), .error)
-            }
+    /// `model.run`, with the reports read again once it's done.
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+        model.run {
+            try await action()
+            await load()
         }
     }
 }
@@ -380,13 +365,9 @@ struct BansView: View {
     }
 
     private func unban(_ ban: BanView) {
-        Task {
-            do {
-                try await model.core.session(serverId).unbanUser(ban.userId)
-                await load()
-            } catch {
-                model.toast(ErrorText.describe(error), .error)
-            }
+        model.run {
+            try await model.core.session(serverId).unbanUser(ban.userId)
+            await load()
         }
     }
 
@@ -523,13 +504,9 @@ struct StorageView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(t("common.save")) {
-                    Task {
-                        do {
-                            try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(maxUploadMb: upload, retentionDays: days))
-                            model.toast(t("common.saved"))
-                        } catch {
-                            model.toast(ErrorText.describe(error), .error)
-                        }
+                    model.run {
+                        try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(maxUploadMb: upload, retentionDays: days))
+                        model.toast(t("common.saved"))
                     }
                 }
                 .disabled(upload < 1 || days < 0)

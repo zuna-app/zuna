@@ -141,15 +141,12 @@ struct ProfileView: View {
         }
     }
 
-    private func run(_ action: @escaping () async throws -> Void) {
+    /// `model.run`, with the screen's buttons held off until it's done.
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
         busy = true
-        Task {
-            do {
-                try await action()
-            } catch {
-                model.toast(ErrorText.describe(error), .error)
-            }
-            busy = false
+        model.run {
+            defer { busy = false }
+            try await action()
         }
     }
 }
@@ -426,11 +423,12 @@ struct SecurityView: View {
         }
     }
 
-    private func run(_ action: @escaping () async throws -> Void) {
+    /// `model.run`, with the screen's buttons held off until it's done.
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
         busy = true
-        Task {
-            do { try await action() } catch { model.toast(ErrorText.describe(error), .error) }
-            busy = false
+        model.run {
+            defer { busy = false }
+            try await action()
         }
     }
 }

@@ -205,13 +205,9 @@ struct PinnedMessagesView: View {
                 } label: {
                     ResultRow(message: message, server: server, photo: true) {
                         Button {
-                            Task {
-                                do {
-                                    try await model.core.session(serverId).setPinned(message.groupId, id: message.id, pinned: false)
-                                    pins?.removeAll { $0.id == message.id }
-                                } catch {
-                                    model.toast(ErrorText.describe(error), .error)
-                                }
+                            model.run {
+                                try await model.core.session(serverId).setPinned(message.groupId, id: message.id, pinned: false)
+                                pins?.removeAll { $0.id == message.id }
                             }
                         } label: {
                             Image(systemName: "pin.slash").foregroundStyle(Theme.text2).frame(width: 32, height: 32)

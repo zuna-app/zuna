@@ -988,6 +988,17 @@ final class AppModel {
 
     // MARK: Toasts
 
+    /// Runs what a button asks of the core in the background, saying in a toast what went wrong if it fails.
+    func run(_ action: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do {
+                try await action()
+            } catch {
+                toast(ErrorText.describe(error), .error)
+            }
+        }
+    }
+
     func toast(_ message: String, _ kind: Toast.Kind = .info) {
         // The same again, as a failure repeated, shows once, from now.
         toasts.removeAll { $0.message == message && $0.kind == kind }
