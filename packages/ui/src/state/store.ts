@@ -121,7 +121,6 @@ export interface AppState {
   replyBeforeEdit: Record<string, MessageView | null>;
   /** Messages picked in a chat to act on together, by message ID in the order picked. */
   selection: { listId: string; ids: string[] } | null;
-  onboarding: { open: boolean };
 
   /** Starts the core, with the device's own password while one keeps its key: why not, if that was wrong. */
   boot(password?: string): Promise<string | undefined>;
@@ -154,7 +153,6 @@ export interface AppState {
   /** Picks exactly these messages, or stops picking with none. */
   setSelected(listId: string, ids: string[]): void;
   updateSettings(changes: Partial<AppSettings>): void;
-  refreshConversations(serverId: string): void;
 }
 
 export const BASE_INDEX = 1_000_000;
@@ -315,7 +313,6 @@ export const useApp = create<AppState>((set, get) => {
     editing: {},
     replyBeforeEdit: {},
     selection: null,
-    onboarding: { open: false },
 
     async boot(password) {
       try {
@@ -522,8 +519,6 @@ export const useApp = create<AppState>((set, get) => {
         });
       }
     },
-
-    refreshConversations,
   };
 });
 

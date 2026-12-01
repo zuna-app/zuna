@@ -57,9 +57,6 @@ export const translate = (text: string): string => translator.translate(text);
 /** Marks a key kept in a table, to look up with `t` where it's shown. */
 export const mark = (key: MessageKey): MessageKey => key;
 
-/** The language shown, by its tag. */
-export const languageTag = (): string => translator.tag;
-
 /**
  * The locale dates and numbers are written for: the browser's own while the language follows it,
  * as it knows the person's region, or the chosen language's.
