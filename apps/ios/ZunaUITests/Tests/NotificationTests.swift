@@ -297,7 +297,8 @@ final class NotificationTests: XCTestCase {
     func testTurningNotificationsOffStopsPushes() throws {
         try start()
         zuna.tab("Settings").tap()
-        zuna.element(A11y.Settings.notifications).tap()
+        XCTAssertTrue(zuna.element(A11y.Settings.screen).waitForExistence(timeout: 10))
+        zuna.scrolledTo(A11y.Settings.notifications).tap()
         let toggle = zuna.app.switches[A11y.Settings.notificationsToggle]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         zuna.screenshot("104-notification-settings")

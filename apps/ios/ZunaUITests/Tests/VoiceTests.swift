@@ -312,7 +312,8 @@ final class VoiceTests: XCTestCase {
 
         // At most 2 Mbps, where it would send up to 20 left to itself.
         zuna.tab("Settings").tap()
-        let voiceSettings = zuna.element(A11y.Settings.voice)
+        XCTAssertTrue(zuna.element(A11y.Settings.screen).waitForExistence(timeout: 10))
+        let voiceSettings = zuna.scrolledTo(A11y.Settings.voice)
         XCTAssertTrue(voiceSettings.waitForExistence(timeout: 10))
         voiceSettings.tap()
         let bitrate = zuna.element(A11y.Settings.screenBitrate)

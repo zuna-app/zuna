@@ -351,6 +351,14 @@ final class AppUnderTest {
         app.descendants(matching: .any)[identifier]
     }
 
+    /// A row further down a list than the screen shows, which a SwiftUI list only makes once it's
+    /// scrolled to, as the Settings tab's lower rows are: the screen is swiped up until it's there to tap.
+    func scrolledTo(_ identifier: String, swipes: Int = 5) -> XCUIElement {
+        let row = element(identifier)
+        for _ in 0..<swipes where !(row.exists && row.isHittable) { app.swipeUp() }
+        return row
+    }
+
     /// Keeps a screenshot of the whole screen, such as the lock screen or a notification.
     func screenshotScreen(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
