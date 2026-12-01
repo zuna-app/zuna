@@ -452,12 +452,6 @@ export abstract class SessionJoining extends SessionGroups {
       .map((member) => member.leaf);
   }
 
-  /**
-   * Removes anyone from the tree who shouldn't be in it, before this device
-   * encrypts anything else: someone who just left or was banned, and any leaf that
-   * isn't what it claims. What's sent next is under a key they don't have. A check
-   * is remembered for its epoch, so sending stays quick.
-   */
   /** Whether a leaf of someone in the group couldn't be checked yet, which nothing goes to until it is. */
   protected uncheckedInTree(groupId: string, members: TreeMember[]): boolean {
     const roster = new Set(this.groups.get(groupId)?.members.map((member) => member.userId));
@@ -486,6 +480,12 @@ export abstract class SessionJoining extends SessionGroups {
     }
   }
 
+  /**
+   * Removes anyone from the tree who shouldn't be in it, before this device
+   * encrypts anything else: someone who just left or was banned, and any leaf that
+   * isn't what it claims. What's sent next is under a key they don't have. A check
+   * is remembered for its epoch, so sending stays quick.
+   */
   protected async ensureTreeClean(groupId: string): Promise<void> {
     if (!this.hasMlsGroup(groupId)) return;
     if (this.welcomesUnchecked.has(groupId)) throw new ApiError(0, "unchecked_member", t("errors.couldntCheckMembersYet"));
