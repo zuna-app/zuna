@@ -72,6 +72,9 @@ const NEW_DEVICE_YES = [780, 482];
 const NEW_DEVICE_NO = [660, 482];
 const NEW_DEVICE_SECURE = [775, 482];
 
+/** "Not now" on the wizard's last step, which offers the device a password of its own, in the window's points. */
+const DEVICE_PASSWORD_NOT_NOW = [640, 631];
+
 /** Onboarding as the server's owner, from the welcome screen. */
 async function owner(app, setupLink) {
   await app.click(640, 502);
@@ -151,6 +154,8 @@ try {
   await first.type("Mac Voice");
   await first.click(640, 510);
   await sleep(2500);
+  await first.click(...DEVICE_PASSWORD_NOT_NOW);
+  await sleep(1500);
   const channel = await first.core("createChannel", [{ type: "voice", name: "Lounge" }], serverId);
   check("the owner makes a voice channel", !!channel.ok, JSON.stringify(channel));
   const invite = (await first.core("createInvite", [10, 3600], serverId)).ok;
@@ -178,6 +183,8 @@ try {
   await sleep(1000);
   await second.click(480, 548);
   await second.click(640, 594);
+  await sleep(1000);
+  await second.click(...DEVICE_PASSWORD_NOT_NOW);
   await sleep(2500);
   await first.shot("ready");
   await second.shot("ready");
