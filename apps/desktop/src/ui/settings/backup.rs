@@ -157,8 +157,7 @@ impl BackupDialog {
         }
         match &self.kind {
             Kind::Make { .. } if self.use_password => {
-                let password = self.password.read(cx).text();
-                password.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && self.confirm.read(cx).text() == password
+                crate::ui::password::acceptable(self.password.read(cx).text(), &self.strength, self.confirm.read(cx).text())
             }
             Kind::Make { .. } => self.key.is_some(),
             Kind::Open { .. } => self.needs_password.is_some() && !self.secret.read(cx).text().trim().is_empty(),
@@ -332,8 +331,8 @@ impl BackupDialog {
         if self.use_password {
             let password = self.password.read(cx).text().to_string();
             let confirm = self.confirm.read(cx).text().to_string();
-            let hint = if password.is_empty() { tr!("settings.security.passwordMinimum", count = MIN_PASSWORD) } else if self.strength.1.is_empty() { String::new() } else { crate::ui::password_strength(self.strength.0).to_string() };
-            let mismatch = (!confirm.is_empty() && !password.starts_with(&confirm)).then(|| t("common.passwordsDontMatch").to_string());
+            let hint = crate::ui::password::hint(&password, &self.strength);
+            let mismatch = crate::ui::password::mismatch(&password, &confirm);
             body = body
                 .child(div().text_color(theme.text2).child(t("backups.make.passwordText")))
                 .child(field(Some(t("backups.make.password")), self.password.clone(), None, Some(hint), self.focused == Some(0), None, cx))

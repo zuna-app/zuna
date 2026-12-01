@@ -17,7 +17,7 @@ use serde_json::json;
 use super::components::*;
 use super::scrollbar::{RevealsFocus, Scrolls, gutter, scroll_handle, scrollbar};
 use super::text_input::{InputEvent, TabScope, TextInput};
-use crate::format::{MIN_PASSWORD, format_full};
+use crate::format::format_full;
 use crate::i18n::{mark, t};
 use crate::models::{DeviceView, from_value};
 use crate::state::{AppState, Overlay, ToastKind};

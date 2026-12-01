@@ -15,6 +15,7 @@ pub use crate::platform::notifications;
 pub mod message;
 pub mod onboarding;
 pub mod overlays;
+pub mod password;
 pub mod invites;
 pub mod media_views;
 pub mod picker;
@@ -70,16 +71,6 @@ pub const PROJECT_URL: &str = "https://github.com/zuna-app/zuna";
 pub const TERMS_URL: &str = "https://zuna.chat/terms/";
 /// zuna.chat, the project's website.
 pub const SITE_URL: &str = "https://zuna.chat";
-
-/// What a new password's rating is called, by its score from 0 to 4, as the core words it.
-pub fn password_strength(score: u8) -> &'static str {
-    match score {
-        0 | 1 => t("password.tooEasyToGuess"),
-        2 => t("password.couldBeStronger"),
-        3 => t("password.good"),
-        _ => t("password.strong"),
-    }
-}
 
 /// Pressing Update: installs the update that's ready and starts the app again. In a voice
 /// channel or a call it asks first, as that ends it.

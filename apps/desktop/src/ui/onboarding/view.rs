@@ -45,7 +45,7 @@ impl Onboarding {
         let colors = [theme.bg5, theme.red, theme.amber, theme.text2, theme.green];
         let typed = !self.password.read(cx).text().is_empty();
         // The core's rating comes with its words in English, so its score is named here.
-        let label = if label.is_empty() || !typed { tr!("onboarding.passwordMinimum", count = MIN_PASSWORD) } else { crate::ui::password_strength(*score).to_string() };
+        let label = if label.is_empty() || !typed { tr!("onboarding.passwordMinimum", count = MIN_PASSWORD) } else { crate::ui::password::strength_words(*score).to_string() };
         let color = if *score > 0 && typed { colors[*score as usize] } else { theme.text3 };
         div()
             .flex()
@@ -242,8 +242,8 @@ impl Render for Onboarding {
                     None
                 };
                 let error = error.filter(|e| !e.to_lowercase().contains("username"));
-                let confirm_error = if !confirm.is_empty() && !password.starts_with(&confirm) { Some(t("common.passwordsDontMatch").to_string()) } else { None };
-                let can_submit = !display_name.is_empty() && valid_username(&username) && password.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && confirm == password;
+                let confirm_error = crate::ui::password::mismatch(&password, &confirm);
+                let can_submit = !display_name.is_empty() && valid_username(&username) && crate::ui::password::acceptable(&password, &self.strength, &confirm);
                 let members = server.user_count as u64;
                 let subtitle: AnyElement = if preview.setup {
                     div().child(t("onboarding.invite.owner")).into_any_element()
@@ -410,8 +410,8 @@ impl Render for Onboarding {
             Step::DevicePassword { server_id } => {
                 let password = self.password.read(cx).text().to_string();
                 let confirm = self.confirm.read(cx).text().to_string();
-                let enabled = password.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && confirm == password;
-                let confirm_error = if !confirm.is_empty() && !password.starts_with(&confirm) { Some(t("common.passwordsDontMatch").to_string()) } else { None };
+                let enabled = crate::ui::password::acceptable(&password, &self.strength, &confirm);
+                let confirm_error = crate::ui::password::mismatch(&password, &confirm);
                 let suffix = self.password_suffix(cx);
                 let busy = self.busy;
                 vec![
@@ -479,8 +479,8 @@ impl Render for Onboarding {
                 let key = self.recovery.read(cx).text().trim().to_string();
                 let password = self.password.read(cx).text().to_string();
                 let confirm = self.confirm.read(cx).text().to_string();
-                let enabled = !key.is_empty() && password.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && confirm == password;
-                let confirm_error = if !confirm.is_empty() && !password.starts_with(&confirm) { Some(t("common.passwordsDontMatch").to_string()) } else { None };
+                let enabled = !key.is_empty() && crate::ui::password::acceptable(&password, &self.strength, &confirm);
+                let confirm_error = crate::ui::password::mismatch(&password, &confirm);
                 let suffix = self.password_suffix(cx);
                 vec![
                     self.header(None, t("onboarding.recover.title").into(), Some(tr!("onboarding.recover.hint", username = username)), Some(Step::SignIn), cx),

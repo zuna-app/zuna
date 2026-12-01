@@ -247,7 +247,7 @@ impl Onboarding {
                 let username = self.username.read(cx).text().to_string();
                 let password = self.password.read(cx).text().to_string();
                 let confirm = self.confirm.read(cx).text().to_string();
-                if display_name.is_empty() || !valid_username(&username) || password.chars().count() < MIN_PASSWORD || self.strength.0 < 2 || confirm != password {
+                if display_name.is_empty() || !valid_username(&username) || !crate::ui::password::acceptable(&password, &self.strength, &confirm) {
                     return;
                 }
                 self.busy = true;
@@ -303,7 +303,7 @@ impl Onboarding {
             Step::DevicePassword { server_id } => {
                 let password = self.password.read(cx).text().to_string();
                 let confirm = self.confirm.read(cx).text().to_string();
-                if password.chars().count() < MIN_PASSWORD || self.strength.0 < 2 || confirm != password {
+                if !crate::ui::password::acceptable(&password, &self.strength, &confirm) {
                     return;
                 }
                 self.busy = true;
@@ -348,7 +348,7 @@ impl Onboarding {
                 let key = self.recovery.read(cx).text().trim().to_string();
                 let password = self.password.read(cx).text().to_string();
                 let confirm = self.confirm.read(cx).text().to_string();
-                if key.is_empty() || password.chars().count() < MIN_PASSWORD || self.strength.0 < 2 || confirm != password {
+                if key.is_empty() || !crate::ui::password::acceptable(&password, &self.strength, &confirm) {
                     return;
                 }
                 self.busy = true;

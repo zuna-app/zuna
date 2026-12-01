@@ -88,21 +88,21 @@ impl SettingsView {
         let current = self.current.read(cx).text().to_string();
         let next = self.next.read(cx).text().to_string();
         let confirm = self.confirm.read(cx).text().to_string();
-        let can_change = !current.is_empty() && next.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && confirm == next;
+        let can_change = !current.is_empty() && crate::ui::password::acceptable(&next, &self.strength, &confirm);
         parts.push(field(Some(t("settings.security.currentPassword")), self.current.clone(), None, None, self.focused == Some(2), None, cx).into_any_element());
         parts.push(
             field(
                 Some(t("settings.security.newPassword")),
                 self.next.clone(),
                 None,
-                Some(if next.is_empty() { tr!("settings.security.passwordMinimum", count = MIN_PASSWORD) } else if self.strength.1.is_empty() { String::new() } else { crate::ui::password_strength(self.strength.0).to_string() }),
+                Some(crate::ui::password::hint(&next, &self.strength)),
                 self.focused == Some(3),
                 None,
                 cx,
             )
             .into_any_element(),
         );
-        let confirm_error = if !confirm.is_empty() && !next.starts_with(&confirm) { Some(t("common.passwordsDontMatch").to_string()) } else { None };
+        let confirm_error = crate::ui::password::mismatch(&next, &confirm);
         parts.push(field(Some(t("settings.security.confirmNewPassword")), self.confirm.clone(), confirm_error, None, self.focused == Some(4), None, cx).into_any_element());
         let state = self.state.clone();
         parts.push(

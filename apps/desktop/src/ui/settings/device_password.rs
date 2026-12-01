@@ -77,7 +77,7 @@ impl DevicePassword {
         let current = self.current.read(cx).text();
         let next = self.next.read(cx).text();
         let confirm = self.confirm.read(cx).text();
-        let new_ok = next.chars().count() >= MIN_PASSWORD && self.strength.0 >= 2 && confirm == next;
+        let new_ok = crate::ui::password::acceptable(next, &self.strength, confirm);
         match self.mode {
             Mode::TurnOn => new_ok,
             Mode::Change => !current.is_empty() && new_ok,
@@ -144,9 +144,9 @@ impl Render for DevicePassword {
             fields = fields.child(field(Some(t("settings.devicePassword.current")), self.current.clone(), None, None, self.focused == Some(0), None, cx));
         }
         if self.mode != Mode::TurnOff {
-            let hint = if next.is_empty() { tr!("settings.security.passwordMinimum", count = MIN_PASSWORD) } else if self.strength.1.is_empty() { String::new() } else { crate::ui::password_strength(self.strength.0).to_string() };
+            let hint = crate::ui::password::hint(&next, &self.strength);
             let label = if self.mode == Mode::Change { t("settings.devicePassword.new") } else { t("settings.devicePassword.password") };
-            let mismatch = (!confirm.is_empty() && !next.starts_with(&confirm)).then(|| t("common.passwordsDontMatch").to_string());
+            let mismatch = crate::ui::password::mismatch(&next, &confirm);
             fields = fields
                 .child(field(Some(label), self.next.clone(), None, Some(hint), self.focused == Some(1), None, cx))
                 .child(field(Some(t("settings.devicePassword.confirm")), self.confirm.clone(), mismatch, None, self.focused == Some(2), None, cx));
