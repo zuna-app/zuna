@@ -204,7 +204,7 @@ impl AppState {
                 changed = false;
             }
             "message" => {
-                let message: MessageView = from_value(event.get("message").cloned().unwrap_or_default());
+                let message: MessageView = from_ref(event.get("message").unwrap_or(&Value::Null));
                 // Deleted for everyone: what it said goes from everywhere.
                 if message.deleted_at.is_some() {
                     self.clear_notifications(Some(&server_id), None, Some(&message.id), cx);
@@ -233,7 +233,7 @@ impl AppState {
             }
             "message_moved" => {
                 let from = text("fromGroupId");
-                let message: MessageView = from_value(event.get("message").cloned().unwrap_or_default());
+                let message: MessageView = from_ref(event.get("message").unwrap_or(&Value::Null));
                 let mut has_more = true;
                 if let Some(list) = self.lists.get_mut(&from) {
                     list.items.retain(|item| item.id != message.id);
@@ -277,7 +277,7 @@ impl AppState {
                 .detach();
             }
             "settings" => {
-                let info: ServerInfo = from_value(event.get("info").cloned().unwrap_or_default());
+                let info: ServerInfo = from_ref(event.get("info").unwrap_or(&Value::Null));
                 if let Some(server) = self.servers.get_mut(&server_id) {
                     server.entry.name = info.name.clone();
                     server.entry.has_icon = info.has_icon;
@@ -311,7 +311,7 @@ impl AppState {
                     let device = text("deviceId");
                     match event.get("member").filter(|member| !member.is_null()) {
                         Some(member) => {
-                            server.voice.insert(device, from_value(member.clone()));
+                            server.voice.insert(device, from_ref(member));
                         }
                         None => {
                             server.voice.remove(&device);
@@ -321,7 +321,7 @@ impl AppState {
             }
             "call" => {
                 let group = text("groupId");
-                let call: Option<CallView> = event.get("call").filter(|call| !call.is_null()).map(|call| from_value(call.clone()));
+                let call: Option<CallView> = event.get("call").filter(|call| !call.is_null()).map(from_ref);
                 let before = self.servers.get(&server_id).and_then(|server| server.calls.get(&group).cloned());
                 if let Some(server) = self.servers.get_mut(&server_id) {
                     match &call {
@@ -357,15 +357,15 @@ impl AppState {
             "security" => self.toast(text("message"), ToastKind::Security, cx),
             "new_devices" => {
                 if let Some(server) = self.servers.get_mut(&server_id) {
-                    server.new_devices = from_value(event.get("devices").cloned().unwrap_or_default());
+                    server.new_devices = from_ref(event.get("devices").unwrap_or(&Value::Null));
                 }
             }
             "notify" => {
                 self.notify(&event, cx);
                 changed = false;
             }
-            "telegram" => self.telegram_moved(from_value(event.get("link").cloned().unwrap_or_default()), cx),
-            "backup_progress" => self.backup_progress = Some(from_value(event.clone())),
+            "telegram" => self.telegram_moved(from_ref(event.get("link").unwrap_or(&Value::Null)), cx),
+            "backup_progress" => self.backup_progress = Some(from_ref(&event)),
             _ => {
                 changed = false;
             }

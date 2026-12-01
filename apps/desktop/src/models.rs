@@ -816,14 +816,23 @@ pub struct Registered {
     pub recovery_key: String,
 }
 
-/// Reads a value from the core, or its default if it doesn't fit.
 /// Where a server serves one of its emotes, at twice its size, which is how every place draws them.
 pub fn emote_url(server_url: &str, id: &str) -> String {
     format!("{server_url}/api/emotes/{id}/2x.webp")
 }
 
+/// Reads a value from the core, or its default if it doesn't fit.
 pub fn from_value<T: for<'de> Deserialize<'de> + Default>(value: Value) -> T {
     serde_json::from_value(value).unwrap_or_else(|error| {
+        log::warn!("a value from the core didn't fit: {error}");
+        T::default()
+    })
+}
+
+/// Reads part of a value from the core where it is, as `from_value` does, without copying it
+/// first: a message's part of its event holds its link preview's picture.
+pub fn from_ref<T: for<'de> Deserialize<'de> + Default>(value: &Value) -> T {
+    T::deserialize(value).unwrap_or_else(|error| {
         log::warn!("a value from the core didn't fit: {error}");
         T::default()
     })
