@@ -161,10 +161,10 @@ struct ConversationDetails: View {
                 ChatSearchSheet(serverId: serverId, conversation: conversation, server: server)
             }
         }
-        .confirmationDialog(confirmTitle(conversation), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible, presenting: confirming) { confirmation in
+        .confirmationDialog(confirmTitle(conversation), isPresented: $confirming.isPresent(), titleVisibility: .visible, presenting: confirming) { confirmation in
             Button(confirmAction(confirmation), role: .destructive) { perform(confirmation, serverId, conversation) }
         }
-        .confirmationDialog(reporting.map { t("details.report.reasonTitle", ["name": $0.displayName]) } ?? t("details.report.reasonTitleThem"), isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible, presenting: reporting) { user in
+        .confirmationDialog(reporting.map { t("details.report.reasonTitle", ["name": $0.displayName]) } ?? t("details.report.reasonTitleThem"), isPresented: $reporting.isPresent(), titleVisibility: .visible, presenting: reporting) { user in
             ForEach(ReportReason.allCases, id: \.self) { reason in
                 Button(reason.label) {
                     model.run {

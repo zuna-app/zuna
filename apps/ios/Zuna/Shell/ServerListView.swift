@@ -136,7 +136,7 @@ struct ServerListView: View {
         .sheet(item: Binding(get: { inviting.map(SheetServer.init) }, set: { inviting = $0?.id })) { InviteSheet(serverId: $0.id) }
         .confirmationDialog(
             SettingsView.signOutWarning(signingOut.flatMap { model.servers[$0]?.entry.name } ?? ""),
-            isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
+            isPresented: $signingOut.isPresent(),
             titleVisibility: .visible,
             presenting: signingOut
         ) { serverId in
@@ -146,7 +146,7 @@ struct ServerListView: View {
         }
         .confirmationDialog(
             t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
-            isPresented: Binding(get: { removingArchive != nil }, set: { if !$0 { removingArchive = nil } }),
+            isPresented: $removingArchive.isPresent(),
             titleVisibility: .visible,
             presenting: removingArchive
         ) { id in

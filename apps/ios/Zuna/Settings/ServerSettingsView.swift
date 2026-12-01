@@ -198,7 +198,7 @@ struct ServerMembersView: View {
         .searchable(text: $query, prompt: t("serverSettings.members.search", ["count": members.count]))
         .navigationTitle(t("serverSettings.sections.members"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(target?.displayName ?? "", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { user in
+        .confirmationDialog(target?.displayName ?? "", isPresented: $target.isPresent(), presenting: target) { user in
             // A bot is never one of the server's admins.
             if selfRole == .owner, user.bot == nil {
                 Button(user.role == .admin ? t("serverSettings.members.removeAdmin") : t("serverSettings.members.makeAdmin")) {
@@ -207,7 +207,7 @@ struct ServerMembersView: View {
             }
             Button(t("serverSettings.ban.action"), role: .destructive) { banning = user }
         }
-        .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: Binding(get: { banning != nil }, set: { if !$0 { banning = nil } }), titleVisibility: .visible, presenting: banning) { user in
+        .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: $banning.isPresent(), titleVisibility: .visible, presenting: banning) { user in
             Button(t("serverSettings.ban.action"), role: .destructive) { model.run { try await model.core.session(serverId).banUser(user.id) } }
         }
     }
@@ -265,7 +265,7 @@ struct ReportsView: View {
         .navigationTitle(t("serverSettings.sections.reports"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: Binding(get: { banning != nil }, set: { if !$0 { banning = nil } }), titleVisibility: .visible, presenting: banning) { user in
+        .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: $banning.isPresent(), titleVisibility: .visible, presenting: banning) { user in
             Button(t("serverSettings.ban.action"), role: .destructive) { run { try await model.core.session(serverId).banUser(user.id) } }
         }
     }
@@ -342,7 +342,7 @@ struct BansView: View {
         .navigationBarTitleDisplayMode(.inline)
         // Read again whenever someone is banned or unbanned, from here or anywhere else.
         .task(id: (server?.users.values.filter { $0.banned && !$0.deleted }.map(\.id) ?? []).sorted()) { await load() }
-        .confirmationDialog(target.flatMap { server?.users[$0.userId]?.displayName } ?? "", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { ban in
+        .confirmationDialog(target.flatMap { server?.users[$0.userId]?.displayName } ?? "", isPresented: $target.isPresent(), presenting: target) { ban in
             Button(t("serverSettings.bans.unban")) { unban(ban) }
         }
     }

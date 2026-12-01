@@ -74,10 +74,10 @@ private struct ChannelsScreen: View {
         .sheet(isPresented: $inviting) {
             if let serverId = model.activeServerId { InviteSheet(serverId: serverId) }
         }
-        .confirmationDialog(muting.map { t("details.mute.named", ["name": $0.title]) } ?? "", isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }), titleVisibility: .visible, presenting: muting) { target in
+        .confirmationDialog(muting.map { t("details.mute.named", ["name": $0.title]) } ?? "", isPresented: $muting.isPresent(), titleVisibility: .visible, presenting: muting) { target in
             MuteButtons(conversationKey: target.key, serverId: target.serverId)
         }
-        .confirmationDialog(deleting.map { t("channels.deleteConfirm", ["name": $0.title]) } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { channel in
+        .confirmationDialog(deleting.map { t("channels.deleteConfirm", ["name": $0.title]) } ?? "", isPresented: $deleting.isPresent(), titleVisibility: .visible, presenting: deleting) { channel in
             Button(t("channels.delete"), role: .destructive) {
                 if let serverId = model.activeServerId { model.deleteChannel(channel, on: serverId) }
             }

@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 extension UIApplication {
@@ -12,5 +13,14 @@ extension UIApplication {
         var top = shownScene?.windows.first(where: \.isKeyWindow)?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+}
+
+extension Binding {
+    /// Whether an optional holds something, for what's shown while it does, such as a dialog
+    /// `presenting` it: dismissing that empties it.
+    @MainActor
+    func isPresent<Wrapped>() -> Binding<Bool> where Value == Wrapped? {
+        Binding<Bool>(get: { wrappedValue != nil }, set: { if !$0 { wrappedValue = nil } })
     }
 }

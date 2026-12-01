@@ -90,7 +90,7 @@ struct ConnectionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
             SettingsView.signOutWarning(leaving.flatMap { model.servers[$0]?.entry.name } ?? ""),
-            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            isPresented: $leaving.isPresent(),
             titleVisibility: .visible,
             presenting: leaving
         ) { serverId in
@@ -116,7 +116,7 @@ struct ConnectionsView: View {
         }
         .confirmationDialog(
             t("backups.removeTitle", ["server": removingArchive.flatMap { model.servers[$0]?.entry.name } ?? ""]),
-            isPresented: Binding(get: { removingArchive != nil }, set: { if !$0 { removingArchive = nil } }),
+            isPresented: $removingArchive.isPresent(),
             titleVisibility: .visible,
             presenting: removingArchive
         ) { id in

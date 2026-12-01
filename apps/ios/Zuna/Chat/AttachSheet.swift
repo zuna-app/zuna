@@ -118,7 +118,7 @@ struct AttachSheet: View {
             }
             .ignoresSafeArea()
         }
-        .alert(cameraProblem ?? "", isPresented: Binding(get: { cameraProblem != nil }, set: { if !$0 { cameraProblem = nil } })) {
+        .alert(cameraProblem ?? "", isPresented: $cameraProblem.isPresent()) {
             Button(t("common.ok"), role: .cancel) {}
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: max(1, room), matching: .any(of: [.images, .videos]))

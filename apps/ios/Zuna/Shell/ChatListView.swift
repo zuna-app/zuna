@@ -197,7 +197,7 @@ struct ChatListView: View {
                 }
             }
         }
-        .confirmationDialog(muting.map { t("conversations.muteTitle", ["name": $0.title]) } ?? "", isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }), titleVisibility: .visible, presenting: muting) { target in
+        .confirmationDialog(muting.map { t("conversations.muteTitle", ["name": $0.title]) } ?? "", isPresented: $muting.isPresent(), titleVisibility: .visible, presenting: muting) { target in
             MuteButtons(conversationKey: target.key, serverId: target.serverId)
         }
         .confirmationDialog(
@@ -211,7 +211,7 @@ struct ChatListView: View {
         } message: {
             Text(t("backups.removeText"))
         }
-        .confirmationDialog(deletingChannel.map { t("conversations.deleteChannelConfirm", ["channel": $0.title]) } ?? "", isPresented: Binding(get: { deletingChannel != nil }, set: { if !$0 { deletingChannel = nil } }), titleVisibility: .visible, presenting: deletingChannel) { channel in
+        .confirmationDialog(deletingChannel.map { t("conversations.deleteChannelConfirm", ["channel": $0.title]) } ?? "", isPresented: $deletingChannel.isPresent(), titleVisibility: .visible, presenting: deletingChannel) { channel in
             Button(t("conversations.deleteChannel"), role: .destructive) {
                 if let serverId = model.activeServerId { model.deleteChannel(channel, on: serverId) }
             }

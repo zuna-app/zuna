@@ -386,7 +386,7 @@ struct SecurityView: View {
         .sheet(isPresented: $verifying) {
             if let me = model.servers[serverId]?.me { VerifyView(serverId: serverId, userId: me.userId) }
         }
-        .confirmationDialog(removing.map { t("settings.security.removeDeviceConfirm", ["device": $0.name]) } ?? t("settings.security.removeThisDeviceConfirm"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { device in
+        .confirmationDialog(removing.map { t("settings.security.removeDeviceConfirm", ["device": $0.name]) } ?? t("settings.security.removeThisDeviceConfirm"), isPresented: $removing.isPresent(), titleVisibility: .visible, presenting: removing) { device in
             Button(t("settings.security.removeDevice"), role: .destructive) {
                 run {
                     try await model.core.session(serverId).revokeDevice(device.id)
