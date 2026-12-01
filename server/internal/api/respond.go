@@ -40,7 +40,8 @@ func readJSONUpTo(w http.ResponseWriter, r *http.Request, limit int64, into any)
 
 // giveBodyTime lets a body that may be large take chunkReadTimeout to arrive, from
 // now, and leaves the answer WriteTimeout after that. A commit to a group of 1,500
-// devices is about 12 MiB, more than a slow link sends within ReadTimeout.
+// devices is about 20 MB as JSON, and 40 with a welcome, more than a slow link sends
+// within ReadTimeout.
 func giveBodyTime(w http.ResponseWriter) {
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(chunkReadTimeout))

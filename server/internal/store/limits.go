@@ -10,9 +10,13 @@ import (
 // past what using the app comes to, and is there so that nobody can fill a disk.
 const (
 	maxCommitBytes = 1 << 30
-	// A commit and its group info, which holds the group's whole tree.
+	// A commit and its group info, which holds the group's whole tree. With hybrid keys a
+	// device's leaf there is about 10 KB, 11.3 once the nodes above it are filled, and a
+	// commit carries a key package of 13.8 KB for each device it adds, and at most an
+	// X-Wing ciphertext of 1.2 KB for each one there. The one that starts a group adds
+	// every device at once, about 24 KB a device in all (docs/POST_QUANTUM.md).
 	commitBaseBytes      = 256 << 10
-	commitBytesPerDevice = 8 << 10
+	commitBytesPerDevice = 32 << 10
 
 	maxReactionsOnMessage = 1024
 	// What a message's reactions come to in all, which a full copy of it carries: room for
