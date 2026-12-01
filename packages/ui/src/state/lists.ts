@@ -20,18 +20,31 @@ let olderLoadCount = 0;
 
 /** useApp's actions that load a chat's messages. */
 export function listActions(set: StoreApi<AppState>["setState"], get: StoreApi<AppState>["getState"]): Pick<AppState, "loadList" | "loadOlder" | "loadNewer" | "jumpToMessage" | "returnToLatest"> {
+  /** Puts what `change` makes of a list in its place, or leaves the store alone when it makes null. */
+  const patchList = (listId: string, change: (current: MessageList | undefined) => MessageList | null) =>
+    set((state) => {
+      const next = change(state.lists[listId]);
+      return next ? { lists: { ...state.lists, [listId]: next } } : state;
+    });
+  /** The open server's session, or null once there's none, as after it was removed. */
+  const sessionNow = (): RemoteSession | null => {
+    try {
+      return get().session();
+    } catch {
+      return null;
+    }
+  };
+
   return {
     async loadList(listId, groupId, toUnread = true) {
       // The server it's on, held across the awaits, since the person may switch to another meanwhile.
       const serverId = get().activeServerId ?? undefined;
       const existing = get().lists[listId];
       if (existing?.loaded || existing?.loading) return;
-      set((state) => ({ lists: { ...state.lists, [listId]: { ...(existing ?? emptyList()), loading: true } } }));
+      patchList(listId, () => ({ ...(existing ?? emptyList()), loading: true }));
       if (!groupId) {
         // A conversation that hasn't started yet has nothing to load.
-        set((state) => ({
-          lists: { ...state.lists, [listId]: { ...(state.lists[listId] ?? emptyList()), loading: false, loaded: true, hasMore: false } },
-        }));
+        patchList(listId, (current) => ({ ...(current ?? emptyList()), loading: false, loaded: true, hasMore: false }));
         return;
       }
       try {
@@ -48,19 +61,14 @@ export function listActions(set: StoreApi<AppState>["setState"], get: StoreApi<A
           page.messages = [...older.messages, ...page.messages];
           page.hasMore = older.hasMore;
         }
-        set((state) => {
-          const current = state.lists[listId] ?? emptyList();
+        patchList(listId, (list) => {
+          const current = list ?? emptyList();
           const byId = new Map(page.messages.map((message) => [message.id, message]));
           for (const item of current.items) if (!byId.has(item.id)) byId.set(item.id, item);
-          return {
-            lists: {
-              ...state.lists,
-              [listId]: { ...current, items: sortMessages([...byId.values()]), hasMore: page.hasMore, loading: false, loaded: true },
-            },
-          };
+          return { ...current, items: sortMessages([...byId.values()]), hasMore: page.hasMore, loading: false, loaded: true };
         });
       } catch (error) {
-        set((state) => ({ lists: { ...state.lists, [listId]: { ...(state.lists[listId] ?? emptyList()), loading: false } } }));
+        patchList(listId, (current) => ({ ...(current ?? emptyList()), loading: false }));
         get().toast((error as Error).message, "error");
       }
     },
@@ -73,40 +81,23 @@ export function listActions(set: StoreApi<AppState>["setState"], get: StoreApi<A
       const load = ++olderLoadCount;
       olderLoads.set(listId, load);
       const same = (current: MessageList | undefined): current is MessageList => !!current && olderLoads.get(listId) === load;
-      let session: RemoteSession;
-      try {
-        session = get().session();
-      } catch {
-        return;
-      }
-      set((state) => ({ lists: { ...state.lists, [listId]: { ...list, loading: true } } }));
+      const session = sessionNow();
+      if (!session) return;
+      patchList(listId, () => ({ ...list, loading: true }));
       try {
         const page = await session.loadMessages(listId, oldest.seq!);
-        set((state) => {
-          const current = state.lists[listId];
-          if (!same(current)) return state;
+        patchList(listId, (current) => {
+          if (!same(current)) return null;
           olderLoads.delete(listId);
           const known = new Set(current.items.map((item) => item.id));
           const older = page.messages.filter((message) => !known.has(message.id));
-          return {
-            lists: {
-              ...state.lists,
-              [listId]: {
-                ...current,
-                items: [...older, ...current.items],
-                firstIndex: current.firstIndex - older.length,
-                hasMore: page.hasMore,
-                loading: false,
-              },
-            },
-          };
+          return { ...current, items: [...older, ...current.items], firstIndex: current.firstIndex - older.length, hasMore: page.hasMore, loading: false };
         });
       } catch {
-        set((state) => {
-          const current = state.lists[listId];
-          if (!same(current)) return state;
+        patchList(listId, (current) => {
+          if (!same(current)) return null;
           olderLoads.delete(listId);
-          return { lists: { ...state.lists, [listId]: { ...current, loading: false } } };
+          return { ...current, loading: false };
         });
       }
     },
@@ -116,32 +107,26 @@ export function listActions(set: StoreApi<AppState>["setState"], get: StoreApi<A
       if (!list || list.loading || !list.detached || !list.hasNewer) return;
       const newest = list.items.findLast((item) => item.seq !== null);
       if (!newest) return;
-      let session: RemoteSession;
-      try {
-        session = get().session();
-      } catch {
-        return;
-      }
+      const session = sessionNow();
+      if (!session) return;
       const same = (current: MessageList | undefined): current is MessageList => !!current && current.detached && current.hasNewer;
-      set((state) => ({ lists: { ...state.lists, [listId]: { ...list, loading: true } } }));
+      patchList(listId, () => ({ ...list, loading: true }));
       try {
         const page = await session.loadNewer(listId, newest.seq!);
         let end = newest.seq!;
-        set((state) => {
-          const current = state.lists[listId];
-          if (!same(current)) return state;
+        patchList(listId, (current) => {
+          if (!same(current)) return null;
           const known = new Set(current.items.map((item) => item.id));
           const items = sortMessages([...current.items, ...page.messages.filter((message) => !known.has(message.id))]);
           end = items.findLast((item) => item.seq !== null)?.seq ?? end;
-          return { lists: { ...state.lists, [listId]: { ...current, items, hasNewer: page.hasMore, loading: false } } };
+          return { ...current, items, hasNewer: page.hasMore, loading: false };
         });
         if (page.hasMore) return;
         // What came while the window wasn't taking new messages, between that page and now. Only
         // after its end, as one not yet a page long would take older ones in too.
         const latest = await session.loadMessages(listId);
-        set((state) => {
-          const current = state.lists[listId];
-          if (!current?.detached || current.hasNewer) return state;
+        patchList(listId, (current) => {
+          if (!current?.detached || current.hasNewer) return null;
           const known = new Map(current.items.map((item, index) => [item.id, index]));
           const items = [...current.items];
           for (const message of latest.messages) {
@@ -149,14 +134,10 @@ export function listActions(set: StoreApi<AppState>["setState"], get: StoreApi<A
             if (index !== undefined) items[index] = message;
             else if (message.seq === null || message.seq > end) items.push(message);
           }
-          return { lists: { ...state.lists, [listId]: { ...current, items: sortMessages(items) } } };
+          return { ...current, items: sortMessages(items) };
         });
       } catch {
-        set((state) => {
-          const current = state.lists[listId];
-          if (!same(current)) return state;
-          return { lists: { ...state.lists, [listId]: { ...current, loading: false } } };
-        });
+        patchList(listId, (current) => (same(current) ? { ...current, loading: false } : null));
       }
     },
 
