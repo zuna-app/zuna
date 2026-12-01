@@ -47,7 +47,7 @@ final class CoreController {
     private(set) var languageTag = ""
     /// A link opened before the app was ready, such as while it waits to be unlocked.
     private var pendingLink: String?
-    private var directory: URL?
+    private(set) var directory: URL?
     private var suspendTask: Task<Void, Never>?
     /// Which process runs the core on this device's data: this app, except while it sleeps, when the share extension may.
     /// Held only with a background task, whose end it goes before, so iOS never suspends the app holding it.
@@ -68,7 +68,7 @@ final class CoreController {
     #if DEBUG
     private var control: ControlServer?
     /// Reads the stream stats for `voiceStats`, kept between calls so what's moved can be told.
-    private var statsReader: StreamStats?
+    var statsReader: StreamStats?
     #endif
 
     init() {
@@ -580,222 +580,11 @@ final class CoreController {
         if delay > 0 { suspendDelay = .milliseconds(Int(delay * 1000)) }
         let server = ControlServer()
         server.commandHandler = { [weak self] raw in
-            let command = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] ?? [:]
-            let name = command["command"] as? String
-            let password = command["password"] as? String
-            let account = command["account"] as? Int
-            let path = command["path"] as? String
-            let channel = command["channel"] as? String
-            let on = command["on"] as? Bool
-            let caller = command["caller"] as? String
-            let startedAt = command["startedAt"] as? Int
-            return await self?.handleControl(name: name, password: password, account: account, path: path, channel: channel, on: on, caller: caller, startedAt: startedAt)
+            await self?.handleControl(ControlCommand(raw))
         }
         control = server
         guard let bound = try? await server.start(port: UInt16(port)) else { return }
         print("ZUNA_HOST_READY port=\(bound)")
-    }
-
-    private func handleControl(name: String?, password: String?, account: Int?, path: String?, channel: String?, on: Bool?, caller: String?, startedAt: Int?) async -> String {
-        switch name {
-        case "state":
-            switch phase {
-            case .booting: return "booting"
-            case .locked: return "locked"
-            case .ready: return "ready"
-            case .failed: return "failed"
-            }
-        case "unlock":
-            guard phase == .locked, let password, lockedAccounts.indices.contains(account ?? 0) else { return "not-locked" }
-            return await unlock(lockedAccounts[account ?? 0], password: password) ? "ready" : "wrong-password"
-        case "lockedAccounts":
-            return lockedAccounts.map(\.id).joined(separator: ",")
-        case "lockEntries":
-            guard let directory else { return "0" }
-            return String(DeviceLock.load(from: directory)?.entries.count ?? 0)
-        case "background":
-            didEnterBackground()
-            return "background"
-        case "foreground":
-            didBecomeActive()
-            return "active"
-        case "roundStart", "roundStop":
-            // The open chat's composer records a video message, or sends it, as holding its button and letting go do.
-            NotificationCenter.default.post(name: RoundRecorder.control, object: name == "roundStart" ? "start" : "stop")
-            return name ?? ""
-        case "openChat":
-            // Opens a conversation, by its key, on the server at `path`, as tapping its row does.
-            guard let model, let path, let channel, let server = model.servers.values.first(where: { $0.entry.url == path }) else { return "no-server" }
-            model.selectServer(server.entry.id)
-            model.openChat(channel)
-            return "opened"
-        case "telegramReclaim":
-            // Telegram's door loses its sockets, as iOS takes back a suspended process's.
-            guard let runtime else { return "not-running" }
-            let asked = await withCheckedContinuation { continuation in runtime.reclaimTelegram { continuation.resume(returning: $0) } }
-            return asked ? "reclaimed" : "not-running"
-        case "keepAwake":
-            // A phone being tested by hand stays unlocked while the app is in front, whatever its Auto-Lock says.
-            ScreenAwake.hold(.testing, on ?? true)
-            return UIApplication.shared.isIdleTimerDisabled ? "awake" : "may-sleep"
-        case "pickBackup":
-            // Connections opens it, as a backup chosen in Files.
-            guard let path, let model else { return "no-app" }
-            model.pickedBackup = URL(fileURLWithPath: path)
-            return "picked"
-        case "madeBackup":
-            // The newest backup made and not yet saved: its first bytes, which say what it is, and its size.
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("backups", isDirectory: true)
-            let made = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.pathExtension == "zunabackup" }
-            guard let file = made.first, let data = try? Data(contentsOf: file) else { return "none" }
-            return "\(file.lastPathComponent) \(String(decoding: data.prefix(8), as: UTF8.self)) \(data.count)"
-        case "attachFile":
-            // The open chat's composer stages it, as it would a picked file.
-            guard let path, let model else { return "no-chat" }
-            model.pendingAttachments.append(URL(fileURLWithPath: path))
-            return "attached"
-        case "voiceJoin":
-            // Comes into a voice channel on the active server, as tapping its row does, and says how that went.
-            guard let model, let channel, let serverId = model.activeServerId else { return "no-server" }
-            await model.voice.join(serverId: serverId, channelId: channel)
-            return model.voice.status == .connected ? "connected" : "\(model.voice.status)"
-        case "voiceLeave":
-            model?.voice.leave()
-            return "left"
-        case "watchHere":
-            // Plays what the room watches here, as pressing Watch and agreeing does, or stops it here.
-            guard let voice = model?.voice else { return "no-voice" }
-            let watching = on ?? true
-            if watching { voice.playYouTube = true }
-            voice.setWatching(watching)
-            return voice.watching != nil ? "watching" : "not-watching"
-        case "voiceIncoming":
-            // The calls ringing here, as the app's own card shows them where the system doesn't ring.
-            let calls = model?.voice.incoming.map { ["groupId": $0.groupId, "startedBy": $0.startedBy, "title": $0.title] } ?? []
-            let data = (try? JSONSerialization.data(withJSONObject: calls, options: [.sortedKeys])) ?? Data("[]".utf8)
-            return String(decoding: data, as: UTF8.self)
-        case "telegramVoipPush":
-            // A VoIP push of Telegram's, its JSON in `path`, as PushKit hands one to the app, which the simulator can't.
-            guard let path, let info = (try? JSONSerialization.jsonObject(with: Data(path.utf8))) as? [AnyHashable: Any] else { return "unreadable" }
-            voice.ringByTelegramPush(info)
-            return "rung"
-        case "voipPush":
-            // A call ringing by a VoIP push, as PushKit hands it to the app, which the simulator can't.
-            guard let model, let channel, let caller, let startedAt, let serverId = model.activeServerId else { return "no-server" }
-            model.voice.ringByPush(PushStore.Message(kind: .call, serverId: serverId, groupId: channel, messageId: nil, callerId: caller, startedAt: startedAt))
-            return "rung"
-        case "voiceAnswer":
-            // Answers the first call ringing here, as its card's button does, and says how that went.
-            guard let model, let call = model.voice.incoming.first else { return "not-ringing" }
-            await model.voice.answer(call, camera: on ?? false)
-            return model.voice.status == .connected ? "connected" : "\(model.voice.status)"
-        case "voiceCamera":
-            guard let voice = model?.voice else { return "no-call" }
-            if voice.camera != (on ?? true) { await voice.toggleCamera() }
-            return voice.camera ? "on" : "off"
-        case "voiceScreen":
-            // Shares the screen, or stops, as the button does; test builds share moving bars (-ZunaFakeScreen).
-            guard let voice = model?.voice else { return "no-call" }
-            if voice.screen != (on ?? true) { await voice.toggleScreen() }
-            return voice.screen ? "on" : "off"
-        case "voiceState":
-            guard let voice = model?.voice else { return "{}" }
-            let state: [String: Any] = [
-                "status": "\(voice.status)",
-                "call": voice.isCall,
-                "muted": voice.muted,
-                "deafened": voice.deafened,
-                "serverMuted": voice.serverMuted,
-                "noMic": voice.noMic,
-                "camera": voice.camera,
-                "screen": voice.screen,
-                "screenKbps": voice.screenTerms.map { $0.kbps as Any } ?? NSNull(),
-                "epoch": voice.keyEpoch.map { $0 as Any } ?? NSNull(),
-                "focus": voice.focus.map { $0 as Any } ?? NSNull(),
-                "speaking": Array(voice.speaking),
-                "videos": voice.videos.map { ["id": $0.id, "userId": $0.userId, "source": $0.source == .screen ? "screen" : "camera", "local": $0.local, "sound": $0.sound] },
-                "systemCall": voice.systemCallReport,
-                "output": CallOutput.shared.report,
-                "watch": voice.watch != nil,
-                "watching": voice.watching != nil,
-                "playerPhase": voice.playerPhase.map { $0 as Any } ?? NSNull(),
-                "awake": UIApplication.shared.isIdleTimerDisabled,
-            ]
-            let data = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])) ?? Data("{}".utf8)
-            return String(decoding: data, as: UTF8.self)
-        case "voiceReport":
-            return VoiceTesting.report()
-        case "telegramCallAudio":
-            // Whether a call's sound stays on when its audio starts before the call's factory is made.
-            return TelegramCallFixtures.audio()
-        case "telegramCallOffers":
-            // The offers a Telegram call's peer connection makes here, in each shape, for the core's tests.
-            return await TelegramCallFixtures.offers()
-        case "telegramCallAnswers":
-            // The core's answers to them, in `path`, set on real peer connections, and what was taken.
-            return await TelegramCallFixtures.check(path ?? "")
-        case "telegramCallState":
-            // The Telegram call as this device has it.
-            guard let voice = model?.voice else { return "{}" }
-            let state: [String: Any] = [
-                "status": "\(voice.status)",
-                "telegram": voice.isTelegram,
-                "state": voice.telegram?.state ?? NSNull(),
-                "emoji": voice.telegram?.emoji ?? [],
-                "rating": voice.telegramRating != nil,
-                "takesCalls": voice.telegramTakesCalls.map { $0 as Any } ?? NSNull(),
-            ]
-            let data = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])) ?? Data("{}".utf8)
-            return String(decoding: data, as: UTF8.self)
-        case "voiceStats":
-            // What the stream stats show, as text. The first call only starts reading.
-            guard let voice = model?.voice else { return "" }
-            let reader = statsReader ?? StreamStats()
-            statsReader = reader
-            return StreamStats.asText(voice.readStats(reader))
-        case "drift":
-            return connection?.driftReports.joined(separator: "\n") ?? ""
-        case "clearRead":
-            // Asks the server at `path` which chats it still counts this device as showing, and clears the rest, as a silent push has the app do.
-            guard let server = model?.servers.values.first(where: { $0.entry.url == path }) else { return "no-server" }
-            return String(await clearRead(serverId: server.entry.id))
-        case "telegramPush":
-            // A push of Telegram's, its JSON in `path`, handed over as iOS hands a silent one; says how many notifications it cleared.
-            guard let path, let info = (try? JSONSerialization.jsonObject(with: Data(path.utf8))) as? [AnyHashable: Any],
-                  let push = TelegramPush(info) else { return "not-telegram" }
-            return String(await TelegramPush.clear(push))
-        case "clearNotifications":
-            // So a test sees only its own notifications.
-            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-            return "cleared"
-        case "deliveredNotifications":
-            return String(await UNUserNotificationCenter.current().deliveredNotifications().count)
-        case "notifications":
-            // Each one shown, with its message and when, and whether a push brought it or the app showed it itself.
-            let shown = await UNUserNotificationCenter.current().deliveredNotifications().map { notification -> [String: Any] in
-                let info = notification.request.content.userInfo
-                let pushed = PushStore.open(info)
-                return [
-                    "groupId": info["groupId"] as? String ?? pushed?.groupId ?? "",
-                    "messageId": info["messageId"] as? String ?? pushed?.messageId ?? "",
-                    "pushed": pushed != nil,
-                    "at": Int(notification.date.timeIntervalSince1970 * 1000),
-                ]
-            }
-            let data = (try? JSONSerialization.data(withJSONObject: shown)) ?? Data("[]".utf8)
-            return String(decoding: data, as: UTF8.self)
-        case "pushKeys":
-            // So a test can open what the server pushes here: each registration's key, by its ID.
-            let keys = PushStore.registrations().mapValues { $0.key.base64EncodedString() }
-            let data = (try? JSONSerialization.data(withJSONObject: keys)) ?? Data("{}".utf8)
-            return String(decoding: data, as: UTF8.self)
-        case "notificationsAllowed":
-            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            return [.authorized, .provisional, .ephemeral].contains(status) ? "yes" : "no"
-        default:
-            return "unknown"
-        }
     }
     #endif
 }
