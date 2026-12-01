@@ -209,58 +209,61 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
     void run(() => session().toggleReaction(message.groupId, message.id, key, emote));
   };
 
-  // Worked out as the menu opens, as in Telegram, for your own messages in a group.
-  const readers = menu.menu && own && isGroup && canAct ? readersOf(serverId, message) : [];
-  const entries: MenuEntry[] = [
-    ...(canAct ? [{ label: t("message.action.reply"), icon: <CornerUpLeft size={15} />, onSelect: () => setReply(listId, message) }] : []),
-    ...(canAct
-      ? [
-          { label: t("message.action.forward"), icon: <Forward size={15} />, onSelect: () => useApp.getState().setOverlay({ type: "forward", serverId, groupId: message.groupId, ids: [message.id] }) },
-          { label: t("message.action.select"), icon: <CircleCheck size={15} />, onSelect: () => useApp.getState().toggleSelected(listId, message.id) },
-        ]
-      : []),
-    ...(message.text && !isDeleted
-      ? [
-          {
-            label: window.getSelection()?.toString() ? t("message.action.copySelection") : t("message.action.copyText"),
-            icon: <Copy size={15} />,
-            onSelect: () => void copyText(window.getSelection()?.toString() || message.text).then(() => toast(t("common.copied"))),
-          },
-        ]
-      : []),
-    ...(canAct && own && message.text && !message.forwarded ? [{ label: t("common.edit"), icon: <Pencil size={15} />, onSelect: () => setEditing(listId, message) }] : []),
-    ...(canAct
-      ? [
-          {
-            label: message.pinnedAt ? t("message.action.unpin") : t("message.action.pin"),
-            icon: message.pinnedAt ? <PinOff size={15} /> : <Pin size={15} />,
-            onSelect: () => void run(() => session().setPinned(message.groupId, message.id, !message.pinnedAt)),
-          },
-        ]
-      : []),
-    ...(readers.length > 0
-      ? [
-          {
-            label: t("message.action.readBy", { count: readers.length }),
-            icon: <CheckCheck size={15} />,
-            submenu: readers.map((user) => ({
-              label: user.displayName,
-              icon: <Avatar name={user.displayName} seed={user.id} avatar={user.avatar} size={20} />,
-              onSelect: () => useApp.getState().selectConversation(`user:${user.id}`),
-            })),
-          },
-        ]
-      : []),
-    ...(message.status === "failed"
-      ? [
-          { label: t("message.action.retry"), icon: <RefreshCw size={15} />, onSelect: () => void run(() => session().retryMessage(message.groupId, message.id)) },
-          { label: t("message.action.discard"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void session().discardMessage(message.groupId, message.id) },
-        ]
-      : []),
-    ...(canAct && canDelete
-      ? [{ separator: true }, { label: t("message.action.deleteForEveryone"), icon: <Trash2 size={15} />, danger: true, onSelect: () => setConfirmingDelete(true) }]
-      : []),
-  ];
+  // The menu's entries are worked out only as it opens, and so are the readers, as in Telegram, for your own messages in a group.
+  const hasEntries = canAct || (!!message.text && !isDeleted) || message.status === "failed";
+  const menuEntries = (): MenuEntry[] => {
+    const readers = own && isGroup && canAct ? readersOf(serverId, message) : [];
+    return [
+      ...(canAct ? [{ label: t("message.action.reply"), icon: <CornerUpLeft size={15} />, onSelect: () => setReply(listId, message) }] : []),
+      ...(canAct
+        ? [
+            { label: t("message.action.forward"), icon: <Forward size={15} />, onSelect: () => useApp.getState().setOverlay({ type: "forward", serverId, groupId: message.groupId, ids: [message.id] }) },
+            { label: t("message.action.select"), icon: <CircleCheck size={15} />, onSelect: () => useApp.getState().toggleSelected(listId, message.id) },
+          ]
+        : []),
+      ...(message.text && !isDeleted
+        ? [
+            {
+              label: window.getSelection()?.toString() ? t("message.action.copySelection") : t("message.action.copyText"),
+              icon: <Copy size={15} />,
+              onSelect: () => void copyText(window.getSelection()?.toString() || message.text).then(() => toast(t("common.copied"))),
+            },
+          ]
+        : []),
+      ...(canAct && own && message.text && !message.forwarded ? [{ label: t("common.edit"), icon: <Pencil size={15} />, onSelect: () => setEditing(listId, message) }] : []),
+      ...(canAct
+        ? [
+            {
+              label: message.pinnedAt ? t("message.action.unpin") : t("message.action.pin"),
+              icon: message.pinnedAt ? <PinOff size={15} /> : <Pin size={15} />,
+              onSelect: () => void run(() => session().setPinned(message.groupId, message.id, !message.pinnedAt)),
+            },
+          ]
+        : []),
+      ...(readers.length > 0
+        ? [
+            {
+              label: t("message.action.readBy", { count: readers.length }),
+              icon: <CheckCheck size={15} />,
+              submenu: readers.map((user) => ({
+                label: user.displayName,
+                icon: <Avatar name={user.displayName} seed={user.id} avatar={user.avatar} size={20} />,
+                onSelect: () => useApp.getState().selectConversation(`user:${user.id}`),
+              })),
+            },
+          ]
+        : []),
+      ...(message.status === "failed"
+        ? [
+            { label: t("message.action.retry"), icon: <RefreshCw size={15} />, onSelect: () => void run(() => session().retryMessage(message.groupId, message.id)) },
+            { label: t("message.action.discard"), icon: <Trash2 size={15} />, danger: true, onSelect: () => void session().discardMessage(message.groupId, message.id) },
+          ]
+        : []),
+      ...(canAct && canDelete
+        ? [{ separator: true }, { label: t("message.action.deleteForEveryone"), icon: <Trash2 size={15} />, danger: true, onSelect: () => setConfirmingDelete(true) }]
+        : []),
+    ];
+  };
 
   const quickReactions = canAct ? (
     <div className="menu-react">
@@ -318,13 +321,27 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
       {selected && <Check size={13} strokeWidth={3} />}
     </span>
   );
+  const openMenu = (event: React.MouseEvent) => !selecting && hasEntries && menu.open(event);
+  // While picking messages, a click picks this one instead of opening links or pictures.
+  const pickOnClick = selecting
+    ? (event: React.MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (canAct) useApp.getState().toggleSelected(listId, message.id);
+      }
+    : undefined;
+  const retry = message.status === "failed" && (
+    <button className="msg-retry" onClick={() => void run(() => session().retryMessage(message.groupId, message.id))}>
+      <AlertCircle size={13} /> {t("message.notSent")}
+    </button>
+  );
   const pickReaction = (event: React.MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setPicker({ x: rect.left, y: rect.top });
   };
   const popups = (
     <AnimatePresence>
-      {menu.menu && <PopupMenu x={menu.menu.x} y={menu.menu.y} entries={entries} onClose={menu.close} header={quickReactions} />}
+      {menu.menu && <PopupMenu x={menu.menu.x} y={menu.menu.y} entries={menuEntries()} onClose={menu.close} header={quickReactions} />}
       {picker && (
         <EmotePicker
           key="reaction-picker"
@@ -372,16 +389,8 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
     return (
       <div
         className={classes}
-        onContextMenu={(event) => !selecting && entries.length > 0 && menu.open(event)}
-        onClickCapture={
-          selecting
-            ? (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (canAct) useApp.getState().toggleSelected(listId, message.id);
-              }
-            : undefined
-        }
+        onContextMenu={openMenu}
+        onClickCapture={pickOnClick}
         onMouseDown={(event) => event.detail > 1 && repliesOnDoubleClick(event) && event.preventDefault()}
         onDoubleClick={(event) => !editingHere && repliesOnDoubleClick(event) && setReply(listId, message)}
       >
@@ -440,11 +449,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
                 )}
               </div>
             )}
-            {message.status === "failed" && (
-              <button className="msg-retry" onClick={() => void run(() => session().retryMessage(message.groupId, message.id))}>
-                <AlertCircle size={13} /> {t("message.notSent")}
-              </button>
-            )}
+            {retry}
           </div>
         </div>
         {canAct && !selecting && !editingHere && (
@@ -497,20 +502,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
   }
 
   return (
-    <div
-      className={className}
-      onContextMenu={(event) => !selecting && entries.length > 0 && menu.open(event)}
-      // While picking messages, a click picks this one instead of opening links or pictures.
-      onClickCapture={
-        selecting
-          ? (event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              if (canAct) useApp.getState().toggleSelected(listId, message.id);
-            }
-          : undefined
-      }
-    >
+    <div className={className} onContextMenu={openMenu} onClickCapture={pickOnClick}>
       {check}
       {!own && isGroup && <span className="msg-avatar">{lastInGroup && known && <Avatar name={senderName} seed={message.senderId} avatar={senderAvatar} size={32} />}</span>}
       <div className="msg-stack">
@@ -559,11 +551,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
           )}
         </div>
         {!placeholder && <MessageButtons message={message} />}
-        {message.status === "failed" && (
-          <button className="msg-retry" onClick={() => void run(() => session().retryMessage(message.groupId, message.id))}>
-            <AlertCircle size={13} /> {t("message.notSent")}
-          </button>
-        )}
+        {retry}
       </div>
       {canAct && !selecting && (
         <div className="msg-actions">
