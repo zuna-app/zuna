@@ -2,7 +2,7 @@ import { t } from "../i18n";
 // ServerSession, in part (see base.ts): what everyone on the server shares: the soundboard, the emotes, and its administration.
 
 import * as wasm from "@zuna/crypto";
-import { decode, type ApiBot, type ApiMessage, type ApiSound, type FileShare } from "../api";
+import type { ApiBot, ApiMessage, ApiSound, FileShare } from "../api";
 import { botProofInput, botSetupLink, inviteLink, ownerKeyHash } from "../account";
 import { checkEnvelope, frameSigned, lastingKeyFromSeed, randomId, readSigned, sealEnvelope } from "../crypto";
 import { equalBytes, fromBase64, toBase64, toBase64Url } from "../encoding";
@@ -21,32 +21,9 @@ export abstract class SessionServer extends SessionChannels {
   /** Takes on what the server lists, believing only the details a device of someone here signed. */
   protected applySounds(list: ApiSound[], save = true): void {
     const versions = this.getKv<Record<string, number>>("sound_versions") ?? {};
-    const next = new Map<string, CachedSound>();
-    for (const api of list) {
-      const previous = this.sounds.get(api.id);
-      let details = previous?.details ?? null;
-      let version = Math.max(previous?.version ?? 0, versions[api.id] ?? 0);
-      if (!(previous && previous.details !== null && previous.api.details === api.details)) {
-        const signed = openSoundDetails(this.account.core.communityKey, api.id, decode(api.details));
-        if (signed && signed.version >= version) {
-          const device = this.users.get(signed.signer.userId)?.devices.get(signed.signer.deviceId);
-          const parsed = parseSoundDetails(signed.details);
-          if (device && parsed && signed.signedBy(device.signatureKey)) {
-            details = parsed;
-            version = signed.version;
-          } else if (!device) {
-            // Not known yet. Looked up, and read again once that's done.
-            void this.ensureUser(signed.signer.userId, true)
-              .then((user) => {
-                if (user?.devices.has(signed.signer.deviceId)) this.applySounds([...this.sounds.values()].map((sound) => sound.api));
-              })
-              .catch(() => undefined);
-          }
-        }
-      }
-      next.set(api.id, { api, details, version });
-      versions[api.id] = version;
-    }
+    const next: Map<string, CachedSound> = this.takeSignedDetails(list, this.sounds, versions, openSoundDetails, parseSoundDetails, () =>
+      this.applySounds([...this.sounds.values()].map((sound) => sound.api)),
+    );
     this.sounds = next;
     if (!save) return;
     this.setKv("sounds", list);

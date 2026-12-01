@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import { decode, type ApiCall, type ApiChannel, type ApiVoiceState } from "../api";
 import { channelProof, openChannelDetails, sealChannelDetails } from "../channels";
 import { readFounding } from "../roster";
-import { checkEnvelope, frameSigned, randomId, readSigned, sealEnvelope, sealHistoryGrant } from "../crypto";
+import { checkEnvelope, frameSigned, randomId, readSigned, sealEnvelope, sealHistoryGrant, type SignedGroupDetails } from "../crypto";
 import { equalBytes, toBase64, u64Bytes, utf8 } from "../encoding";
 import { VOICE_LABEL, voiceIdentity } from "../voice";
 import { parseChannelDetails, parseWatch } from "../validate";
@@ -22,19 +22,30 @@ export abstract class SessionChannels extends SessionManagement {
     return !!proof && equalBytes(decode(proof), channelProof(this.account.core.communityKey, channelId, userId));
   }
 
-  /** Takes on what the server lists, believing only the details a device of someone here signed. */
-  protected applyChannels(list: ApiChannel[], save = true, emit = true): void {
-    const versions = this.getKv<Record<string, number>>("channel_versions") ?? {};
-    const next = new Map<string, CachedChannel>();
+  /**
+   * What the server lists of channels or sounds, each with the details a device of someone here
+   * signed, if any: what's held stands while its sealed copy is the same, and nothing older than a
+   * version seen is taken. `versions` is moved on to each one's. `learned` runs once a device not
+   * known yet that signed some turns out to be someone's, to read them again.
+   */
+  protected takeSignedDetails<A extends { id: string; details: string }, D>(
+    list: A[],
+    held: Map<string, { api: A; details: D | null; version: number }>,
+    versions: Record<string, number>,
+    open: (communityKey: Uint8Array, id: string, sealed: Uint8Array) => SignedGroupDetails | null,
+    parse: (value: unknown) => D | null,
+    learned: () => void,
+  ): Map<string, { api: A; details: D | null; version: number }> {
+    const next = new Map<string, { api: A; details: D | null; version: number }>();
     for (const api of list) {
-      const previous = this.channels.get(api.id);
+      const previous = held.get(api.id);
       let details = previous?.details ?? null;
       let version = Math.max(previous?.version ?? 0, versions[api.id] ?? 0);
       if (!(previous && previous.details !== null && previous.api.details === api.details)) {
-        const signed = openChannelDetails(this.account.core.communityKey, api.id, decode(api.details));
+        const signed = open(this.account.core.communityKey, api.id, decode(api.details));
         if (signed && signed.version >= version) {
           const device = this.users.get(signed.signer.userId)?.devices.get(signed.signer.deviceId);
-          const parsed = parseChannelDetails(signed.details);
+          const parsed = parse(signed.details);
           if (device && parsed && signed.signedBy(device.signatureKey)) {
             details = parsed;
             version = signed.version;
@@ -42,9 +53,7 @@ export abstract class SessionChannels extends SessionManagement {
             // Not known yet. Looked up, and read again once that's done.
             void this.ensureUser(signed.signer.userId, true)
               .then((user) => {
-                if (!user?.devices.has(signed.signer.deviceId)) return;
-                this.applyChannels([...this.channels.values()].map((channel) => channel.api));
-                void this.joinChannels();
+                if (user?.devices.has(signed.signer.deviceId)) learned();
               })
               .catch(() => undefined);
           }
@@ -53,6 +62,16 @@ export abstract class SessionChannels extends SessionManagement {
       next.set(api.id, { api, details, version });
       versions[api.id] = version;
     }
+    return next;
+  }
+
+  /** Takes on what the server lists, believing only the details a device of someone here signed. */
+  protected applyChannels(list: ApiChannel[], save = true, emit = true): void {
+    const versions = this.getKv<Record<string, number>>("channel_versions") ?? {};
+    const next: Map<string, CachedChannel> = this.takeSignedDetails(list, this.channels, versions, openChannelDetails, parseChannelDetails, () => {
+      this.applyChannels([...this.channels.values()].map((channel) => channel.api));
+      void this.joinChannels();
+    });
     this.channels = next;
     // Turned off where this device is watching: it stops, as the server refuses any more of it there.
     if (this.watch && next.get(this.watch.channelId)?.api.watch === false) this.forgetWatch();
