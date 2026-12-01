@@ -61,10 +61,6 @@ final class EmoteImages {
         cache.object(forKey: "\(id)/\(size.rawValue)" as NSString)
     }
 
-    func hasFailed(_ id: String, _ size: Size) -> Bool {
-        failedRecently("\(id)/\(size.rawValue)")
-    }
-
     func picture(_ id: String, _ size: Size, serverUrl: String) async -> PictureFrames? {
         let key = "\(id)/\(size.rawValue)"
         if let picture = cache.object(forKey: key as NSString) { return picture }

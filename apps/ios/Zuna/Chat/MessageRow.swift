@@ -522,7 +522,7 @@ private struct MessageItem: View {
     @ViewBuilder
     private var content: some View {
         if deleted {
-            placeholder(t("message.deleted"), icon: nil)
+            placeholder(t("message.deleted"))
             meta.frame(maxWidth: .infinity, alignment: .trailing)
         } else if message.status == .undecryptable {
             HStack(spacing: 7) {
@@ -602,7 +602,7 @@ private struct MessageItem: View {
         }
     }
 
-    private func placeholder(_ text: String, icon: String?) -> some View {
+    private func placeholder(_ text: String) -> some View {
         Text(text)
             .font(.subheadline)
             .foregroundStyle(own ? Color.white.opacity(0.55) : Theme.text2)

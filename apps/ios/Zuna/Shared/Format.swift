@@ -76,10 +76,6 @@ enum Format {
         Date(milliseconds: milliseconds).formatted(.dateTime.month(.wide).day().year().locale(I18n.locale))
     }
 
-    static func sameDay(_ a: Int, _ b: Int) -> Bool {
-        Calendar.current.isDate(Date(milliseconds: a), inSameDayAs: Date(milliseconds: b))
-    }
-
     /// The day a time falls on, as one number, the same for two times on the same day: to
     /// compare many times by working out each one's day once.
     static func day(_ milliseconds: Int) -> Int {

@@ -154,9 +154,6 @@ enum A11y {
         static let readBy = "chat.readBy"
         static func blockedMessage(_ id: String) -> String { "chat.blocked.\(id)" }
         static let toBottom = "chat.toBottom"
-        static let call = "chat.call"
-        static let videoCall = "chat.videoCall"
-        static let joinCall = "chat.joinCall"
         static let callBanner = "chat.callBanner"
         static let toMention = "chat.toMention"
         static let unreadLine = "chat.unreadLine"
@@ -165,8 +162,6 @@ enum A11y {
         static let reply = "chat.reply"
         static let emoteCard = "chat.emoteCard"
         static let menu = "chat.menu"
-        static let search = "chat.search"
-        static let pins = "chat.pins"
         static let pinsScreen = "chat.pinsScreen"
         static let photoViewer = "chat.photoViewer"
         static let photoViewerTitle = "chat.photoViewer.title"

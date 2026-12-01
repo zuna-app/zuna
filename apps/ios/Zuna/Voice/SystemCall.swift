@@ -218,9 +218,6 @@ final class SystemCall: NSObject {
         provider.reportCall(with: id, updated: update)
     }
 
-    /// Whether the system is ringing for this call.
-    func isRinging(_ id: UUID) -> Bool { ringing[id] != nil }
-
     /// Whether this is the system's current call.
     func isCurrent(_ id: UUID) -> Bool { current == id }
 
