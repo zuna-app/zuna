@@ -125,7 +125,7 @@ pub fn without_telegram(_: &str, value: Value) -> Value {
                 .filter(|entry| {
                     let kind = entry.get("kind").and_then(Value::as_str);
                     let id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
-                    kind != Some("telegram") && kind != Some("archive") && id != crate::telegram::SERVER_ID && !id.starts_with(crate::models::ARCHIVE_PREFIX)
+                    kind != Some("telegram") && kind != Some("archive") && !super::out_of_reach(id)
                 })
                 .collect(),
         )),
@@ -600,7 +600,7 @@ impl Plugins {
     /// Telegram account, which no plugin reaches with any permission (docs/TELEGRAM_PLAN.md),
     /// nor a backup opened here.
     fn server_known(&self, server: &str, cx: &gpui::App) -> bool {
-        server != crate::telegram::SERVER_ID && !server.starts_with(crate::models::ARCHIVE_PREFIX) && crate::state::try_store(cx).is_some_and(|state| state.read(cx).servers.contains_key(server))
+        !super::out_of_reach(server) && crate::state::try_store(cx).is_some_and(|state| state.read(cx).servers.contains_key(server))
     }
 
     /// Calls the core for a plugin and answers it later, with what comes back made fit for it.

@@ -233,6 +233,13 @@ pub fn get(cx: &App) -> Option<Entity<Plugins>> {
     cx.try_global::<PluginStore>().map(|store| store.0.clone())
 }
 
+/// Whether a server is one no plugin reaches, whatever it was granted: the linked Telegram
+/// account (docs/TELEGRAM_PLAN.md), and any backup opened here (docs/BACKUPS_PLAN.md). Nothing of
+/// theirs is told a plugin, decorated, filtered or acted on.
+pub fn out_of_reach(server_id: &str) -> bool {
+    server_id == crate::telegram::SERVER_ID || server_id.starts_with(crate::models::ARCHIVE_PREFIX)
+}
+
 /// Starts the plugins' side of the app, as it starts. Plugins themselves start once the window
 /// is up and the core has booted, so they never slow the start. `device_key` is None when it
 /// couldn't be read, and then nothing of plugins loads.
@@ -867,7 +874,7 @@ impl Plugins {
         let conversation = if self.granted(uid, Permission::ConversationsRead) {
             crate::state::try_store(cx).and_then(|state| {
                 let state = state.read(cx);
-                let server = state.active().filter(|server| server.entry.id != crate::telegram::SERVER_ID && !server.entry.is_telegram() && !server.entry.is_archive())?;
+                let server = state.active().filter(|server| !out_of_reach(&server.entry.id) && !server.entry.is_telegram() && !server.entry.is_archive())?;
                 let conversation = server.active_conversation()?;
                 Some(json!({ "serverId": server.entry.id, "key": conversation.key, "groupId": conversation.group_id, "name": conversation.title }))
             })
@@ -1177,7 +1184,7 @@ impl Plugins {
     pub fn core_event(&mut self, event: &Value) {
         let Some(kind) = event.get("type").and_then(Value::as_str) else { return };
         // Nothing of the linked Telegram account's, nor of an opened backup's, whatever a plugin was granted.
-        if event.get("serverId").and_then(Value::as_str).is_some_and(|server| server == crate::telegram::SERVER_ID || server.starts_with(crate::models::ARCHIVE_PREFIX)) {
+        if event.get("serverId").and_then(Value::as_str).is_some_and(out_of_reach) {
             return;
         }
         let rule = surface::surface().event(kind);
@@ -1274,7 +1281,7 @@ impl Plugins {
     /// What plugins did to a message's look here, asking for it the first time it's drawn.
     pub fn decorations_for(&self, server_id: &str, message: &crate::models::MessageView) -> Vec<Decoration> {
         // The linked Telegram account's messages are never handed a plugin to decorate.
-        if server_id == crate::telegram::SERVER_ID || server_id.starts_with(crate::models::ARCHIVE_PREFIX) || message.system.is_some() || message.deleted_at.is_some() || message.sender_id.is_empty() || message.id.starts_with("sys-") {
+        if out_of_reach(server_id) || message.system.is_some() || message.deleted_at.is_some() || message.sender_id.is_empty() || message.id.starts_with("sys-") {
             return Vec::new();
         }
         if !self.running.values().any(|running| running.ready && running.decorates) {
@@ -1353,7 +1360,7 @@ pub fn filter(kind: FilterKind, payload: Value, cx: &mut App) -> Option<Task<Ver
     // Nothing of the linked Telegram account's passes a plugin: one holding back read marks would
     // be the hiding Telegram's terms forbid (docs/TELEGRAM_PLAN.md).
     // Nor of an opened backup's, which changes nothing anyway.
-    if payload.get("serverId").and_then(Value::as_str).is_some_and(|server| server == crate::telegram::SERVER_ID || server.starts_with(crate::models::ARCHIVE_PREFIX)) {
+    if payload.get("serverId").and_then(Value::as_str).is_some_and(out_of_reach) {
         return None;
     }
     let plugins = get(cx)?;
