@@ -23,6 +23,7 @@ import type {
   UserView,
 } from "../types";
 import { TELEGRAM_ID } from "../types";
+import { toBase64 } from "../encoding";
 import { blobFiles, type FileAdapter } from "../files";
 import { withoutMetadata, type ByteSource } from "../metadata";
 import { previewText } from "../notify";
@@ -803,9 +804,7 @@ export class TelegramSession {
       for (let offset = 0; offset < source.size; offset += UPLOAD_PART) {
         if (this.stopped.delete(generation)) return;
         const part = await source.read(offset, Math.min(source.size, offset + UPLOAD_PART));
-        let binary = "";
-        for (const byte of part) binary += String.fromCharCode(byte);
-        await this.engine.request({ "@type": "writeGeneratedFilePart", generation_id: generation, offset, data: btoa(binary) });
+        await this.engine.request({ "@type": "writeGeneratedFilePart", generation_id: generation, offset, data: toBase64(part) });
       }
       await this.engine.request({ "@type": "finishFileGeneration", generation_id: generation, error: null });
       this.outgoing.delete(path);
