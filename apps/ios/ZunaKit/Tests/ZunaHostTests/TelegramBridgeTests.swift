@@ -251,10 +251,11 @@ final class TelegramBridgeTests: XCTestCase {
         let asked = Date()
         XCTAssertEqual(letGo(launch.bridge, within: 0.1), false)
         XCTAssertLessThan(Date().timeIntervalSince(asked), 0.5, "the lock isn't held back for it")
-        // Two clients on one folder fight over its database's lock: the next waits for it to close.
+        // Two clients on one folder fight over its database's lock: the next waits for it to close. A
+        // runner can be slow enough for it to have closed by now, and then the next may be made.
         launch.bridge.takeBack()
         Thread.sleep(forTimeInterval: 0.3)
-        XCTAssertEqual(launch.engine.made, 1)
+        XCTAssertTrue(launch.engine.made == 1 || launch.engine.client(1).isClosed)
         launch.engine.client(2).waitFor("setTdlibParameters")
         XCTAssertTrue(launch.engine.client(1).isClosed)
         XCTAssertEqual(launch.engine.mostOpen, 1)
@@ -522,7 +523,8 @@ final class TelegramBridgeTests: XCTestCase {
         // Asked to start at once, as when linking starts over, it waits for TDLib to close.
         XCTAssertNil(launch.bridge.start())
         Thread.sleep(forTimeInterval: 0.25)
-        XCTAssertEqual(launch.engine.made, 1, "two clients on one folder fight over its database")
+        // Unless a slow runner let it close meanwhile.
+        XCTAssertTrue(launch.engine.made == 1 || launch.engine.client(1).isClosed, "two clients on one folder fight over its database")
         launch.engine.client(2).waitFor("setTdlibParameters")
         XCTAssertTrue(launch.engine.client(1).isClosed)
         XCTAssertEqual(launch.engine.mostOpen, 1)

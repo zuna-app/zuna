@@ -88,17 +88,24 @@ final class VoiceTests: XCTestCase {
 
     @MainActor
     func testTimersGoOffAtTheirTimeUnlessTheRoomIsLeft() async throws {
-        var fired = 0
+        var firedAt: [ContinuousClock.Instant] = []
+        var leftFired = 0
+        let due = ContinuousClock.now + .milliseconds(150)
         let kept = VoiceKeyTimers()
-        kept.at(.now + .milliseconds(150)) { fired += 1 }
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(fired, 0)
+        kept.at(due) { firedAt.append(.now) }
         let left = VoiceKeyTimers()
-        left.at(.now + .milliseconds(50)) { fired += 1 }
+        left.at(.now + .milliseconds(50)) { leftFired += 1 }
         left.stop()
-        left.at(.now) { fired += 1 }
-        try await Task.sleep(for: .milliseconds(400))
-        XCTAssertEqual(fired, 1)
+        left.at(.now) { leftFired += 1 }
+        // Once, and never before its time, however late a busy runner wakes for it.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while firedAt.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let fired = try XCTUnwrap(firedAt.first, "the timer never went off")
+        XCTAssertGreaterThanOrEqual(fired, due)
+        // The left room's went by while that waited, and neither went off.
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(leftFired, 0)
+        XCTAssertEqual(firedAt.count, 1)
     }
 
     // What a share uses, as packages/core/test/channels.test.ts has it.
