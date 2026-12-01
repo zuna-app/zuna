@@ -517,14 +517,21 @@ export const nodeWeb: WebAdapter = {
 };
 
 /**
- * Whether every app holds a group's MLS state at the same epoch, with no join of theirs still waiting on the server.
- * A conversation shows as ready before its join is taken, and two joins at once can cross, the one that loses joining
- * again: until this holds, what one of them seals now, another may hold no key for.
+ * Whether every app holds a group's MLS state at the same epoch, with no join of theirs still waiting on the server
+ * and no Welcome whose roster isn't taken on yet. A conversation shows as ready before its join is taken, and two joins
+ * at once can cross, the one that loses joining again; and a device holds no key from a Welcome until its roster is
+ * checked (`welcomesUnchecked`): until this holds, what one of them seals now, another may hold no key for.
  */
 export function atOneEpoch(groupId: string, ...apps: TestApp[]): boolean {
   const epochs = apps.map((app) => {
-    const session = app.session as unknown as { hasMlsGroup(id: string): boolean; mlsEpoch(id: string): number; externalJoins: Set<string> };
-    return session.hasMlsGroup(groupId) && !session.externalJoins.has(groupId) ? session.mlsEpoch(groupId) : -1;
+    const session = app.session as unknown as {
+      hasMlsGroup(id: string): boolean;
+      mlsEpoch(id: string): number;
+      externalJoins: Set<string>;
+      welcomesUnchecked: Map<string, unknown>;
+    };
+    const waiting = session.externalJoins.has(groupId) || session.welcomesUnchecked.has(groupId);
+    return session.hasMlsGroup(groupId) && !waiting ? session.mlsEpoch(groupId) : -1;
   });
   return epochs[0]! >= 0 && epochs.every((epoch) => epoch === epochs[0]);
 }
