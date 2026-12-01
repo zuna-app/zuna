@@ -18,17 +18,26 @@ import { SessionChannels } from "./channels";
 export abstract class SessionServer extends SessionChannels {
   // --- Soundboard ---
 
-  /** Takes on what the server lists, believing only the details a device of someone here signed. */
+  /** Takes on what the server lists, believing only the details a device that may sign them signed. */
   protected applySounds(list: ApiSound[], save = true): void {
     const versions = this.getKv<Record<string, number>>("sound_versions") ?? {};
-    const next: Map<string, CachedSound> = this.takeSignedDetails(list, this.sounds, versions, openSoundDetails, parseSoundDetails, () =>
-      this.applySounds([...this.sounds.values()].map((sound) => sound.api)),
-    );
+    // Before this device kept what it took, it took what it held.
+    const taken = this.getKv<Record<string, string>>("sound_taken") ?? Object.fromEntries((this.getKv<ApiSound[]>("sounds") ?? []).map((sound) => [sound.id, sound.details]));
+    const reread = () => this.applySounds([...this.sounds.values()].map((sound) => sound.api));
+    const next: Map<string, CachedSound> = this.takeSignedDetails(list, this.sounds, versions, taken, openSoundDetails, parseSoundDetails, reread);
     this.sounds = next;
     if (!save) return;
     this.setKv("sounds", list);
     this.setKv("sound_versions", versions);
+    this.setKv("sound_taken", taken);
     this.emit({ type: "sounds", serverId: this.serverId });
+    this.signSharedAgain("sound", next.values(), (id) => this.sounds.get(id), reread, (id) => this.updateSound(id, {}));
+  }
+
+  /** Someone's devices or standing changed, so whoever signed each channel's and sound's details is judged again. */
+  protected judgeSharedSigners(): void {
+    if (this.channelsOn) this.applyChannels([...this.channels.values()].map((channel) => channel.api));
+    if (this.channelsOn || this.callsOn) this.applySounds([...this.sounds.values()].map((sound) => sound.api));
   }
 
   protected async syncSounds(): Promise<void> {
@@ -60,7 +69,7 @@ export abstract class SessionServer extends SessionChannels {
     const id = randomId();
     const sealed = sealSoundDetails(this.account.core.communityKey, id, details, 1, { userId: this.account.userId, deviceId: this.account.deviceId }, this.account.deviceSecret);
     const { sound } = await this.api.createSound(id, sealed, ref.fileId);
-    this.sounds.set(id, { api: sound, details, version: 1 });
+    this.sounds.set(id, { api: sound, details, version: 1, signer: this.signer });
     this.applySounds([...this.sounds.values()].map((item) => item.api));
     return id;
   }
@@ -74,7 +83,7 @@ export abstract class SessionServer extends SessionChannels {
     const version = sound.version + 1;
     const sealed = sealSoundDetails(this.account.core.communityKey, id, details, version, { userId: this.account.userId, deviceId: this.account.deviceId }, this.account.deviceSecret);
     await this.api.updateSound(id, sealed);
-    this.sounds.set(id, { api: { ...sound.api, details: toBase64(sealed) }, details, version });
+    this.sounds.set(id, { api: { ...sound.api, details: toBase64(sealed) }, details, version, signer: this.signer });
     this.applySounds([...this.sounds.values()].map((item) => item.api));
   }
 

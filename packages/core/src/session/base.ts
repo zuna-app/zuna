@@ -188,11 +188,15 @@ export abstract class SessionBase {
   /** Whether the server has said which generation this account is at, since this session began. */
   protected accountKnown = false;
   protected channels = new Map<string, CachedChannel>();
+  /** Channels' and sounds' details this device signs again, by what the server listed, so it does each once. */
+  protected signingAgain = new Set<string>();
+  /** Channels' and sounds' details whose signer this device looked up again, as they may be an admin now. */
+  protected signersAsked = new Set<string>();
   /** Who's in the voice channels and the calls, by device. */
   protected voiceStates = new Map<string, ApiVoiceState>();
   /** The calls going on in this person's conversations, by group. */
   protected calls = new Map<string, ApiCall>();
-  /** The soundboard, by sound: only those whose details open and were signed by someone here. */
+  /** The soundboard, by sound, with its details if they open and a device that may sign them signed them. */
   protected sounds = new Map<string, CachedSound>();
   /** Sounds' files once fetched and checked, by file. */
   protected soundFiles = new Map<string, Promise<Blob>>();

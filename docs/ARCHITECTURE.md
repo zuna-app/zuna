@@ -58,7 +58,7 @@ Epoch keys only ever come from the MLS exporter for the current epoch. A history
 
 ## Channels and voice
 
-A **channel** is a group anyone on the server can see and join, made by a server admin. The server lists channels to everyone, with what they're called sealed with the community key, which comes with invite links and which the server doesn't hold, and signed by the device that wrote it. An **admin-only** channel is listed to the server's admins alone, and only they may join it: anyone else is taken off its roster, and members' apps count only those the roster names as admins.
+A **channel** is a group anyone on the server can see and join, made by a server admin. The server lists channels to everyone, with what they're called sealed with the community key, which comes with invite links and which the server doesn't hold, and signed by the device that wrote it. Apps take that only from a device that still stands, of one of the server's admins, and when one that signed is removed, an admin's app signs what it holds again. An **admin-only** channel is listed to the server's admins alone, and only they may join it: anyone else is taken off its roster, and members' apps count only those the roster names as admins.
 
 A device comes into a channel by itself, with an external commit, so it needs nobody else online. On the roster, each person has a **proof** that they hold the community key, worked out from that key, the channel and their user ID, which other members check. Someone without a good proof isn't on the roster as far as members are concerned, so their leaf is stale and gets removed. A server that makes up an account therefore can't get into a channel, or read what any is called.
 

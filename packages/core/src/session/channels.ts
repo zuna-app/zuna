@@ -4,14 +4,14 @@ import { t } from "../i18n";
 import { decode, type ApiCall, type ApiChannel, type ApiVoiceState } from "../api";
 import { channelProof, openChannelDetails, sealChannelDetails } from "../channels";
 import { readFounding } from "../roster";
-import { checkEnvelope, frameSigned, randomId, readSigned, sealEnvelope, sealHistoryGrant, type SignedGroupDetails } from "../crypto";
+import { checkEnvelope, frameSigned, randomId, readSigned, sealEnvelope, sealHistoryGrant, type SignedGroupDetails, type Signer } from "../crypto";
 import { equalBytes, toBase64, u64Bytes, utf8 } from "../encoding";
 import { VOICE_LABEL, voiceIdentity } from "../voice";
 import { parseChannelDetails, parseWatch } from "../validate";
 import { decodeFrameData } from "../socket";
 import { readYouTubeLink, sameWatch, WATCH_RATES, watchBeats, watchPosition, type WatchSignal, type WatchState, type WatchVideo } from "../watch";
 import type { CallView, ChannelType, ChannelView, ScreenAccess, VoiceAccess, VoiceMember, VoiceUpdate, WatchView } from "../types";
-import { GRANT_JITTER_MS, HISTORY_ASK_AGAIN_MS, voiceTiming, WATCH_ANSWERERS, WATCH_ANSWER_STEP_MS, WATCH_CORRECT_EVERY_MS, WATCH_DETAILS_WAIT_MS, WATCH_FRESH_MS, type CachedChannel, slowModeOf } from "./shared";
+import { GRANT_JITTER_MS, HISTORY_ASK_AGAIN_MS, SIGN_AGAIN_JITTER_MS, voiceTiming, WATCH_ANSWERERS, WATCH_ANSWER_STEP_MS, WATCH_CORRECT_EVERY_MS, WATCH_DETAILS_WAIT_MS, WATCH_FRESH_MS, type CachedChannel, type CachedShared, slowModeOf } from "./shared";
 import { SessionManagement } from "./management";
 
 export abstract class SessionChannels extends SessionManagement {
@@ -23,32 +23,65 @@ export abstract class SessionChannels extends SessionManagement {
   }
 
   /**
-   * What the server lists of channels or sounds, each with the details a device of someone here
-   * signed, if any: what's held stands while its sealed copy is the same, and nothing older than a
-   * version seen is taken. `versions` is moved on to each one's. `learned` runs once a device not
-   * known yet that signed some turns out to be someone's, to read them again.
+   * Whether a device may sign what everyone on the server shares, a channel's details or a sound's:
+   * one that still stands, of one of the server's admins. A removed one, which whoever has it holds
+   * the community key on, signs nothing new. Who's an admin is the server's word, as it is everywhere
+   * on a server, so a server that wanted to could make someone one, which everyone would see.
+   */
+  protected maySignShared(signer: Signer): boolean {
+    const user = this.users.get(signer.userId);
+    const device = user?.devices.get(signer.deviceId);
+    return !!user && !!device && !device.revoked && !user.banned && !user.deleted && !user.bot && (user.role === "owner" || user.role === "admin");
+  }
+
+  /**
+   * What the server lists of channels or sounds, each with the details a device that may sign them
+   * signed, if any: nothing older than a version seen is taken, and what isn't taken leaves what's
+   * held. Details this device took once (`taken`, the sealed copy) stand, as what was checked then,
+   * though whoever signed them may have been removed since. `versions` and `taken` are moved on to
+   * what's taken. `learned` runs once a device not known yet that signed some turns out to be
+   * someone's, or someone who signed some turns out to be an admin after all, to read them again.
    */
   protected takeSignedDetails<A extends { id: string; details: string }, D>(
     list: A[],
-    held: Map<string, { api: A; details: D | null; version: number }>,
+    held: Map<string, CachedShared<A, D>>,
     versions: Record<string, number>,
+    taken: Record<string, string>,
     open: (communityKey: Uint8Array, id: string, sealed: Uint8Array) => SignedGroupDetails | null,
     parse: (value: unknown) => D | null,
     learned: () => void,
-  ): Map<string, { api: A; details: D | null; version: number }> {
-    const next = new Map<string, { api: A; details: D | null; version: number }>();
+  ): Map<string, CachedShared<A, D>> {
+    const next = new Map<string, CachedShared<A, D>>();
     for (const api of list) {
       const previous = held.get(api.id);
+      const same = previous?.api.details === api.details;
       let details = previous?.details ?? null;
+      let signer = same ? (previous?.signer ?? null) : null;
       let version = Math.max(previous?.version ?? 0, versions[api.id] ?? 0);
-      if (!(previous && previous.details !== null && previous.api.details === api.details)) {
+      const took = taken[api.id] === api.details;
+      if (!(same && took && details !== null)) {
         const signed = open(this.account.core.communityKey, api.id, decode(api.details));
         if (signed && signed.version >= version) {
           const device = this.users.get(signed.signer.userId)?.devices.get(signed.signer.deviceId);
           const parsed = parse(signed.details);
           if (device && parsed && signed.signedBy(device.signatureKey)) {
-            details = parsed;
-            version = signed.version;
+            signer = signed.signer;
+            if (took || this.maySignShared(signed.signer)) {
+              details = parsed;
+              version = signed.version;
+              taken[api.id] = api.details;
+            } else {
+              // Looked up again, once, as they may be an admin now, which this device hadn't heard.
+              const asked = `${api.id}/${signed.version}/${signed.signer.userId}/${signed.signer.deviceId}`;
+              if (!this.signersAsked.has(asked)) {
+                this.signersAsked.add(asked);
+                void this.ensureUser(signed.signer.userId, true)
+                  .then(() => {
+                    if (this.maySignShared(signed.signer)) learned();
+                  })
+                  .catch(() => undefined);
+              }
+            }
           } else if (!device) {
             // Not known yet. Looked up, and read again once that's done.
             void this.ensureUser(signed.signer.userId, true)
@@ -59,17 +92,56 @@ export abstract class SessionChannels extends SessionManagement {
           }
         }
       }
-      next.set(api.id, { api, details, version });
+      next.set(api.id, { api, details, version, signer });
       versions[api.id] = version;
     }
     return next;
   }
 
-  /** Takes on what the server lists, believing only the details a device of someone here signed. */
+  /**
+   * Details the server lists that a device signed which may not sign them now, one removed since or
+   * of someone who's no longer an admin, while this device holds what they said: if it may, it signs
+   * them again, a moment later, at the next version, so that devices which hold none can read them,
+   * and then there's no copy of them the server could serve any more. It looks the signer up again
+   * first, as they may be an admin now, which this device hadn't heard. Several admins' apps may do
+   * it at once, which only moves the version on.
+   */
+  protected signSharedAgain<A extends { id: string; details: string }, D>(
+    kind: "channel" | "sound",
+    entries: Iterable<CachedShared<A, D>>,
+    current: (id: string) => CachedShared<A, D> | undefined,
+    reread: () => void,
+    sign: (id: string) => Promise<void>,
+  ): void {
+    if (this.stopped || !this.maySignShared(this.signer)) return;
+    for (const { api, details, signer } of entries) {
+      if (details === null || !signer || this.maySignShared(signer)) continue;
+      const asked = `${kind}/${api.id}/${api.details}`;
+      if (this.signingAgain.has(asked)) continue;
+      this.signingAgain.add(asked);
+      setTimeout(() => {
+        void (async () => {
+          await this.ensureUser(signer.userId, true);
+          reread();
+          const now = current(api.id);
+          if (this.stopped || now?.details == null || now.api.details !== api.details || !now.signer || this.maySignShared(now.signer)) return;
+          await sign(api.id);
+        })().catch((error) => {
+          this.signingAgain.delete(asked);
+          console.warn(`[zuna] signing a ${kind}'s details again`, error);
+        });
+      }, Math.random() * SIGN_AGAIN_JITTER_MS);
+    }
+  }
+
+  /** Takes on what the server lists, believing only the details a device that may sign them signed. */
   protected applyChannels(list: ApiChannel[], save = true, emit = true): void {
     const versions = this.getKv<Record<string, number>>("channel_versions") ?? {};
-    const next: Map<string, CachedChannel> = this.takeSignedDetails(list, this.channels, versions, openChannelDetails, parseChannelDetails, () => {
-      this.applyChannels([...this.channels.values()].map((channel) => channel.api));
+    // Before this device kept what it took, it took what it held.
+    const taken = this.getKv<Record<string, string>>("channel_taken") ?? Object.fromEntries((this.getKv<ApiChannel[]>("channels") ?? []).map((channel) => [channel.id, channel.details]));
+    const reread = () => this.applyChannels([...this.channels.values()].map((channel) => channel.api));
+    const next: Map<string, CachedChannel> = this.takeSignedDetails(list, this.channels, versions, taken, openChannelDetails, parseChannelDetails, () => {
+      reread();
       void this.joinChannels();
     });
     this.channels = next;
@@ -78,12 +150,14 @@ export abstract class SessionChannels extends SessionManagement {
     if (!save) return;
     this.setKv("channels", list);
     this.setKv("channel_versions", versions);
+    this.setKv("channel_taken", taken);
     if (emit) this.emit({ type: "channels", serverId: this.serverId });
     // A slow mode made shorter, or turned off, lets what it held back try again.
     if (this.slowHeld.size > 0) {
       this.slowHeld.clear();
       void this.flushOutbox();
     }
+    this.signSharedAgain("channel", next.values(), (id) => this.channels.get(id), reread, (id) => this.updateChannel(id, {}));
   }
 
   /** The server's channels and who's in them, then joining any this device isn't in yet. */
@@ -280,7 +354,7 @@ export abstract class SessionChannels extends SessionManagement {
     }
     this.applyGroup(created.group);
     await this.withLock(id, () => this.initGroup(created.group, []));
-    this.channels.set(id, { api: created.channel, details, version: 1 });
+    this.channels.set(id, { api: created.channel, details, version: 1, signer: this.signer });
     this.applyChannels([...this.channels.values()].map((channel) => channel.api));
     this.emitConversations();
     return id;
@@ -312,6 +386,7 @@ export abstract class SessionChannels extends SessionManagement {
       },
       details,
       version,
+      signer: this.signer,
     });
     this.applyChannels([...this.channels.values()].map((item) => item.api));
     this.emitConversations();

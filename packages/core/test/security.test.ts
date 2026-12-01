@@ -528,7 +528,8 @@ describe("a server that calls a group or a direct message a channel (Z-64)", () 
 
   /**
    * What the server writes to call a conversation a channel: its kind, a channel's row with details
-   * mal's device signed, and for each of its people the proof a channel's roster carries.
+   * mal's device signed, mal made one of its admins, as only an admin's details are taken, and for
+   * each of its people the proof a channel's roster carries.
    */
   function relabel(mal: TestApp, groupId: string, name: string, people: string[]): void {
     const session = sessionOf(mal);
@@ -536,6 +537,7 @@ describe("a server that calls a group or a direct message a channel (Z-64)", () 
     const signer = { userId: session.account.userId, deviceId: session.account.deviceId };
     const details = sealChannelDetails(communityKey, groupId, { name }, 1, signer, session.account.deviceSecret);
     withServerDatabase((db) => {
+      db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(signer.userId);
       db.prepare("UPDATE groups SET kind = 'channel' WHERE id = ?").run(groupId);
       db.prepare("INSERT INTO channels(id, type, position, details, created_by, created_at) VALUES(?, 'text', 99, ?, ?, ?)").run(groupId, details, signer.userId, Date.now());
       for (const userId of people) {
@@ -604,6 +606,7 @@ describe("a server that calls a group or a direct message a channel (Z-64)", () 
 
     // The server goes back to telling the truth, for whoever comes after on it.
     withServerDatabase((db) => {
+      db.prepare("UPDATE users SET role = 'member' WHERE id = ?").run(mal.userId);
       db.prepare("DELETE FROM channels WHERE id IN (?, ?)").run(groupId, dmId);
       db.prepare("UPDATE groups SET kind = 'group' WHERE id = ?").run(groupId);
       db.prepare("UPDATE groups SET kind = 'dm' WHERE id = ?").run(dmId);

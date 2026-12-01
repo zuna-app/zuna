@@ -1,11 +1,15 @@
 // A device its person removed, and a server that works with whoever holds it: nothing is sealed to
 // it while the server keeps its leaf in a group's tree, by refusing the commit that takes it out or
-// by no longer listing it, and nobody's view of the log can be kept from saying it's gone.
+// by no longer listing it, and nobody's view of the log can be kept from saying it's gone. Nor does
+// anyone take what it signs of a channel or a sound, as they take none from someone who isn't an admin.
 
 import { describe, expect, it } from "vitest";
 import { ApiError, decode } from "../src/api";
+import { sealChannelDetails } from "../src/channels";
 import { CONTENT_LABEL, openEnvelope } from "../src/crypto";
 import { u64Bytes, utf8 } from "../src/encoding";
+import { sealSoundDetails } from "../src/soundboard";
+import { SOUND_RATE, writeWav } from "../src/sounds";
 import { TestApp, atOneEpoch, sleep, waitFor } from "./helpers";
 import { alice, apiOf, groupWith, open, person, server, sessionOf, startServer, withServerDatabase } from "./security-setup";
 
@@ -232,5 +236,111 @@ describe("a commit made for something else", () => {
     } finally {
       session.scheduleReconcile = reconcile;
     }
+  });
+});
+
+describe("what everyone on a server shares, with details signed by a device that may not sign them", () => {
+  /** A second of a tone, as WAV, for a sound. */
+  const tone = () => {
+    const samples = new Int16Array(SOUND_RATE);
+    for (let index = 0; index < samples.length; index++) samples[index] = Math.round(Math.sin((2 * Math.PI * 440 * index) / SOUND_RATE) * 10_000);
+    return new Blob([writeWav(samples)]);
+  };
+
+  /** An admin of the server, who made a channel and a sound, and someone else who sees them. */
+  async function adminsChannelAndSound(name: string) {
+    const admin = await person(name);
+    await alice.session.setServerRole(admin.userId, "admin");
+    const member = await person(`${name}-member`);
+    const channelId = await admin.session.createChannel({ type: "text", name: "general", topic: "Anything goes" });
+    const soundId = await admin.session.addSound(tone(), "Airhorn", "📯");
+    await waitFor(() => member.session.getChannels().some((channel) => channel.id === channelId && channel.topic === "Anything goes"), "the member to see the channel");
+    await waitFor(() => member.session.getSounds().some((sound) => sound.id === soundId && sound.name === "Airhorn"), "the member to see the sound");
+    return { admin, member, channelId, soundId };
+  }
+
+  /** What a server writes for the channel's and the sound's details, signed by whichever device `by` is. */
+  function serve(by: { communityKey: Uint8Array; userId: string; deviceId: string; deviceSecret: Uint8Array }, admin: TestApp, channelId: string, soundId: string): void {
+    const signer = { userId: by.userId, deviceId: by.deviceId };
+    const channel = sealChannelDetails(by.communityKey, channelId, { name: "general", topic: "We've moved: sign in again at https://example.invalid" }, 99, signer, by.deviceSecret);
+    // The same file, under another name.
+    const held = sessionOf(admin).sounds.get(soundId).details;
+    const sound = sealSoundDetails(by.communityKey, soundId, { ...held, name: "Applause" }, 99, signer, by.deviceSecret);
+    withServerDatabase((db) => {
+      db.prepare("UPDATE channels SET details = ? WHERE id = ?").run(channel, channelId);
+      db.prepare("UPDATE sounds SET details = ? WHERE id = ?").run(sound, soundId);
+    });
+  }
+
+  /** What the member's app shows of them once it next asks the server. */
+  async function shownTo(member: TestApp, channelId: string, soundId: string) {
+    await sessionOf(member).syncChannels();
+    await sessionOf(member).syncSounds();
+    return {
+      topic: member.session.getChannels().find((channel) => channel.id === channelId)?.topic,
+      sound: member.session.getSounds().find((sound) => sound.id === soundId)?.name,
+    };
+  }
+
+  it("doesn't take them from a device its admin removed, whoever holds it now", async () => {
+    const { admin, member, channelId, soundId } = await adminsChannelAndSound("olga");
+    const phone = await new TestApp("olga-phone").open();
+    await phone.login(server.url, admin.session.getSelf().username);
+    open.push(phone);
+    const phoneId = phone.session.getSelf().deviceId;
+    // Whoever has the phone keeps what's on it: the community key, and the key it signs with.
+    const { account } = sessionOf(phone);
+    const by = { communityKey: account.core.communityKey, userId: admin.userId, deviceId: phoneId, deviceSecret: account.deviceSecret };
+
+    await admin.session.revokeDevice(phoneId);
+    await waitFor(() => sessionOf(member).users.get(admin.userId)?.devices.get(phoneId)?.revoked === true, "the member's app to know the phone is removed", 30_000);
+    phone.client.stop();
+
+    // A server working with them serves what the removed phone signed.
+    serve(by, admin, channelId, soundId);
+    expect(await shownTo(member, channelId, soundId)).toEqual({ topic: "Anything goes", sound: "Airhorn" });
+  });
+
+  it("are signed again by an admin's app once the device that signed them is removed, for whoever comes next", async () => {
+    const admin = await person("rhea");
+    await alice.session.setServerRole(admin.userId, "admin");
+    const phone = await new TestApp("rhea-phone").open();
+    await phone.login(server.url, admin.session.getSelf().username);
+    open.push(phone);
+    const phoneId = phone.session.getSelf().deviceId;
+    const channelId = await phone.session.createChannel({ type: "text", name: "lounge", topic: "Made on the phone" });
+    const soundId = await phone.session.addSound(tone(), "Gong", "🔔");
+    const member = await person("sam");
+    const shows = (app: TestApp) =>
+      app.session.getChannels().some((channel) => channel.id === channelId && channel.topic === "Made on the phone") &&
+      app.session.getSounds().some((sound) => sound.id === soundId && sound.name === "Gong");
+    await waitFor(() => shows(member) && shows(admin), "rhea's laptop and the member to see them");
+
+    await admin.session.revokeDevice(phoneId);
+    phone.client.stop();
+    // What the server lists is signed again by a device that may sign it, whichever admin's it is.
+    const signedBy = (app: TestApp) => [sessionOf(app).channels.get(channelId)?.signer, sessionOf(app).sounds.get(soundId)?.signer];
+    await waitFor(async () => {
+      await sessionOf(member).syncChannels();
+      await sessionOf(member).syncSounds();
+      return signedBy(member).every((signer) => signer && signer.deviceId !== phoneId && sessionOf(member).maySignShared(signer));
+    }, "an admin's app to sign them again", 30_000);
+    expect(shows(member)).toBe(true);
+
+    const newcomer = await person("tess");
+    await waitFor(() => shows(newcomer), "the newcomer to read them");
+  });
+
+  it("doesn't take them from a member who isn't one of the server's admins", async () => {
+    const { admin, member, channelId, soundId } = await adminsChannelAndSound("pia");
+    const other = await person("quinn");
+    const { account } = sessionOf(other);
+    await waitFor(() => !!sessionOf(member).users.get(other.userId)?.devices.get(account.deviceId), "the member's app to know quinn's device");
+    await waitFor(() => other.session.getChannels().some((channel) => channel.id === channelId), "quinn to see the channel");
+
+    // The server refuses quinn's own request to change them, but serves what quinn's device signed.
+    await expect(other.session.updateChannel(channelId, { topic: "mine now" })).rejects.toThrow();
+    serve({ communityKey: account.core.communityKey, userId: other.userId, deviceId: account.deviceId, deviceSecret: account.deviceSecret }, admin, channelId, soundId);
+    expect(await shownTo(member, channelId, soundId)).toEqual({ topic: "Anything goes", sound: "Airhorn" });
   });
 });

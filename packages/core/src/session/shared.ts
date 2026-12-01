@@ -3,7 +3,7 @@ import { mark, t } from "../i18n";
 // keeps, and helpers that need nothing of it.
 
 import { ApiError, decode, type ApiChannel, type ApiLink, type ApiMessage, type ApiReactionChange, type ApiSound, type TokenSize } from "../api";
-import { coreToJson } from "../crypto";
+import { coreToJson, type Signer } from "../crypto";
 import { planToJson, type SignedLink } from "../generations";
 import { utf8 } from "../encoding";
 import { manifestParts, type TrustManifest } from "../manifest";
@@ -59,6 +59,8 @@ export const TYPING_THROTTLE_MS = 3000;
 export const RECONCILE_JITTER_MS = 2500;
 /** How long members wait to hand someone a channel's older keys, so that one of them does. */
 export const GRANT_JITTER_MS = 2000;
+/** How long an admin's app waits to sign a channel's or a sound's details again, so that one of them does. */
+export const SIGN_AGAIN_JITTER_MS = 2000;
 /** How long a newcomer to a channel waits before asking again for its history, when what was handed on didn't open it. */
 export const HISTORY_ASK_AGAIN_MS = 6 * 3600 * 1000;
 export const MAX_COMMIT_ATTEMPTS = 6;
@@ -258,21 +260,18 @@ export interface CachedGroup {
   serverAdmins?: string[];
 }
 
-/** A channel as the server listed it, and what its sealed details turned out to say. */
-export interface CachedChannel {
-  api: ApiChannel;
-  details: ChannelDetails | null;
+/** A channel or a sound as the server listed it, and what its sealed details turned out to say. */
+export interface CachedShared<A, D> {
+  api: A;
+  details: D | null;
   /** The newest version of its details seen, so an older copy isn't taken for new. */
   version: number;
+  /** Whose device signed the details listed, if they opened and its signature checked out, whether or not they were taken. */
+  signer: Signer | null;
 }
 
-/** A sound as the server listed it, and what its sealed details turned out to say. */
-export interface CachedSound {
-  api: ApiSound;
-  details: SoundDetails | null;
-  /** The newest version of its details seen, so an older copy isn't taken for new. */
-  version: number;
-}
+export type CachedChannel = CachedShared<ApiChannel, ChannelDetails>;
+export type CachedSound = CachedShared<ApiSound, SoundDetails>;
 
 /** One leaf of a group's MLS tree, and whether it really is the device it says. */
 export interface TreeMember {

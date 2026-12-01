@@ -375,6 +375,7 @@ export abstract class SessionLifecycle extends SessionServer {
         // Only a change to who they are or which devices they have can change their groups' trees:
         // a new name or picture needn't reconcile every group they're in.
         if (this.keysOf(user.id) !== before || user.key_generation > this.headGeneration(user.id)) this.rescheduleAffectedByDeviceChange(user.id);
+        if (this.keysOf(user.id) !== before) this.judgeSharedSigners();
         break;
       }
       case "vault":
