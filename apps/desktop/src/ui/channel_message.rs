@@ -8,7 +8,7 @@ use serde_json::json;
 use super::components::*;
 use super::motion::{Enter, Motion};
 use super::menu::open_menu_with_reactions;
-use super::message::{ChatContext, MessageMenu, QUICK_REACTIONS, attachments, continues, emote_placeholder, emote_width, jumbo_body, menu_entries, name_of, system_text, text_body, with_emote_card};
+use super::message::{ChatContext, MessageMenu, QUICK_REACTIONS, attachments, can_act_on, continues, decorated, emote_placeholder, emote_width, jumbo_body, menu_entries, name_of, pick_mark, pick_on_click, retry_line, stand_in, system_text, text_body, with_emote_card};
 use crate::format::{format_day, format_full, format_stamp, format_time, name_color};
 use crate::i18n::t;
 use crate::markup;
@@ -133,27 +133,16 @@ fn welcome(context: &ChatContext, theme: &Theme, cx: &mut App) -> AnyElement {
 /// A message as plugins decorated it here: its text replaced or hidden, under the app's own line
 /// saying which plugin did it, and their marks and views under it. What's stored stays as it was.
 fn render_message(message: &MessageView, grouped: bool, after_line: bool, context: &ChatContext, window: &mut Window, cx: &mut App) -> AnyElement {
-    let decorations = if message.system.is_none() { crate::ui::plugins::decorations(&context.server_id, message, cx) } else { Vec::new() };
-    if decorations.is_empty() {
+    let Some(decorated) = decorated(message, context, cx) else {
         return render_message_as(message, grouped, after_line, context, window, cx);
-    }
-    let original = crate::ui::plugins::showing_original(&context.server_id, message, cx);
-    let changer = decorations.iter().find(|decoration| decoration.text.is_some() || decoration.hidden).cloned();
-    let body = match &changer {
-        Some(decoration) if !original && decoration.hidden => None,
-        Some(decoration) if !original => {
-            let mut shown = message.clone();
-            shown.text = decoration.text.clone().unwrap_or_default();
-            Some(render_message_as(&shown, grouped, after_line, context, window, cx))
-        }
-        _ => Some(render_message_as(message, grouped, after_line, context, window, cx)),
     };
+    let body = decorated.shown.map(|shown| render_message_as(&shown, grouped, after_line, context, window, cx));
     // Under the message's text, past where the avatar goes.
     let mut column = div().flex().flex_col().children(body);
-    if let Some(decoration) = &changer {
+    if let Some(decoration) = &decorated.changer {
         column = column.child(div().pl(px(72.)).pb(px(2.)).child(crate::ui::plugins::changed_line(&context.server_id, message, decoration, cx)));
     }
-    if let Some(extras) = crate::ui::plugins::extras(&decorations, cx) {
+    if let Some(extras) = crate::ui::plugins::extras(&decorated.decorations, cx) {
         column = column.child(div().pl(px(72.)).pr(px(16.)).pb(px(2.)).child(extras));
     }
     column.into_any_element()
@@ -207,11 +196,7 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
             .into_any_element();
     }
     let is_deleted = message.deleted_at.is_some();
-    // Nothing in an opened backup is replied to, reacted to, changed or forwarded: it's only read and copied.
-    let can_act = message.seq.is_some()
-        && !is_deleted
-        && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed")
-        && !context.server_id.starts_with(crate::models::ARCHIVE_PREFIX);
+    let can_act = can_act_on(message, context);
     let mentions_me = !own && (message.mentions.contains(&context.self_id) || message.reply.as_ref().is_some_and(|reply| reply.sender_id == context.self_id));
     let can_edit = can_act && own && !message.text.is_empty() && message.forwarded.is_none();
     let selecting = context.selecting;
@@ -248,30 +233,10 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
         row = row.on_mouse_down(MouseButton::Right, move |event, _, cx| menu.open(event.position, Vec::new(), cx));
     }
     if selecting {
-        let state = context.state.clone();
-        let (list_id, id) = (context.list_id.clone(), message.id.clone());
         row = row
             .cursor_pointer()
-            .on_click(move |_, _, cx| {
-                if can_act {
-                    state.update(cx, |state, cx| state.toggle_selected(&list_id, Some(&id), cx));
-                }
-            })
-            .child(
-                div()
-                    .absolute()
-                    .left(px(22.))
-                    .top(px(if grouped { 3. } else { 12. }))
-                    .size(px(20.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .border_2()
-                    .border_color(if selected { theme.accent } else { theme.text3 })
-                    .when(selected, |el| el.bg(theme.accent).child(icon("check", 13., theme.on_accent)))
-                    .when(!can_act, |el| el.opacity(0.3)),
-            );
+            .on_click(pick_on_click(message, context, can_act))
+            .child(pick_mark(selected, can_act, &theme).left(px(22.)).top(px(if grouped { 3. } else { 12. })));
     }
     if let Some(reply) = message.reply.as_ref().filter(|_| !is_deleted) {
         row = row.child(channel_reply(message, reply, context, &theme, cx));
@@ -351,17 +316,7 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
     // `.msg.is-channel.is-sending .cmsg-body`: dimmed only after half a second.
     let dim = super::motion::delayed_dim(&format!("cmsg-{}", message.id), message.status == "sending", 500, 200, 0.55, 150, window);
     let mut body = div().min_w_0().flex().flex_col().when(dim < 1., |el| el.opacity(dim));
-    let placeholder = if is_deleted {
-        Some((t("message.deleted"), false))
-    } else {
-        match message.status.as_str() {
-            "undecryptable" => Some((t("message.waitingForKeys"), false)),
-            "unverified" => Some((t("message.unverified"), true)),
-            "invalid" => Some((t("message.invalid"), true)),
-            _ => None,
-        }
-    };
-    if let Some((text, danger)) = placeholder {
+    if let Some((text, danger)) = stand_in(message) {
         body = body.child(
             div()
                 .flex()
@@ -463,22 +418,7 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
         body = body.child(reactions);
     }
     if message.status == "failed" {
-        let state = context.state.clone();
-        let (group_id, id) = (message.group_id.clone(), message.id.clone());
-        body = body.child(
-            div()
-                .id(SharedString::from(format!("cretry-{}", message.id)))
-                .mt(px(2.))
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .text_size(px(12.))
-                .text_color(theme.red)
-                .cursor_pointer()
-                .on_click(move |_, _, cx| state.update(cx, |state, cx| state.act("retryMessage", vec![json!(group_id), json!(id)], cx)))
-                .child(icon("circle-alert", 13., theme.red))
-                .child(t("message.notSent")),
-        );
+        body = body.child(retry_line(SharedString::from(format!("cretry-{}", message.id)), message, context, &theme).mt(px(2.)));
     }
     row = row.child(main.child(body));
     if can_act && !selecting && !editing_here {

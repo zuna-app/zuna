@@ -123,6 +123,103 @@ pub(super) fn reply_on_double_click(message: &MessageView, context: &ChatContext
     }
 }
 
+/// Whether a message can be replied to, reacted to, changed, forwarded or picked: one that went
+/// out and opened. Nothing in an opened backup can be: it's only read and copied.
+pub(super) fn can_act_on(message: &MessageView, context: &ChatContext) -> bool {
+    message.seq.is_some()
+        && message.deleted_at.is_none()
+        && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed")
+        && !context.server_id.starts_with(crate::models::ARCHIVE_PREFIX)
+}
+
+/// What stands in for a message that can't be shown: one deleted, one waiting for its keys, or
+/// one that didn't check out, and whether it warns.
+pub(super) fn stand_in(message: &MessageView) -> Option<(&'static str, bool)> {
+    if message.deleted_at.is_some() {
+        return Some((t("message.deleted"), false));
+    }
+    match message.status.as_str() {
+        "undecryptable" => Some((t("message.waitingForKeys"), false)),
+        "unverified" => Some((t("message.unverified"), true)),
+        "invalid" => Some((t("message.invalid"), true)),
+        _ => None,
+    }
+}
+
+/// A click on a message's row while picking: picks it, or puts it back, if it can be picked.
+pub(super) fn pick_on_click(message: &MessageView, context: &ChatContext, can_act: bool) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    let (state, list_id, id) = (context.state.clone(), context.list_id.clone(), message.id.clone());
+    move |_, _, cx| {
+        if can_act {
+            state.update(cx, |state, cx| state.toggle_selected(&list_id, Some(&id), cx));
+        }
+    }
+}
+
+/// The circle a message is picked by, ticked once it is, faint on one that can't be. Its row
+/// places it.
+pub(super) fn pick_mark(selected: bool, can_act: bool, theme: &Theme) -> Div {
+    div()
+        .absolute()
+        .size(px(20.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_2()
+        .border_color(if selected { theme.accent } else { theme.text3 })
+        .when(selected, |el| el.bg(theme.accent).child(icon("check", 13., theme.on_accent)))
+        .when(!can_act, |el| el.opacity(0.3))
+}
+
+/// "Not sent", under a message that didn't go, which sends it again.
+pub(super) fn retry_line(id: SharedString, message: &MessageView, context: &ChatContext, theme: &Theme) -> Stateful<Div> {
+    let state = context.state.clone();
+    let (group_id, message_id) = (message.group_id.clone(), message.id.clone());
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .text_size(px(12.))
+        .text_color(theme.red)
+        .cursor_pointer()
+        .on_click(move |_, _, cx| state.update(cx, |state, cx| state.act("retryMessage", vec![json!(group_id), json!(message_id)], cx)))
+        .child(icon("circle-alert", 13., theme.red))
+        .child(t("message.notSent"))
+}
+
+/// What plugins did to a message's look here, for its row to draw around it. What's stored
+/// stays as it was.
+pub(super) struct Decorated<'a> {
+    /// The message as it's shown: with a plugin's text in place of its own, or None where a
+    /// plugin hid it, unless the person asked to see the original.
+    pub shown: Option<std::borrow::Cow<'a, MessageView>>,
+    /// The decoration that changed or hid it, which the app's own line under it names.
+    pub changer: Option<crate::plugins::Decoration>,
+    pub decorations: Vec<crate::plugins::Decoration>,
+}
+
+/// What plugins did to a message, or None where none did anything to it.
+pub(super) fn decorated<'a>(message: &'a MessageView, context: &ChatContext, cx: &App) -> Option<Decorated<'a>> {
+    let decorations = if message.system.is_none() { crate::ui::plugins::decorations(&context.server_id, message, cx) } else { Vec::new() };
+    if decorations.is_empty() {
+        return None;
+    }
+    let original = crate::ui::plugins::showing_original(&context.server_id, message, cx);
+    let changer = decorations.iter().find(|decoration| decoration.text.is_some() || decoration.hidden).cloned();
+    let shown = match &changer {
+        Some(decoration) if !original && decoration.hidden => None,
+        Some(decoration) if !original => {
+            let mut shown = message.clone();
+            shown.text = decoration.text.clone().unwrap_or_default();
+            Some(std::borrow::Cow::Owned(shown))
+        }
+        _ => Some(std::borrow::Cow::Borrowed(message)),
+    };
+    Some(Decorated { shown, changer, decorations })
+}
+
 /// Whether `b` carries on `a`'s run: the same person, within five minutes, on the same day. A message
 /// that hasn't opened yet has no known author, so it's nobody's run, and nothing carries on from it.
 pub fn continues(a: Option<&MessageView>, b: Option<&MessageView>) -> bool {
@@ -271,28 +368,17 @@ pub fn render_row(items: &[MessageView], index: usize, context: &ChatContext, wi
 /// A message as plugins decorated it here: its text replaced or hidden, under the app's own line
 /// saying which plugin did it, and their marks and views under it. What's stored stays as it was.
 fn render_message(message: &MessageView, grouped: bool, last_in_group: bool, context: &ChatContext, window: &mut Window, cx: &mut App) -> AnyElement {
-    let decorations = if message.system.is_none() { crate::ui::plugins::decorations(&context.server_id, message, cx) } else { Vec::new() };
-    if decorations.is_empty() {
+    let Some(decorated) = decorated(message, context, cx) else {
         return render_message_as(message, grouped, last_in_group, context, window, cx);
-    }
-    let original = crate::ui::plugins::showing_original(&context.server_id, message, cx);
-    let changer = decorations.iter().find(|decoration| decoration.text.is_some() || decoration.hidden).cloned();
-    let own = message.sender_id == context.self_id;
-    let body = match &changer {
-        Some(decoration) if !original && decoration.hidden => None,
-        Some(decoration) if !original => {
-            let mut shown = message.clone();
-            shown.text = decoration.text.clone().unwrap_or_default();
-            Some(render_message_as(&shown, grouped, last_in_group, context, window, cx))
-        }
-        _ => Some(render_message_as(message, grouped, last_in_group, context, window, cx)),
     };
+    let body = decorated.shown.map(|shown| render_message_as(&shown, grouped, last_in_group, context, window, cx));
+    let own = message.sender_id == context.self_id;
     let indent = if !own && context.is_group { px(43.) } else { px(0.) };
     let mut column = div().flex().flex_col().when(own, |el| el.items_end()).children(body);
-    if let Some(decoration) = &changer {
+    if let Some(decoration) = &decorated.changer {
         column = column.child(div().pl(indent).child(crate::ui::plugins::changed_line(&context.server_id, message, decoration, cx)));
     }
-    if let Some(extras) = crate::ui::plugins::extras(&decorations, cx) {
+    if let Some(extras) = crate::ui::plugins::extras(&decorated.decorations, cx) {
         column = column.child(div().pl(indent).max_w(px(600.)).child(extras));
     }
     column.into_any_element()
@@ -362,14 +448,11 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
     }
 
     let is_deleted = message.deleted_at.is_some();
-    // Nothing in an opened backup is replied to, reacted to, changed or forwarded: it's only read and copied.
-    let can_act = message.seq.is_some()
-        && !is_deleted
-        && !matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid" | "sending" | "failed")
-        && !context.server_id.starts_with(crate::models::ARCHIVE_PREFIX);
+    let can_act = can_act_on(message, context);
     let jumbo = if message.attachments.is_empty() { markup::jumbo_size(&message.text, &message.emotes) } else { 0 };
     let has_reactions = !message.reactions.is_empty();
-    let placeholder = is_deleted || matches!(message.status.as_str(), "undecryptable" | "unverified" | "invalid");
+    let stand_in = stand_in(message);
+    let placeholder = stand_in.is_some();
     let meta_in_text = !message.text.is_empty() && jumbo == 0 && message.preview.is_none() && !has_reactions && !placeholder;
     // A sticker alone goes without a bubble too, at its own size, not in a picture's grid.
     let only_sticker = message.text.is_empty() && message.attachments.len() == 1 && message.attachments[0].sticker == Some(true) && message.reply.is_none() && message.forwarded.is_none() && !placeholder;
@@ -424,22 +507,14 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
         bubble = bubble.child(div().flex().items_center().gap(px(5.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).mb(px(1.)).line_height(px(18.)).text_color(theme::css(name_color(&message.sender_id))).child(name).when(is_bot, |el| el.child(bot_badge(cx))));
     }
 
-    if placeholder {
-        let (icon_name, text, danger) = if is_deleted {
-            (None, t("message.deleted"), false)
-        } else if message.status == "undecryptable" {
-            (Some("spinner"), t("message.waitingForKeys"), false)
-        } else if message.status == "unverified" {
-            (Some("shield-alert"), t("message.unverified"), true)
-        } else {
-            (Some("shield-alert"), t("message.invalid"), true)
-        };
+    if let Some((text, danger)) = stand_in {
         let color = if danger { theme.danger_text } else if own { theme.bubble_own_faint } else { theme.text2 };
         let mut line = div().flex().items_center().gap(px(7.)).text_size(px(13.5)).text_color(color);
-        match icon_name {
-            Some("spinner") => line = line.child(spinner(12., color)),
-            Some(name) => line = line.child(icon(name, 14., color)),
-            None => {}
+        // One that didn't check out warns, and one waiting for its keys turns.
+        if danger {
+            line = line.child(icon("shield-alert", 14., color));
+        } else if !is_deleted {
+            line = line.child(spinner(12., color));
         }
         bubble = bubble.child(line.child(text));
     } else {
@@ -562,22 +637,7 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
         stack = stack.children(message_buttons(message, context, &theme));
     }
     if message.status == "failed" {
-        let state = context.state.clone();
-        let (group_id, message_id) = (message.group_id.clone(), message.id.clone());
-        stack = stack.child(
-            div()
-                .id(SharedString::from(format!("retry-{id}")))
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .mt(px(3.))
-                .text_size(px(12.))
-                .text_color(theme.red)
-                .cursor_pointer()
-                .on_click(move |_, _, cx| state.update(cx, |state, cx| state.act("retryMessage", vec![json!(group_id), json!(message_id)], cx)))
-                .child(icon("circle-alert", 13., theme.red))
-                .child(t("message.notSent")),
-        );
+        stack = stack.child(retry_line(SharedString::from(format!("retry-{id}")), message, context, &theme).mt(px(3.)));
     }
 
     let selecting = context.selecting;
@@ -597,32 +657,12 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
         .when(own, |el| el.flex_row_reverse())
         // Picking, as in Telegram: a circle on the left, the row highlighted, and a click picks.
         .when(selecting, |el| {
-            let state = context.state.clone();
-            let (list_id, id) = (context.list_id.clone(), message.id.clone());
             el.pl(px(34.))
                 .pr(px(8.))
                 .cursor_pointer()
                 .when(selected, |el| el.bg(theme.accent_soft))
-                .on_click(move |_, _, cx| {
-                    if can_act {
-                        state.update(cx, |state, cx| state.toggle_selected(&list_id, Some(&id), cx));
-                    }
-                })
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(6.))
-                        .bottom(px(6.))
-                        .size(px(20.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .border_2()
-                        .border_color(if selected { theme.accent } else { theme.text3 })
-                        .when(selected, |el| el.bg(theme.accent).child(icon("check", 13., theme.on_accent)))
-                        .when(!can_act, |el| el.opacity(0.3)),
-                )
+                .on_click(pick_on_click(message, context, can_act))
+                .child(pick_mark(selected, can_act, &theme).left(px(6.)).bottom(px(6.)))
         })
         .on_mouse_down(MouseButton::Right, {
             let menu = menu.clone();
