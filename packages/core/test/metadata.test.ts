@@ -211,7 +211,9 @@ describe("taking metadata out of a file made to trip it", () => {
     }
   });
 
-  it("goes through long runs of fill bytes a window at a time", { timeout: 3000 }, async () => {
+  // A byte and an await at a time took 20 seconds on a Mac, and a window at a time a tenth of a second there, but up to
+  // three on GitHub's runners under the Coverage workflow, whose counting slows a loop over every byte tenfold.
+  it("goes through long runs of fill bytes a window at a time", { timeout: 10_000 }, async () => {
     // Before a marker, and inside a scan: each a file it can't read, sent as it is.
     const fill = new Uint8Array(48 << 20).fill(0xff);
     fill.set([0xff, 0xd8]);
