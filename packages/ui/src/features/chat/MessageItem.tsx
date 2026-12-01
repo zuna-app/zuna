@@ -26,11 +26,10 @@ import { Avatar, Confirm, PopupMenu, Spinner, Tooltip, useAction, useContextMenu
 import { copyText } from "@/lib/clipboard";
 import { formatFull, formatStamp, formatTime, nameColor } from "@/lib/format";
 import { emoteFor, jumboSize, renderMarkup } from "@/lib/markup";
-import { useApp } from "@/state/store";
+import { useActiveField, useApp } from "@/state/store";
 import { canActOn } from "./use-drag-pick";
 import { useMarkupContext } from "./use-markup-context";
 import { EmotePicker } from "./EmotePicker";
-import { useServerField } from "./use-server-field";
 import { SystemMessage, ForwardedFrom, ReactionChip, ReadTicks, openProfile, ChannelReply, InlineEditor } from "./MessageDetails";
 import { Attachments, LinkCard, LocationCard } from "./MessageAttachments";
 import { MessageButtons } from "@/features/bots/MessageButtons";
@@ -76,10 +75,10 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
   const serverId = useApp((state) => state.activeServerId) ?? "";
   // Whoever wrote one that hasn't opened isn't known yet: it's drawn as nobody's, with no profile to open.
   const known = message.senderId !== "";
-  const senderName = useServerField((server) => (known ? (server.users[message.senderId]?.displayName ?? t("chat.unknown")) : t("message.senderNotKnown")), t("chat.unknown"));
-  const senderIsBot = useServerField((server) => !!server.users[message.senderId]?.bot, false);
-  const senderAvatar = useServerField((server) => server.users[message.senderId]?.avatar ?? null, null);
-  const replyName = useServerField((server) => {
+  const senderName = useActiveField((server) => (known ? (server.users[message.senderId]?.displayName ?? t("chat.unknown")) : t("message.senderNotKnown")), t("chat.unknown"));
+  const senderIsBot = useActiveField((server) => !!server.users[message.senderId]?.bot, false);
+  const senderAvatar = useActiveField((server) => server.users[message.senderId]?.avatar ?? null, null);
+  const replyName = useActiveField((server) => {
     const id = message.reply?.senderId;
     if (!id) return t("message.reply.earlier");
     return id === server.self?.userId ? t("common.you") : (server.users[id]?.displayName ?? t("chat.unknown"));
@@ -91,8 +90,8 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
   const selecting = useApp((state) => state.selection?.listId === listId);
   const selected = useApp((state) => state.selection?.listId === listId && state.selection.ids.includes(message.id));
   // Someone blocked shows as a line, as in Discord, and their message only when asked.
-  const blockedSender = useServerField((server) => !own && (server.prefs.blocked?.includes(message.senderId) ?? false), false);
-  const blockedReply = useServerField((server) => !!message.reply && (server.prefs.blocked?.includes(message.reply.senderId) ?? false), false);
+  const blockedSender = useActiveField((server) => !own && (server.prefs.blocked?.includes(message.senderId) ?? false), false);
+  const blockedReply = useActiveField((server) => !!message.reply && (server.prefs.blocked?.includes(message.reply.senderId) ?? false), false);
   const [revealed, setRevealed] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const editingHere = useApp((state) => channel && state.editing[listId]?.id === message.id);

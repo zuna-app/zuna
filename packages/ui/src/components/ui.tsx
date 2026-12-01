@@ -19,7 +19,7 @@ import { avatarColor, initialsOf } from "@/lib/format";
 import { useEscape } from "@/lib/escape";
 import { refocusComposer } from "@/lib/focus";
 import { useDecryptedUrl, useRemoteImage } from "@/lib/media";
-import { useApp } from "@/state/store";
+import { useActiveField, useApp } from "@/state/store";
 import { t } from "@/lib/i18n";
 
 /** The motion used everywhere: quick, with no bounce. */
@@ -413,7 +413,7 @@ export function Tooltip({ text, children, side = "bottom" }: { text: string; chi
 
 /** The active server's connection while it isn't simply online. */
 export function ConnectionStatus() {
-  const connection = useApp((state) => (state.activeServerId ? state.servers[state.activeServerId]?.connection : undefined));
+  const connection = useActiveField((server) => server.connection, undefined);
   const status =
     connection === "connecting"
       ? t("servers.connection.connecting")

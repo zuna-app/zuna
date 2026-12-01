@@ -13,13 +13,12 @@ import { focusComposer } from "@/lib/focus";
 import { formatFull, formatStamp, nameColor } from "@/lib/format";
 import { useGrowWithText } from "@/lib/grow";
 import { timerChangeText } from "@/lib/disappearing";
-import { useApp } from "@/state/store";
+import { activeServerNow, activeServerOf, useActiveField, useApp } from "@/state/store";
 import { emotesIn, mentionsIn } from "./Composer";
-import { useServerField, serverOf } from "./use-server-field";
 import { t, tx } from "@/lib/i18n";
 
 export function SystemMessage({ message, highlighted, channel }: { message: MessageView; highlighted: boolean; channel: boolean }) {
-  const text = useServerField((server) => {
+  const text = useActiveField((server) => {
     const name = (id?: string) => {
       if (!id) return t("common.someone");
       if (id === server.self?.userId) return t("common.you");
@@ -82,7 +81,7 @@ export function SystemMessage({ message, highlighted, channel }: { message: Mess
 
 /** Whose message this was, as in Telegram. Forwarded from another server, it only says it's forwarded. */
 export function ForwardedFrom({ userId }: { userId?: string }) {
-  const name = useServerField((server) => {
+  const name = useActiveField((server) => {
     if (!userId) return null;
     if (userId === server.self?.userId) return t("common.you");
     return server.users[userId]?.displayName ?? null;
@@ -119,10 +118,10 @@ export function ReactionChip({
   showPeople: boolean;
   onToggle: () => void;
 }) {
-  const names = useServerField((server) => reaction.userIds.map((id) => (id === selfId ? t("common.you") : (server.users[id]?.displayName ?? t("common.someone")))).join(", "), "");
+  const names = useActiveField((server) => reaction.userIds.map((id) => (id === selfId ? t("common.you") : (server.users[id]?.displayName ?? t("common.someone")))).join(", "), "");
   const people = useApp(
     useShallow((state) => {
-      const server = serverOf(state);
+      const server = activeServerOf(state);
       return showPeople && server ? reaction.userIds.map((id) => server.users[id]) : null;
     }),
   );
@@ -180,7 +179,7 @@ export const openProfile = (userId: string) => useApp.getState().setOverlay({ ty
 export function ChannelReply({ message, blocked }: { message: MessageView; blocked: boolean }) {
   const reply = message.reply!;
   const jump = useApp((state) => state.jumpToMessage);
-  const user = useServerField((server) => server.users[reply.senderId] ?? null, null);
+  const user = useActiveField((server) => server.users[reply.senderId] ?? null, null);
   const name = user?.displayName ?? t("chat.unknown");
   const text = reply.deleted ? t("message.reply.deleted") : blocked ? t("message.reply.blocked") : plainText(reply.text);
   return (
@@ -232,8 +231,7 @@ export function InlineEditor({ message, listId }: { message: MessageView; listId
       return;
     }
     if (value && value !== message.text) {
-      const state = useApp.getState();
-      const server = state.activeServerId ? state.servers[state.activeServerId] : undefined;
+      const server = activeServerNow();
       void session().editMessage(message.groupId, message.id, value, emotesIn(value, server?.emotes.emotes ?? []), mentionsIn(value, server?.users ?? {}));
     }
     stop();

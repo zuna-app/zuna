@@ -9,7 +9,7 @@ import { timerText } from "@/lib/disappearing";
 import { formatFull } from "@/lib/format";
 import { LastSeen } from "@/lib/last-seen";
 import { muteEntries } from "@/lib/mute";
-import { activeServerNow, listIdFor, useActiveField, useActiveServer, useApp } from "@/state/store";
+import { activeServerNow, activeServerOf, listIdFor, useActiveField, useActiveServer, useApp } from "@/state/store";
 import { useShallow } from "zustand/react/shallow";
 import { VoiceStage } from "@/features/voice/VoiceStage";
 import { useVoice } from "@/voice/store";
@@ -378,7 +378,7 @@ export function ChatView({ conversation, voice, onClose }: { conversation: Conve
   const inCall = useVoice((state) => !!conversation.groupId && state.status !== "idle" && state.serverId === serverId && state.channelId === conversation.groupId);
   const callPeople = useApp(
     useShallow((state) => {
-      const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+      const server = activeServerOf(state);
       return [...new Set(Object.values(server?.voice ?? {}).filter((member) => member.channelId === conversation.groupId).map((member) => member.userId))];
     }),
   );

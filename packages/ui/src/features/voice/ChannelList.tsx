@@ -5,7 +5,7 @@ import { memo, useMemo, useRef, useState } from "react";
 import { Avatar, Confirm, PopupMenu, Tooltip, useContextMenu, type MenuEntry } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { muteEntries } from "@/lib/mute";
-import { activeServerNow, useActiveField, useApp } from "@/state/store";
+import { activeServerNow, activeServerOf, useActiveField, useApp } from "@/state/store";
 import { useShallow } from "zustand/react/shallow";
 import { selfIsSpeaking, useVoice } from "@/voice/store";
 
@@ -80,7 +80,7 @@ function ChannelRow({ channel, onMenu, canEdit }: { channel: ChannelView; onMenu
   const mentions = conversation?.unreadMentions ?? 0;
   const occupants = useApp(
     useShallow((state) => {
-      const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+      const server = activeServerOf(state);
       return Object.values(server?.voice ?? {})
         .filter((member) => member.channelId === channel.id)
         .sort((a, b) => a.since - b.since);
@@ -158,7 +158,7 @@ function ChannelRow({ channel, onMenu, canEdit }: { channel: ChannelView; onMenu
 
 /** The server's channels, at the top of the list, under headings that fold away. */
 export function ChannelSections({ query }: { query: string }) {
-  const hasServer = useApp((state) => !!state.activeServerId && !!state.servers[state.activeServerId]);
+  const hasServer = useApp((state) => !!activeServerOf(state));
   const role = useActiveField((server) => server.self?.role, undefined);
   const channels = useActiveField((server) => server.channels, NO_CHANNELS);
   // The voice channels this account is in, which a folded heading keeps showing.

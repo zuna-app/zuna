@@ -38,7 +38,7 @@ import { motionReduced } from "@/lib/motion";
 import { muteEntries } from "@/lib/mute";
 import { ReadTicks, readUpToOf } from "@/features/chat/MessageDetails";
 import { ChannelSections } from "@/features/voice/ChannelList";
-import { useActiveServer, useApp } from "@/state/store";
+import { findConversation, useActiveServer, useApp } from "@/state/store";
 
 type Filter = "all" | "channels" | "people" | "bots" | "groups" | "unread";
 
@@ -426,7 +426,7 @@ export function ConversationList() {
           <div className="message-hits">
             <h4>{t("conversations.search.messages")}</h4>
             {messageHits.map((hit) => {
-              const conversation = conversations.find((item) => item.key === hit.conversationKey) ?? server.channels.find((item) => item.key === hit.conversationKey)?.conversation;
+              const conversation = findConversation(server, hit.conversationKey);
               const sender = users[hit.message.senderId];
               return (
                 <button

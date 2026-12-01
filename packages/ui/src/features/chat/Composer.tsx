@@ -15,7 +15,7 @@ import { MAX_ROUND_SECONDS, ROUND_SIZE, RoundRecorder } from "@/lib/round";
 import { useSlowWait, waitText } from "@/lib/slow-mode";
 import { MAX_VOICE_SECONDS, VoiceRecorder } from "@/lib/voice";
 import { prepareFile, releaseFiles, type PreparedFile } from "@/lib/media";
-import { activeServerNow, useActiveField, useApp } from "@/state/store";
+import { activeServerNow, activeServerOf, useActiveField, useApp } from "@/state/store";
 import { EmotePicker, type Pick } from "./EmotePicker";
 import { RoundPreview } from "./Round";
 import { t, tx } from "@/lib/i18n";
@@ -96,7 +96,7 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
   const setPanel = useApp((state) => state.setPanel);
   const lastOwn = useApp((state) => {
     const items = state.lists[listId]?.items ?? [];
-    const selfId = state.activeServerId ? state.servers[state.activeServerId]?.self?.userId : null;
+    const selfId = activeServerOf(state)?.self?.userId;
     for (let i = items.length - 1; i >= 0; i--) {
       const item = items[i]!;
       if (item.senderId === selfId && item.text && item.seq !== null && !item.deletedAt && !item.system && !item.forwarded) return item;

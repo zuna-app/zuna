@@ -6,7 +6,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Spinner } from "@/components/ui";
 import { formatDate, formatDaySeparator, formatTime, sameDay } from "@/lib/format";
 import { motionReduced } from "@/lib/motion";
-import { activeServerNow, isUnread, useApp } from "@/state/store";
+import { activeServerNow, isUnread, useActiveField, useApp } from "@/state/store";
 import { MessageItem } from "./MessageItem";
 import { readUpToOf } from "./MessageDetails";
 import { useDragPick } from "./use-drag-pick";
@@ -174,7 +174,7 @@ export function MessageList({
   // front, input in the last 30 s, and no dialog, or the picture viewer, over the chat.
   const here = useApp((state) => state.windowFocused && state.personHere && !state.overlay);
   const session = useApp((state) => state.session);
-  const selfId = useApp((state) => (state.activeServerId ? state.servers[state.activeServerId]?.self?.userId : undefined)) ?? "";
+  const selfId = useActiveField((server) => server.self?.userId, undefined) ?? "";
   const virtuoso = useRef<VirtuosoHandle>(null);
   // Whether the list stays on the newest message. Only scrolling away lets go of it.
   const stuck = useRef(!savedPositions.has(listId));

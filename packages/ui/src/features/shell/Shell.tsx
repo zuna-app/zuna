@@ -4,7 +4,7 @@ import { Spinner, useAction } from "@/components/ui";
 import { installStickyFocus } from "@/lib/focus";
 import { t } from "@/lib/i18n";
 import { prefetchEmotes } from "@/lib/media";
-import { useActiveChannel, useActiveConversation, useActiveField, useApp, type ServerState } from "@/state/store";
+import { activeServerOf, useActiveChannel, useActiveConversation, useActiveField, useApp, type ServerState } from "@/state/store";
 import { ChatView } from "@/features/chat/ChatView";
 import { channelTitle } from "@/features/voice/ChannelList";
 import { IncomingCalls } from "@/features/voice/IncomingCalls";
@@ -121,7 +121,7 @@ function useShortcuts() {
       }
       if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
       const state = useApp.getState();
-      const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+      const server = activeServerOf(state);
       if (!server) return;
       const visible = server.conversations.filter((item) => !item.hidden);
       const index = visible.findIndex((item) => item.key === server.activeKey);

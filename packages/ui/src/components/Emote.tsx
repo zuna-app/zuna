@@ -2,7 +2,7 @@ import type { EmoteRef } from "@zuna/core";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRemoteImage } from "@/lib/media";
-import { useApp } from "@/state/store";
+import { activeServerNow } from "@/state/store";
 import { t } from "@/lib/i18n";
 
 interface EmoteProps {
@@ -25,8 +25,7 @@ const BLANK_IMAGE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAAL
 /** Who made an emote: recorded in the message, or known from the server's set. */
 export function emoteOwner(emote: EmoteRef): string | null {
   if (emote.owner) return emote.owner;
-  const state = useApp.getState();
-  const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+  const server = activeServerNow();
   return server?.emotes.emotes.find((item) => item.id === emote.id)?.owner || null;
 }
 

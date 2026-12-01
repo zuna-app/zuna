@@ -4,7 +4,7 @@ import { memo, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Avatar, BotBadge, PopupMenu, Tooltip, useContextMenu } from "@/components/ui";
 import { nameColor } from "@/lib/format";
-import { useApp } from "@/state/store";
+import { activeServerOf, useApp } from "@/state/store";
 import { t } from "@/lib/i18n";
 
 const byName = (a: UserView, b: UserView) => a.displayName.localeCompare(b.displayName);
@@ -50,7 +50,7 @@ const MemberRow = memo(function MemberRow({ user, online }: { user: UserView; on
 export function MemberList({ members, groupId }: { members: GroupMemberView[]; groupId: string | null }) {
   const everyone = useApp(
     useShallow((state) => {
-      const server = state.activeServerId ? state.servers[state.activeServerId] : undefined;
+      const server = activeServerOf(state);
       const adminsOnly = !!server?.channels.find((channel) => channel.id === groupId)?.adminOnly;
       return Object.values(server?.users ?? {}).filter((user) => !user.banned && !user.deleted && (!adminsOnly || user.role !== "member"));
     }),

@@ -254,9 +254,9 @@ export function conversationOfGroup(server: ServerState | undefined, groupId: st
   return server?.conversations.find((item) => item.groupId === groupId);
 }
 
-/** A conversation by its key, whether it's in the list or is a channel. */
+/** A conversation by its key, whether it's in the list or is a channel's. */
 export function findConversation(server: ServerState | undefined, key: string): ConversationView | undefined {
-  return server?.conversations.find((item) => item.key === key) ?? server?.channels.find((item) => item.conversation?.key === key)?.conversation ?? undefined;
+  return server?.conversations.find((item) => item.key === key) ?? server?.channels.find((item) => item.key === key)?.conversation ?? undefined;
 }
 
 export const useApp = create<AppState>((set, get) => {
@@ -522,13 +522,16 @@ export const useApp = create<AppState>((set, get) => {
   };
 });
 
+/** The server open in a state of the store, if any. */
+export const activeServerOf = (state: AppState): ServerState | null =>
+  state.activeServerId ? (state.servers[state.activeServerId] ?? null) : null;
+
 /**
  * The active server, whole. Anything reading this re-renders on every presence,
  * typing and voice event, so a component that needs a few things takes them with
  * `useActiveField` instead.
  */
-export const useActiveServer = (): ServerState | null =>
-  useApp((state) => (state.activeServerId ? (state.servers[state.activeServerId] ?? null) : null));
+export const useActiveServer = (): ServerState | null => useApp(activeServerOf);
 
 /**
  * One thing from the active server, so a component re-renders when that changes and
@@ -537,27 +540,24 @@ export const useActiveServer = (): ServerState | null =>
  */
 export const useActiveField = <T,>(pick: (server: ServerState) => T, fallback: T): T =>
   useApp((state) => {
-    const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+    const server = activeServerOf(state);
     return server ? pick(server) : fallback;
   });
 
 /** The active server as it is now, for an event handler, which needn't re-render with it. */
-export const activeServerNow = (): ServerState | null => {
-  const state = useApp.getState();
-  return state.activeServerId ? (state.servers[state.activeServerId] ?? null) : null;
-};
+export const activeServerNow = (): ServerState | null => activeServerOf(useApp.getState());
 
 export const useActiveConversation = (): ConversationView | null =>
   useApp((state) => {
-    const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+    const server = activeServerOf(state);
     if (!server?.activeKey) return null;
-    return server.conversations.find((item) => item.key === server.activeKey) ?? server.channels.find((item) => item.key === server.activeKey)?.conversation ?? null;
+    return findConversation(server, server.activeKey) ?? null;
   });
 
 /** The channel open now, if that's what's open, whether or not this device has come into it yet. */
 export const useActiveChannel = (): ChannelView | null =>
   useApp((state) => {
-    const server = state.activeServerId ? state.servers[state.activeServerId] : null;
+    const server = activeServerOf(state);
     if (!server?.activeKey) return null;
     return server.channels.find((item) => item.key === server.activeKey) ?? null;
   });
