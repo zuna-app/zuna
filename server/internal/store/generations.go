@@ -29,6 +29,19 @@ func (e *GenerationConflictError) Error() string {
 	return fmt.Sprintf("stale generation: account is at %d", e.Current)
 }
 
+// atGeneration refuses what was made for a generation of an account's keys that isn't
+// its current one, as a rotation may have got in first.
+func atGeneration(ctx context.Context, tx handle, userID string, generation int64) error {
+	var current int64
+	if err := tx.QueryRowContext(ctx, `SELECT key_generation FROM users WHERE id = ?`, userID).Scan(&current); err != nil {
+		return err
+	}
+	if current != generation {
+		return &GenerationConflictError{Current: current}
+	}
+	return nil
+}
+
 // Slot is the public-key wrapper of an account key for a password or recovery key.
 type Slot struct {
 	Kind         string `json:"kind"`
@@ -406,12 +419,8 @@ func (d *DB) Account(ctx context.Context, userID, deviceID string) (*AccountStat
 // the generation was made, such as one that has since updated.
 func (d *DB) PutBundles(ctx context.Context, userID string, generation int64, bundles []Bundle) error {
 	return d.tx(ctx, func(tx handle) error {
-		var current int64
-		if err := tx.QueryRowContext(ctx, `SELECT key_generation FROM users WHERE id = ?`, userID).Scan(&current); err != nil {
+		if err := atGeneration(ctx, tx, userID, generation); err != nil {
 			return err
-		}
-		if current != generation {
-			return &GenerationConflictError{Current: current}
 		}
 		for _, bundle := range bundles {
 			var owner string
@@ -435,12 +444,8 @@ func (d *DB) PutBundles(ctx context.Context, userID string, generation int64, bu
 // CloseGeneration replaces the core once nothing older is left in the vault.
 func (d *DB) CloseGeneration(ctx context.Context, userID string, generation int64, core []byte) error {
 	return d.tx(ctx, func(tx handle) error {
-		var current int64
-		if err := tx.QueryRowContext(ctx, `SELECT key_generation FROM users WHERE id = ?`, userID).Scan(&current); err != nil {
+		if err := atGeneration(ctx, tx, userID, generation); err != nil {
 			return err
-		}
-		if current != generation {
-			return &GenerationConflictError{Current: current}
 		}
 		var older int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM vault_items WHERE user_id = ? AND generation < ?`, userID, generation).Scan(&older); err != nil {
@@ -547,12 +552,8 @@ func (d *DB) PutVaultItemsAt(ctx context.Context, userID string, generation int6
 		if held+len(items) > most {
 			return ErrLimit
 		}
-		var current int64
-		if err := tx.QueryRowContext(ctx, `SELECT key_generation FROM users WHERE id = ?`, userID).Scan(&current); err != nil {
+		if err := atGeneration(ctx, tx, userID, generation); err != nil {
 			return err
-		}
-		if current != generation {
-			return &GenerationConflictError{Current: current}
 		}
 		for i := range items {
 			items[i].Generation = generation
@@ -575,12 +576,8 @@ func (d *DB) PutVaultItemsAt(ctx context.Context, userID string, generation int6
 // which is also why sealing again isn't counted.
 func (d *DB) ResealVaultItems(ctx context.Context, userID string, generation int64, items []VaultItem, remove []string) error {
 	return d.tx(ctx, func(tx handle) error {
-		var current int64
-		if err := tx.QueryRowContext(ctx, `SELECT key_generation FROM users WHERE id = ?`, userID).Scan(&current); err != nil {
+		if err := atGeneration(ctx, tx, userID, generation); err != nil {
 			return err
-		}
-		if current != generation {
-			return &GenerationConflictError{Current: current}
 		}
 		for _, item := range items {
 			var held int64

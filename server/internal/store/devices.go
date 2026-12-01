@@ -27,12 +27,8 @@ func (d *DB) AddDevice(ctx context.Context, tokenHash []byte, dev Device, genera
 		if err := standing(ctx, tx, dev.UserID); err != nil {
 			return err
 		}
-		var current int64
-		if err := tx.QueryRowContext(ctx, `SELECT key_generation FROM users WHERE id = ?`, dev.UserID).Scan(&current); err != nil {
+		if err := atGeneration(ctx, tx, dev.UserID, generation); err != nil {
 			return err
-		}
-		if generation != current {
-			return &GenerationConflictError{Current: current}
 		}
 		// Everyone who talks to this person has to deal with each of these.
 		var active, ever int
