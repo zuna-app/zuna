@@ -61,8 +61,11 @@ func issue(t *testing.T, db *DB, period int64, size string) []byte {
 	return append(append(raw, input...), outputs[0]...)
 }
 
+// spend redeems a token as a write does: checked first, then spent in the write's transaction.
 func spend(db *DB, raw []byte, size string) error {
-	return db.tx(context.Background(), func(tx handle) error { return spendToken(context.Background(), tx, ParseToken(raw), size) })
+	ctx := context.Background()
+	vt := db.prepareToken(ctx, ParseToken(raw))
+	return db.tx(ctx, func(tx handle) error { return spendVerifiedToken(ctx, tx, vt, size) })
 }
 
 func TestATokenRedeemsOnceForItsSizeAndTime(t *testing.T) {
@@ -113,8 +116,9 @@ func TestATokenSpentInAWriteThatFailsIsntSpent(t *testing.T) {
 	db := openTestDB(t)
 	token := issue(t, db, CurrentTokenPeriod(), SmallToken)
 	refused := errors.New("refused")
+	vt := db.prepareToken(context.Background(), ParseToken(token))
 	err := db.tx(context.Background(), func(tx handle) error {
-		if err := spendToken(context.Background(), tx, ParseToken(token), SmallToken); err != nil {
+		if err := spendVerifiedToken(context.Background(), tx, vt, SmallToken); err != nil {
 			return err
 		}
 		return refused

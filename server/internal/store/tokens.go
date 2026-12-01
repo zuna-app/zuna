@@ -248,6 +248,9 @@ func (d *DB) prepareToken(ctx context.Context, t *Token) verifiedToken {
 	return verifiedToken{token: t, valid: entry.server.Redeems(t.Input, t.Output)}
 }
 
+// spendVerifiedToken redeems a token prepareToken checked as part of a write, in the same
+// transaction, so that a write refused costs nothing: one of the server's, of at least the
+// size asked for, from this period or the last, and never redeemed before.
 func spendVerifiedToken(ctx context.Context, tx handle, vt verifiedToken, size string) error {
 	if vt.err != nil {
 		return vt.err
@@ -255,35 +258,6 @@ func spendVerifiedToken(ctx context.Context, tx handle, vt verifiedToken, size s
 	current := CurrentTokenPeriod()
 	t := vt.token
 	if t == nil || !vt.valid || (t.Period != current && t.Period != current-1) || (size == LargeToken && t.Size != LargeToken) {
-		return ErrTokenInvalid
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO spent_tokens(period, size, input) VALUES(?, ?, ?) ON CONFLICT DO NOTHING`, t.Period, t.Size, t.Input)
-	if err != nil {
-		return err
-	}
-	if changed, _ := res.RowsAffected(); changed == 0 {
-		return ErrTokenSpent
-	}
-	return nil
-}
-
-// spendToken redeems a token as part of a write, in the same transaction, so that a
-// write refused costs nothing: one of the server's, of at least the size asked for,
-// from this period or the last, and never redeemed before.
-func spendToken(ctx context.Context, tx handle, t *Token, size string) error {
-	current := CurrentTokenPeriod()
-	if t == nil || (t.Period != current && t.Period != current-1) || (size == LargeToken && t.Size != LargeToken) {
-		return ErrTokenInvalid
-	}
-	var secret []byte
-	err := tx.QueryRowContext(ctx, `SELECT secret FROM token_keys WHERE period = ? AND size = ?`, t.Period, t.Size).Scan(&secret)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrTokenInvalid
-	}
-	if err != nil {
-		return err
-	}
-	if !tokens.Redeems(secret, t.Input, t.Output) {
 		return ErrTokenInvalid
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO spent_tokens(period, size, input) VALUES(?, ?, ?) ON CONFLICT DO NOTHING`, t.Period, t.Size, t.Input)
