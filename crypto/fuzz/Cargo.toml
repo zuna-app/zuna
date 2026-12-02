@@ -1,0 +1,75 @@
+# Fuzzing what the crypto core is handed by others, with cargo-fuzz on a nightly Rust
+# (`cargo fuzz run <target>` in `crypto`, README.md here). It's a crate of its own, so that
+# nothing of libFuzzer reaches the core or its lockfile.
+[package]
+name = "zuna-crypto-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+zuna-crypto = { path = ".." }
+# The server's half of a token, to make a whole answer to fuzz from, at the core's version.
+voprf = { version = "0.5", default-features = false, features = ["ristretto255-ciphersuite"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde_json = "1"
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "verify"
+path = "fuzz_targets/verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open"
+path = "fuzz_targets/open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tokens"
+path = "fuzz_targets/tokens.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls_commit"
+path = "fuzz_targets/mls_commit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls_welcome"
+path = "fuzz_targets/mls_welcome.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls_group_info"
+path = "fuzz_targets/mls_group_info.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls_key_package"
+path = "fuzz_targets/mls_key_package.rs"
+test = false
+doc = false
+bench = false

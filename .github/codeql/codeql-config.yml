@@ -38,6 +38,8 @@ paths-ignore:
   # The native app's checks and benchmarks that Cargo builds as examples.
   - apps/desktop/examples
   - apps/desktop/screenshare/examples
+  # The crypto core's fuzz targets, run by hand (crypto/fuzz/README.md).
+  - crypto/fuzz
   # LiveKit's crates as scripts/webrtc-sys.mjs patches them, and FFmpeg, which the Rust job
   # fetches so Cargo can read the app's workspace. They aren't Zuna's code.
   - apps/desktop/.deps
