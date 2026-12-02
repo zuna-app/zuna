@@ -257,7 +257,7 @@ struct CallBar: View {
                     .background(Theme.bg4, in: .circle)
             }
             .disabled(voice.serverMuted || voice.noMic)
-            .accessibilityLabel(voice.micOff ? t("voice.controls.unmute") : t("voice.controls.mute"))
+            .accessibilityLabel(voice.serverMuted ? voice.serverMutedText : voice.micOff ? t("voice.controls.unmute") : t("voice.controls.mute"))
             .accessibilityIdentifier(A11y.Voice.barMute)
             Button {
                 voice.leave()

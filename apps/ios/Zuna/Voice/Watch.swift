@@ -344,19 +344,25 @@ struct WatchStage: View {
                 .disabled(voice.deafened)
                 .accessibilityLabel(voice.watchMuted || voice.deafened ? t("voice.watch.unmute") : t("voice.watch.mute"))
             }
-            Menu {
-                Button(t("voice.watch.another"), systemImage: "link") {
-                    if voice.playYouTube { linking = true } else { asking = .another }
+            // Putting another on and stopping it for everyone are for whoever's role may watch together here.
+            let controls = voice.roomAllows(.voiceWatch)
+            if controls || watchingHere {
+                Menu {
+                    if controls {
+                        Button(t("voice.watch.another"), systemImage: "link") {
+                            if voice.playYouTube { linking = true } else { asking = .another }
+                        }
+                        Button(t("voice.watch.stopAll"), systemImage: "stop.fill", role: .destructive) { voice.watchStop() }
+                    }
+                    if watchingHere {
+                        Button(t("voice.watch.stopHere"), systemImage: "xmark") { voice.setWatching(false) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
-                Button(t("voice.watch.stopAll"), systemImage: "stop.fill", role: .destructive) { voice.watchStop() }
-                if watchingHere {
-                    Button(t("voice.watch.stopHere"), systemImage: "xmark") { voice.setWatching(false) }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+                .accessibilityLabel(t("voice.watch.options"))
+                .accessibilityIdentifier(A11y.Voice.watchMenu)
             }
-            .accessibilityLabel(t("voice.watch.options"))
-            .accessibilityIdentifier(A11y.Voice.watchMenu)
         }
         .foregroundStyle(Theme.text1)
         .padding(.horizontal, 12)

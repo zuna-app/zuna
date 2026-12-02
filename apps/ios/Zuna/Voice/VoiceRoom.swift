@@ -341,11 +341,18 @@ final class VoiceRoom {
         }
     }
 
-    /// An admin muted or unmuted this person, which takes the microphone away or lets it back.
+    /// Whether the media server lets this device publish a source now. When its role may publish
+    /// nothing at all, LiveKit says `canPublish` false with no sources, which is no source, not every one.
+    private func mayPublish(_ source: Track.Source) -> Bool {
+        let permissions = room.localParticipant.permissions
+        return Voice.mayPublish(canPublish: permissions.canPublish, sources: permissions.canPublishSources, source: source.rawValue)
+    }
+
+    /// An admin muted or unmuted this person, or their role may no longer speak here or may again,
+    /// which takes the microphone away or lets it back.
     fileprivate func permissionsChanged() async {
         guard joined else { return }
-        let allowed = room.localParticipant.permissions.canPublishSources
-        serverMuted = !allowed.isEmpty && !allowed.contains(Track.Source.microphone.rawValue)
+        serverMuted = !mayPublish(.microphone)
         if serverMuted, let publication = micPublication {
             micPublication = nil
             try? await room.localParticipant.unpublish(publication: publication)
@@ -605,8 +612,7 @@ final class VoiceRoom {
     private func whenAllowedToShare() async {
         let deadline = ContinuousClock.now + Self.shareAllowedWait
         while !closed, ContinuousClock.now < deadline {
-            let allowed = room.localParticipant.permissions.canPublishSources
-            if allowed.isEmpty || allowed.contains(Track.Source.screenShareVideo.rawValue) { return }
+            if mayPublish(.screenShareVideo) { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
     }

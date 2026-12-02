@@ -909,6 +909,8 @@ final class AppModel {
                     let (listed, joined) = try await (conversations, channels)
                     servers[serverId]?.conversations = listed
                     servers[serverId]?.channels = joined
+                    // What this person's role may do in the voice channel they're in may have changed.
+                    voice.channelsChanged(serverId: serverId)
                     if serverId == ServerEntry.telegram, servers[serverId] != nil { onTelegramChats?(listed) }
                 case .voice:
                     let members = try await session.getVoiceMembers()

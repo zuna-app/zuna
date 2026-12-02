@@ -570,7 +570,7 @@ private struct CallControls: View {
         HStack(spacing: spacing) {
             control(
                 voice.micOff ? "mic.slash.fill" : "mic.fill",
-                label: voice.serverMuted ? t("voice.controls.adminMuted") : voice.noMic ? t("voice.controls.noMic") : voice.micOff ? t("voice.controls.unmute") : t("voice.controls.mute"),
+                label: voice.serverMuted ? voice.serverMutedText : voice.noMic ? t("voice.controls.noMic") : voice.micOff ? t("voice.controls.unmute") : t("voice.controls.mute"),
                 off: voice.micOff,
                 size: size,
                 id: A11y.Voice.mute
@@ -579,9 +579,12 @@ private struct CallControls: View {
             control(voice.deafened ? "speaker.slash.fill" : "speaker.wave.2.fill", label: voice.deafened ? t("voice.controls.undeafen") : t("voice.controls.deafen"), off: voice.deafened, size: size, id: A11y.Voice.deafen) {
                 voice.toggleDeafen()
             }
-            control(voice.camera ? "video.fill" : "video.slash.fill", label: voice.camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn"), on: voice.camera, size: size, id: A11y.Voice.camera) {
+            // Off where this person's role may not show a camera in the voice channel, but always to turn off.
+            let mayCamera = voice.roomAllows(.voiceCamera)
+            control(voice.camera ? "video.fill" : "video.slash.fill", label: voice.camera ? t("voice.controls.cameraOff") : mayCamera ? t("voice.controls.cameraOn") : t("voice.controls.roleNoCamera"), on: voice.camera, size: size, id: A11y.Voice.camera) {
                 Task { await voice.toggleCamera() }
             }
+            .disabled(!voice.camera && !mayCamera)
             // The iPhone shares no screen into a Telegram call yet (docs/TELEGRAM_CALLS_PLAN.md, step 10).
             if voice.canShareScreen, !voice.isTelegram {
                 let sharing = voice.screen || voice.screenStarting
@@ -592,16 +595,19 @@ private struct CallControls: View {
                 .opacity(!sharing && voice.shareRefusal != nil ? 0.45 : 1)
                 .accessibilityHint(sharing ? "" : voice.shareRefusal ?? "")
             }
-            if hasSoundboard {
+            // Not where this person's role may not play sounds, or speak, as a sound is heard as their voice is.
+            if hasSoundboard, voice.soundsAllowed {
                 control("waveform", label: t("voice.soundboard.title"), size: size, id: A11y.Voice.soundboardButton) { soundboard = true }
             }
             // Watching together is Zuna's, which a Telegram call hasn't got.
+            // Whoever's role may not watch together here sees what's on, from the stage, and puts nothing on.
             if !voice.isTelegram {
-                control("play.rectangle", label: voice.watchAllowed ? (voice.watch == nil ? t("voice.watch.title") : t("voice.watch.another")) : t("voice.watch.off"), on: voice.watch != nil, size: size, id: A11y.Voice.watchButton) {
+                let mayWatch = voice.watchAllowed && voice.roomAllows(.voiceWatch)
+                control("play.rectangle", label: !voice.watchAllowed ? t("voice.watch.off") : !voice.roomAllows(.voiceWatch) ? t("errors.yourRoleCantWatch") : voice.watch == nil ? t("voice.watch.title") : t("voice.watch.another"), on: voice.watch != nil, size: size, id: A11y.Voice.watchButton) {
                     watchStep = voice.playYouTube ? .link : .consent
                 }
-                .disabled(!voice.watchAllowed)
-                .opacity(voice.watchAllowed ? 1 : 0.45)
+                .disabled(!mayWatch)
+                .opacity(mayWatch ? 1 : 0.45)
             }
             if CallOutput.hasReceiver {
                 output(size: size)

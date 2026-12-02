@@ -202,6 +202,52 @@ final class VoiceTests: XCTestCase {
         try carol.call("setVoiceState", [NSNull(), NSNull()])
     }
 
+    func testHoldsAVoiceChannelToWhatBobsRoleMayThere() throws {
+        let alice = try Peer("alice")
+        let tag = UUID().uuidString.prefix(4)
+        let made = { (name: String, refused: [String]) throws -> String in
+            try XCTUnwrap(try alice.call("createChannel", [["type": "voice", "name": "\(name) \(tag)", "permissions": ["member": ["allowed": [], "refused": refused]]]]) as? String)
+        }
+        // One Member may not come into, and one Member comes into to listen, without a microphone or a camera.
+        let closed = try made("Backstage", ["voice.join"])
+        defer { _ = try? alice.call("deleteChannel", [closed]) }
+        let quiet = try made("Listening", ["voice.speak", "voice.camera"])
+        defer { _ = try? alice.call("deleteChannel", [quiet]) }
+        try zuna.launch()
+        try zuna.signIn(as: "bob")
+        try zuna.waitForChats()
+        let control = zuna.control!, serverId = zuna.serverId
+        try waitFor("the phone to come into both channels' groups", timeout: 30) {
+            let data = try blocking { try JSONSerialization.data(withJSONObject: try await control.call("getChannels", server: serverId)) }
+            let channels = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+            return [closed, quiet].allSatisfy { id in
+                (channels.first { $0["id"] as? String == id }?["conversation"] as? [String: Any])?["ready"] as? Bool == true
+            }
+        }
+
+        // Kept out of one, with his role's word for it.
+        zuna.tab("Channels").tap()
+        let closedRow = zuna.element(A11y.Channels.row(closed))
+        XCTAssertTrue(closedRow.waitForExistence(timeout: 30))
+        closedRow.tap()
+        XCTAssertTrue(zuna.toast(startingWith: "Your role doesn't let you join this voice channel.").waitForExistence(timeout: 10))
+        XCTAssertFalse(zuna.element(A11y.Voice.stage).exists)
+        XCTAssertNil(try bobsPhone(alice))
+
+        // In the other, the microphone and the camera are his role's to hold.
+        zuna.element(A11y.Channels.row(quiet)).tap()
+        XCTAssertTrue(zuna.element(A11y.Voice.stage).waitForExistence(timeout: 10))
+        try waitFor("alice to see bob come in", timeout: 30) { try self.bobsPhone(alice)?["channelId"] as? String == quiet }
+        let mute = zuna.element(A11y.Voice.mute)
+        try waitFor("the microphone held by his role") { !mute.isEnabled && mute.label == "Your role doesn't let you speak here." }
+        let camera = zuna.element(A11y.Voice.camera)
+        XCTAssertFalse(camera.isEnabled)
+        XCTAssertEqual(camera.label, "Your role doesn't let you use the camera here.")
+        zuna.screenshot("95c-voice-role-holds")
+        zuna.element(A11y.Voice.leave).tap()
+        try waitFor("alice to see bob go") { try self.bobsPhone(alice) == nil }
+    }
+
     func testPlaysASoundFromTheSoundboardToEveryoneInTheChannel() throws {
         let alice = try Peer("alice")
         let carol = try Peer("carol")

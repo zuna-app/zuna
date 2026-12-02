@@ -120,8 +120,13 @@ final class VoiceModel {
     /// Muted by the person.
     private(set) var muted: Bool
     private(set) var deafened = false
-    /// Muted by an admin, which only an admin can undo.
-    private(set) var serverMuted = false
+    /// Muted for everyone by an admin, which only an admin can undo: their word alone, as the server's voice-state events say it.
+    private(set) var adminMuted = false
+    /// This person's role may not speak in the voice channel they're in, as its `may` says. Never in a call, which is everyone's.
+    private(set) var roleSilenced = false
+    /// The server keeps the microphone off: an admin's mute, or a role that may not speak here. The two are kept apart, as
+    /// an admin's word says nothing of the role's, and each changes by itself.
+    var serverMuted: Bool { adminMuted || roleSilenced }
     /// No microphone could be used, so this device can only listen.
     private(set) var noMic = false
     /// Who's being heard right now, by user.
@@ -373,6 +378,11 @@ final class VoiceModel {
             await answerTelegram(groupId: channelId, camera: camera, answered: answered)
             return
         }
+        // A voice channel this person's role may not come into: the server would refuse them its room.
+        if let channel = app?.servers[serverId]?.channels.first(where: { $0.id == channelId }), !Voice.roomAllows(channel, .voiceJoin) {
+            app?.toast(t("errors.yourRoleCantJoinVoice"), .error)
+            return
+        }
         let here = self.serverId == serverId && self.channelId == channelId && status != .idle
         // The server keeps only a person's latest device in voice, so coming in here ends it on another of theirs.
         // A call the system's screen answered is being come into already, with nowhere left to ask.
@@ -457,7 +467,8 @@ final class VoiceModel {
         telegramCamera = false
         callRang = false
         hangUp?.cancel()
-        serverMuted = false
+        adminMuted = false
+        roleSilenced = false
         noMic = false
         speaking = []
         videos = []
@@ -522,7 +533,10 @@ final class VoiceModel {
             self.room = room
             applyVolumes()
             noMic = !room.hasMic
-            serverMuted = room.serverMuted
+            roleSilenced = !roomAllows(.voiceSpeak)
+            // What the room was let in with folds the role's word in; the admin's alone is the voice-state's, once it's here.
+            let device = app.servers[serverId]?.me?.deviceId
+            adminMuted = device.flatMap { app.servers[serverId]?.voice[$0]?.serverMuted } ?? (room.serverMuted && !roleSilenced)
             if let problem = room.micProblem { app.toast(problem) }
             await room.setMuted(micOff)
             status = .connected
@@ -534,7 +548,7 @@ final class VoiceModel {
             if reconnects == 0 { sound(.selfJoin) }
             if cameraOnJoin, !camera {
                 cameraOnJoin = false
-                await toggleCamera()
+                if roomAllows(.voiceCamera) { await toggleCamera() }
             }
         } catch {
             guard mine == attempt else { return }
@@ -961,14 +975,32 @@ final class VoiceModel {
     }
 
     /// Being muted by an admin, or no longer, comes with the rest of what's said about this device.
+    /// The server says how this device is in the room. Its `serverMuted` is an admin's word alone, which says nothing of
+    /// a role that may not speak here: only a change of the admin's word is told, and only while the role may speak,
+    /// as otherwise it changes nothing the person hears or says.
     func memberChanged(serverId: String, _ member: VoiceMember) {
         guard self.serverId == serverId, channelId == member.channelId,
-              member.deviceId == app?.servers[serverId]?.me?.deviceId, member.serverMuted != serverMuted else { return }
-        serverMuted = member.serverMuted
+              member.deviceId == app?.servers[serverId]?.me?.deviceId, member.serverMuted != adminMuted else { return }
+        adminMuted = member.serverMuted
         Task { await room?.setMuted(micOff) }
         systemCall.setMuted(micOff)
+        guard !roleSilenced else { return }
         app?.toast(member.serverMuted ? t("voice.adminMuted") : t("voice.adminUnmuted"))
         sound(member.serverMuted ? .mute : .unmute)
+    }
+
+    /// The server's channels changed, and with them what this person's role may do in the voice channel they're in:
+    /// a role that may no longer speak there mutes them, and one that may again lets them speak, unless an admin's
+    /// mute holds. The media server takes the microphone away or gives it back by itself.
+    func channelsChanged(serverId: String) {
+        guard self.serverId == serverId, status != .idle, !isCall else { return }
+        let silenced = !roomAllows(.voiceSpeak)
+        guard silenced != roleSilenced else { return }
+        let before = micOff
+        roleSilenced = silenced
+        Task { await room?.setMuted(micOff) }
+        systemCall.setMuted(micOff)
+        if micOff != before { sound(micOff ? .mute : .unmute) }
     }
 
     /// This device is no longer on a server, so it can't be in any of its voice channels.
@@ -1036,6 +1068,10 @@ final class VoiceModel {
         }
         guard let room else { return }
         let on = !camera
+        if on, !roomAllows(.voiceCamera) {
+            app?.toast(t("voice.controls.roleNoCamera"), .error)
+            return
+        }
         if on, !(await Self.cameraAllowed()) {
             app?.toast(t("voice.camera.notAllowed"), .error)
             return
@@ -1051,6 +1087,26 @@ final class VoiceModel {
             app?.toast(t("voice.camera.none"), .error)
         }
     }
+
+    // MARK: What this person's role lets them do here
+
+    /// The voice channel this device is in, or nil in a call, which is everyone's.
+    private var voiceChannel: ChannelView? {
+        guard !isCall, let serverId, let channelId else { return nil }
+        return app?.servers[serverId]?.channels.first { $0.id == channelId }
+    }
+
+    /// Whether this person's role lets them do something in the room they're in: in a call, anything.
+    func roomAllows(_ permission: Permission) -> Bool {
+        Voice.roomAllows(voiceChannel, permission)
+    }
+
+    /// What the microphone's control says while the server keeps it off: the role's, or an admin's.
+    var serverMutedText: String { roleSilenced ? t("voice.controls.roleNoSpeak") : t("voice.controls.adminMuted") }
+
+    /// Whether the soundboard is offered: a sound is heard as someone's voice is, so in a voice channel it takes a role
+    /// that may play sounds and speak there. In a call anyone may.
+    var soundsAllowed: Bool { roomAllows(.voiceSounds) && roomAllows(.voiceSpeak) }
 
     // MARK: Sharing the screen
 
@@ -1206,7 +1262,7 @@ final class VoiceModel {
     var soundRefusal: String? {
         guard let serverId, let server = app?.servers[serverId] else { return nil }
         if !isCall, server.channels.first(where: { $0.id == channelId })?.sounds == false { return t("server.theSoundboardIsOffIn") }
-        if serverMuted { return t("server.anAdminMutedYouSo") }
+        if adminMuted { return t("server.anAdminMutedYouSo") }
         if deafened { return t("server.undeafenToPlaySounds") }
         // Without a microphone, someone can only listen, and so they're muted.
         if muted || noMic { return t("server.unmuteToPlaySounds") }
@@ -1259,7 +1315,8 @@ final class VoiceModel {
 
     /// Something this person did with the video, for everyone.
     func watchControl(_ change: WatchChange) {
-        guard let channelId, let session else { return }
+        // Whoever's role may not watch together here sees what's on, and changes nothing of it.
+        guard let channelId, let session, roomAllows(.voiceWatch) else { return }
         seekLater?.cancel()
         let send = { [weak self] in
             self?.seekSentAt = Date()
@@ -1287,7 +1344,7 @@ final class VoiceModel {
 
     /// Stops the video for everyone.
     func watchStop() {
-        guard let channelId, let session else { return }
+        guard let channelId, let session, roomAllows(.voiceWatch) else { return }
         Task { [weak self] in
             do {
                 try await session.watchStop(channelId)

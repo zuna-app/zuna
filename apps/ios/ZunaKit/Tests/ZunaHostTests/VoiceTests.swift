@@ -8,6 +8,38 @@ final class VoiceTests: XCTestCase {
     private let roomKey = Data((0..<32).map { UInt8($0) })
     private let device = "0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210"
 
+    private func voiceChannel(may: [String]) throws -> ChannelView {
+        let json: [String: Any] = [
+            "id": "c1", "type": "voice", "key": "group:c1", "name": "Lounge", "topic": "", "category": "", "bitrate": 0, "position": 0,
+            "userLimit": 0, "screenLimit": 0, "sounds": true, "watch": true, "restricted": false, "permissions": [:],
+            "may": may, "slowMode": 0, "unreadable": false, "conversation": NSNull(),
+        ]
+        return try JSONDecoder().decode(ChannelView.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    func testHoldsAVoiceChannelToTheRoleAndACallToNothing() throws {
+        let channel = try voiceChannel(may: ["channel.view", "voice.join", "voice.speak"])
+        XCTAssertTrue(Voice.roomAllows(channel, .voiceJoin))
+        XCTAssertTrue(Voice.roomAllows(channel, .voiceSpeak))
+        for refused: Permission in [.voiceCamera, .voiceSounds, .voiceWatch, .voiceScreen] {
+            XCTAssertFalse(Voice.roomAllows(channel, refused), refused.rawValue)
+        }
+        XCTAssertFalse(Voice.roomAllows(try voiceChannel(may: ["channel.view"]), .voiceJoin), "a role that sees it and may not come in")
+        // A call is everyone's.
+        XCTAssertTrue(Voice.roomAllows(nil, .voiceCamera))
+    }
+
+    func testPublishesNothingWhenTheMediaServerSaysSo() {
+        let microphone = 2, camera = 1
+        // An empty list with publishing allowed is any source.
+        XCTAssertTrue(Voice.mayPublish(canPublish: true, sources: [], source: microphone))
+        XCTAssertTrue(Voice.mayPublish(canPublish: true, sources: [camera, microphone], source: microphone))
+        XCTAssertFalse(Voice.mayPublish(canPublish: true, sources: [camera], source: microphone), "an admin's mute, or a role that may not speak")
+        // A role that may publish nothing has no list, which isn't every source.
+        XCTAssertFalse(Voice.mayPublish(canPublish: false, sources: [], source: microphone))
+        XCTAssertFalse(Voice.mayPublish(canPublish: false, sources: [microphone], source: microphone))
+    }
+
     func testDerivesSenderKeysLikeTheDesktop() {
         XCTAssertEqual(hex(Voice.senderKey(roomKey: roomKey, identity: device)), "9d7aad69aa4a4cddac863597155db1a6b4a8eb79b6b1c40244d5919d0ed3e5cc")
     }

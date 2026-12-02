@@ -10,6 +10,19 @@ public enum Voice {
     /// How many keys each sender's frames can be under at once, as LiveKit keeps them.
     public static let keyRing: Int32 = 16
 
+    /// Whether this person may do something in a room: in a voice channel what their role may there,
+    /// as the core says (its `may`), and in a call, which is everyone's, anything.
+    public static func roomAllows(_ channel: ChannelView?, _ permission: Permission) -> Bool {
+        channel?.may.contains(permission) ?? true
+    }
+
+    /// Whether the media server lets this device publish a source, as its permissions say: nothing at
+    /// all when it may publish nothing (`canPublish` false, whatever the list says), and otherwise
+    /// what its list of sources names, or anything when the list is empty.
+    public static func mayPublish(canPublish: Bool, sources: Set<Int>, source: Int) -> Bool {
+        canPublish && (sources.isEmpty || sources.contains(source))
+    }
+
     /// Who a device is in a room. It says nothing but IDs: names are in a profile only members can read.
     public static func identity(userId: String, deviceId: String) -> String { "\(userId).\(deviceId)" }
 
