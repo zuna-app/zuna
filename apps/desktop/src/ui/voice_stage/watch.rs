@@ -532,8 +532,10 @@ impl VoiceStage {
                 }))
                 .child(div().w(px(90.)).child(slider("watch-volume", volume, move |value, _, cx| slider_voice.update(cx, |voice, cx| voice.update_settings(|settings| (settings.watch_volume, settings.watch_muted) = (value, false), cx)), cx)));
         }
+        // Putting on another and stopping it are for whoever may control it: the rest only watch.
+        let controls = self.voice.read(cx).may_control_watch(cx);
         let another_state = state.clone();
-        bar = bar
+        bar = bar.when(controls, |bar| bar
             .child(button("watch-another", ButtonKind::Ghost, ButtonSize::Small, false, cx).child(t("voice.watch.another")).on_click(move |_, _, cx| {
                 let overlay = if another_state.read(cx).settings.play_youtube { Overlay::WatchLink } else { Overlay::WatchConsent { then_link: true } };
                 another_state.update(cx, |state, cx| state.set_overlay(Some(overlay), cx));
@@ -541,12 +543,12 @@ impl VoiceStage {
             .child({
                 let voice = voice.clone();
                 button("watch-stop", ButtonKind::Ghost, ButtonSize::Small, false, cx).child(icon("square", 13., theme.text1)).child(t("voice.watch.stop")).on_click(move |_, _, cx| voice.update(cx, |voice, cx| voice.watch_stop(cx)))
-            });
+            }));
         if watching {
             let voice = voice.clone();
             bar = bar.child(icon_button("watch-leave", "x", 16., true, false, cx).on_click(move |_, _, cx| voice.update(cx, |voice, cx| voice.set_watching(false, cx))));
         }
-        div().id("watch-stage").size_full().flex().flex_col().rounded(RADIUS_L).overflow_hidden().bg(gpui::black()).child(body).child(bar).into_any_element()
+        named_div("watch-stage").size_full().flex().flex_col().rounded(RADIUS_L).overflow_hidden().bg(gpui::black()).child(body).child(bar).into_any_element()
     }
 
     /// What's on, small, in the strip under something else that fills the stage.

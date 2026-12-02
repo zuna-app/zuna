@@ -69,7 +69,10 @@ impl VoiceStage {
                 .tip(label, Side::Top)
                 .child(icon(icon_name, 20., color))
         };
-        let mic_label = if server_muted { t("voice.controls.adminMuted") } else if no_mic { t("voice.controls.noMic") } else if mic_off { t("voice.controls.unmute") } else { t("voice.controls.mute") };
+        // Kept from speaking by the role, or by an admin, which says so in its own words.
+        let role_silences = voice.role_silences(cx);
+        let (may_camera, may_sounds, may_watch) = (voice.may_here("voice.camera", cx), voice.may_play_sounds(cx), voice.may_control_watch(cx));
+        let mic_label = crate::ui::voice::mic_label(server_muted, role_silences, no_mic, mic_off);
         let mic_color = if mic_off { theme.red } else if open { theme.green } else { theme.text1 };
         let (mute, deafen, cam, share, leave) = (self.voice.clone(), self.voice.clone(), self.voice.clone(), self.voice.clone(), self.voice.clone());
         let picker = self.state.clone();
@@ -91,7 +94,8 @@ impl VoiceStage {
         // and nothing Telegram's calls haven't: no soundboard, nothing watched together.
         let telegram = self.room.server_id == crate::voice::telegram::TELEGRAM;
         let can_share = voice.can_share();
-        bar = bar.child(control("camera-control", if camera { "camera" } else { "camera-off" }, if camera { theme.on_accent } else { theme.text1 }, if camera { theme.accent } else { theme.bg3 }, if camera { t("voice.controls.cameraOff").into() } else { t("voice.controls.cameraOn").into() }, false).on_click(move |_, _, cx| cam.update(cx, |voice, cx| voice.toggle_camera(cx))));
+        let (camera_label, camera_refused) = crate::ui::voice::camera_label(camera, may_camera);
+        bar = bar.child(control("camera-control", if camera { "camera" } else { "camera-off" }, if camera { theme.on_accent } else { theme.text1 }, if camera { theme.accent } else { theme.bg3 }, camera_label.into(), camera_refused).when(!camera_refused, |el| el.on_click(move |_, _, cx| cam.update(cx, |voice, cx| voice.toggle_camera(cx)))));
         if can_share {
             bar = bar.child(
                 control("share-control", if sharing { "monitor-off" } else { "monitor-up" }, if sharing { theme.on_accent } else { theme.text1 }, if sharing { theme.accent } else { theme.bg3 }, if sharing { t("voice.controls.stopSharing").into() } else { share_refusal.unwrap_or(t("voice.controls.shareScreen")).into() }, !sharing && share_refusal.is_some()).on_click(move |_, _, cx| {
@@ -103,8 +107,11 @@ impl VoiceStage {
                 }),
             );
         }
-        if !telegram {
+        // The soundboard, which takes speaking too, and watching together are for whoever's role may, in a voice channel.
+        if !telegram && may_sounds {
             bar = bar.child(crate::ui::soundboard::soundboard_button(&self.state, &self.voice, sounds, cx));
+        }
+        if !telegram && may_watch {
             // A video to watch together, from a link, once this device may contact YouTube.
             let (watch_on, allowed) = { let voice = self.voice.read(cx); (voice.watch.is_some(), voice.watch_allowed(cx)) };
             let watch_label = if !allowed { t("voice.watch.off") } else if watch_on { t("voice.watch.another") } else { t("voice.watch.title") };

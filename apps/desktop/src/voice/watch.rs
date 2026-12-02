@@ -113,6 +113,12 @@ impl Voice {
         self.call || self.state.read(cx).servers.get(server_id).and_then(|server| server.channels.iter().find(|channel| &channel.id == channel_id)).is_none_or(|channel| channel.watch)
     }
 
+    /// Whether this person may start and control what the room watches: anyone in a call, and in a
+    /// voice channel whoever's role may ("voice.watch"). Everyone sees what's on.
+    pub fn may_control_watch(&self, cx: &App) -> bool {
+        self.may_here("voice.watch", cx)
+    }
+
     /// Puts a YouTube video on for everyone in the room, from a link, and watches it here. `done`
     /// hears what went wrong, in words for the person, never before this returns, as the one
     /// asking may be in the middle of an update of its own.
@@ -121,6 +127,10 @@ impl Voice {
             cx.defer(move |cx| done(Err(t("errors.joinVoiceToWatch").into()), cx));
             return;
         };
+        if !self.may_control_watch(cx) {
+            cx.defer(move |cx| done(Err(t("errors.yourRoleCantWatch").into()), cx));
+            return;
+        }
         let core = self.core(cx);
         let start = core.call(Some(&server_id), "watchStart", vec![json!(channel_id), json!(url)]);
         cx.spawn(async move |this, cx| {
@@ -151,6 +161,11 @@ impl Voice {
     /// Something this person did with the video, for everyone: `playing`, `position` in ms, `rate`.
     pub fn watch_control(&mut self, change: Value, cx: &mut Context<Self>) {
         let (Some(server_id), Some(channel_id)) = (self.server_id.clone(), self.channel_id.clone()) else { return };
+        // What someone whose role may not control it does in the player changes nothing for the
+        // room, and the player is put back in step with it.
+        if !self.may_control_watch(cx) {
+            return;
+        }
         self.seek_later = None;
         // Someone dragging the seek bar sends where they stopped, a few times a second.
         let only_seek = change.get("position").is_some() && change.get("playing").is_none() && change.get("rate").is_none();
@@ -175,6 +190,9 @@ impl Voice {
     /// Stops the video for everyone.
     pub fn watch_stop(&mut self, cx: &mut Context<Self>) {
         let (Some(server_id), Some(channel_id)) = (self.server_id.clone(), self.channel_id.clone()) else { return };
+        if !self.may_control_watch(cx) {
+            return;
+        }
         let call = self.core(cx).call(Some(&server_id), "watchStop", vec![json!(channel_id)]);
         cx.spawn(async move |this, cx| {
             if let Err(error) = call.await {

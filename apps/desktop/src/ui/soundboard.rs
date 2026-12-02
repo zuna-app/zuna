@@ -34,8 +34,7 @@ pub fn soundboard_button(state: &Entity<AppState>, voice_entity: &Entity<Voice>,
     let theme = theme(cx);
     let open = voice_entity.read(cx).soundboard_open;
     let toggle = voice_entity.clone();
-    let mut button = div()
-        .id("soundboard-control")
+    let mut button = named_div("soundboard-control")
         .relative()
         .size(px(44.))
         .flex_none()

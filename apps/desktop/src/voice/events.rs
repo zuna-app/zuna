@@ -133,10 +133,11 @@ impl Voice {
             return;
         }
         let device = self.state.read(cx).servers.get(server_id).and_then(|server| server.me.as_ref()).map(|me| me.device_id.clone()).unwrap_or_default();
-        if member.device_id != device || member.server_muted == self.server_muted {
+        if member.device_id != device || member.server_muted == self.admin_muted {
             return;
         }
-        self.server_muted = member.server_muted;
+        self.admin_muted = member.server_muted;
+        self.server_muted = self.admin_muted || self.role_silences(cx);
         self.apply_mute(cx);
         self.toast(if member.server_muted { t("voice.adminMuted") } else { t("voice.adminUnmuted") }, ToastKind::Info, cx);
         self.sound(if member.server_muted { VoiceSound::Mute } else { VoiceSound::Unmute });

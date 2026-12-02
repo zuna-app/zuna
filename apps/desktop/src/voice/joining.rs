@@ -11,6 +11,9 @@ impl Voice {
             self.answer_telegram(channel_id, how.camera, cx);
             return;
         }
+        if !self.may_join(&server_id, &channel_id, cx) {
+            return;
+        }
         // The server keeps only a person's latest device in voice, so coming in here ends it on another of theirs.
         let from = if self.is_in(&server_id, &channel_id) { None } else { self.state.read(cx).servers.get(&server_id).and_then(elsewhere).map(str::to_string) };
         match from {
@@ -19,12 +22,25 @@ impl Voice {
         }
     }
 
+    /// Whether this person's role lets them come into a voice channel ("voice.join"), saying so if
+    /// not. A call is everyone's in it.
+    fn may_join(&self, server_id: &str, channel_id: &str, cx: &mut Context<Self>) -> bool {
+        let may = self.state.read(cx).servers.get(server_id).and_then(|server| server.channels.iter().find(|channel| channel.id == channel_id)).is_none_or(|channel| channel.may("voice.join"));
+        if !may {
+            self.toast(t("errors.yourRoleCantJoinVoice"), ToastKind::Error, cx);
+        }
+        may
+    }
+
     fn is_in(&self, server_id: &str, channel_id: &str) -> bool {
         self.server_id.as_deref() == Some(server_id) && self.channel_id.as_deref() == Some(channel_id) && self.status != VoiceStatus::Idle
     }
 
     /// Comes into a voice channel or a call, whatever that ends on another of this person's devices.
     pub fn come_in(&mut self, server_id: String, channel_id: String, return_to: Option<Option<String>>, how: JoinHow, cx: &mut Context<Self>) {
+        if !self.may_join(&server_id, &channel_id, cx) {
+            return;
+        }
         if let Some(key) = how.open.clone() {
             self.state.update(cx, |state, cx| {
                 if state.active_server.as_deref() == Some(server_id.as_str()) {
@@ -151,7 +167,9 @@ impl Voice {
                     self.toast(tr!("voice.mic.problemCanListen", problem = problem), ToastKind::Info, cx);
                 }
                 self.no_mic = self.mic.is_none();
+                // The core says this device is muted when an admin muted it or its role may not speak here.
                 self.server_muted = server_muted;
+                self.admin_muted = server_muted && !self.role_silences(cx);
                 if let Some(source) = self.mic_source.clone() {
                     let muted = self.mic_off();
                     let publishing = room.clone();
@@ -291,9 +309,18 @@ impl Voice {
         cx.notify();
     }
 
-    /// An admin muted or unmuted this person, which takes the microphone away or lets it back.
+    /// An admin muted or unmuted this person, or their role changed what they may do here, which
+    /// takes the microphone or the camera away or lets the microphone back.
     pub(super) fn on_permissions(&mut self, cx: &mut Context<Self>) {
         let Some(room) = self.room.clone() else { return };
+        if self.camera && !room.may_publish(room::CAMERA_SOURCE) {
+            self.camera = false;
+            let (camera_room, device) = (room.clone(), self.settings.camera_device.clone());
+            crate::host::tokio().spawn(async move { camera_room.set_camera(false, &device).await.ok() });
+            self.announce(cx);
+            self.sync_videos(cx);
+        }
+        self.settle_mute(cx);
         let muted = !room.may_publish(room::MICROPHONE_SOURCE);
         room.server_muted.store(muted, std::sync::atomic::Ordering::Relaxed);
         if muted {

@@ -112,8 +112,11 @@ pub struct Voice {
     /// Muted by the person.
     pub muted: bool,
     pub deafened: bool,
-    /// Muted by an admin, which only an admin can undo.
+    /// Kept from speaking here: muted by an admin, which only an admin can undo, or by a role that
+    /// may not speak in this voice channel. The media server takes no microphone from it either way.
     pub server_muted: bool,
+    /// Muted by an admin, as the server says of this device.
+    pub admin_muted: bool,
     /// No microphone could be used, so this device can only listen.
     pub no_mic: bool,
     /// Sound is going out from this device right now.
@@ -220,6 +223,7 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> Entity<Voice> {
         muted: settings.start_muted,
         deafened: false,
         server_muted: false,
+        admin_muted: false,
         no_mic: false,
         open: false,
         key_held: false,
@@ -278,6 +282,16 @@ pub fn init(state: &Entity<AppState>, cx: &mut App) -> Entity<Voice> {
     });
     cx.set_global(GlobalVoice(voice.clone()));
     awake::start(&voice, cx);
+    // What this person's role lets them do in the voice channel they're in can change while they're in it.
+    {
+        let voice = voice.downgrade();
+        cx.observe(state, move |_, cx| {
+            if let Some(voice) = voice.upgrade() {
+                voice.update(cx, |voice, cx| voice.settle_mute(cx));
+            }
+        })
+        .detach();
+    }
     // The window a video watched together plays in on Linux follows whatever changes here.
     #[cfg(target_os = "linux")]
     cx.observe(&voice, |voice, cx| voice.update(cx, |voice, cx| voice.keep_watch_window(cx))).detach();
@@ -332,6 +346,14 @@ pub fn open_channel(state: &Entity<AppState>, channel: &ChannelView, _window: &m
         state.update(cx, |state, cx| {
             state.select_conversation(Some(key), cx);
             state.toast(t("channels.noMediaServerJoin"), ToastKind::Info, cx);
+        });
+        return;
+    }
+    // Coming in is for whoever's role may: they're told so, and see the channel.
+    if !channel.may("voice.join") {
+        state.update(cx, |state, cx| {
+            state.select_conversation(Some(key), cx);
+            state.toast(t("errors.yourRoleCantJoinVoice"), ToastKind::Error, cx);
         });
         return;
     }
@@ -391,6 +413,42 @@ pub fn can_call(conversation: &ConversationView, self_id: &str, peer_banned: boo
 }
 
 impl Voice {
+    /// Whether this person's role lets them do something in the voice channel this device is in,
+    /// as the core says ("voice.speak", "voice.camera", "voice.sounds", "voice.watch"). A call,
+    /// and a Telegram one, is everyone's.
+    pub fn may_here(&self, permission: &str, cx: &App) -> bool {
+        if self.call {
+            return true;
+        }
+        let (Some(server_id), Some(channel_id)) = (&self.server_id, &self.channel_id) else { return true };
+        self.state.read(cx).servers.get(server_id).and_then(|server| server.channels.iter().find(|channel| &channel.id == channel_id)).is_none_or(|channel| channel.may(permission))
+    }
+
+    /// Whether this person's role lets them play the soundboard in the voice channel this device is
+    /// in: a sound is heard as their voice is, so it takes speaking there too.
+    pub fn may_play_sounds(&self, cx: &App) -> bool {
+        self.may_here("voice.sounds", cx) && self.may_here("voice.speak", cx)
+    }
+
+    /// Whether this person's role keeps them from speaking in the voice channel this device is in.
+    pub fn role_silences(&self, cx: &App) -> bool {
+        !self.may_here("voice.speak", cx)
+    }
+
+    /// Keeps whether this device may speak in step with an admin's mute and this person's role
+    /// there, which changes with the channel's permissions or their role while they're in.
+    pub fn settle_mute(&mut self, cx: &mut Context<Self>) {
+        if self.status == VoiceStatus::Idle {
+            return;
+        }
+        let muted = self.admin_muted || self.role_silences(cx);
+        if muted != self.server_muted {
+            self.server_muted = muted;
+            self.apply_mute(cx);
+            cx.notify();
+        }
+    }
+
     /// Whether this person is being heard from this device, for how they're drawn.
     pub fn self_speaking(&self) -> bool {
         self.open && !self.muted && !self.deafened && !self.server_muted && !self.no_mic
@@ -526,6 +584,7 @@ impl Voice {
         self.channel_id = None;
         self.call = false;
         self.server_muted = false;
+        self.admin_muted = false;
         self.no_mic = false;
         self.open = false;
         self.key_held = false;

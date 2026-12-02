@@ -41,6 +41,10 @@ impl Voice {
         }
         let Some(room) = self.room.clone() else { return };
         let on = !self.camera;
+        // Turned on only where this person's role may use it, as the media server takes no camera otherwise.
+        if on && !self.may_here("voice.camera", cx) {
+            return;
+        }
         let device = self.settings.camera_device.clone();
         cx.spawn(async move |this, cx| {
             let result = crate::host::tokio().spawn(async move { room.set_camera(on, &device).await }).await.unwrap_or_else(|_| Err(t("voice.camera.none").into()));
@@ -143,6 +147,9 @@ impl Voice {
     /// Plays a sound from the soundboard to everyone in the voice channel or call, here too.
     pub fn play_sound(&mut self, sound_id: String, cx: &mut Context<Self>) {
         let (Some(server_id), Some(channel_id)) = (self.server_id.clone(), self.channel_id.clone()) else { return };
+        if !self.may_play_sounds(cx) {
+            return;
+        }
         let self_id = self.state.read(cx).servers.get(&server_id).map(|server| server.self_id().to_string()).unwrap_or_default();
         let call = self.core(cx).call(Some(&server_id), "playSound", vec![json!(channel_id), json!(sound_id)]);
         cx.spawn(async move |this, cx| {

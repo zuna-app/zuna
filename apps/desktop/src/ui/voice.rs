@@ -36,6 +36,34 @@ fn quality_icon(voice: &Voice, cx: &App) -> AnyElement {
     div().id("voice-quality").flex().tip(text, Side::Top).child(icon(name, 14., color)).into_any_element()
 }
 
+/// What the microphone's button says: why it can't be used, by the role or an admin, or with no
+/// microphone where that's said, or what pressing it does.
+pub(crate) fn mic_label(server_muted: bool, role_silences: bool, no_mic: bool, mic_off: bool) -> &'static str {
+    if server_muted && role_silences {
+        t("voice.controls.roleNoSpeak")
+    } else if server_muted {
+        t("voice.controls.adminMuted")
+    } else if no_mic {
+        t("voice.controls.noMic")
+    } else if mic_off {
+        t("voice.controls.unmute")
+    } else {
+        t("voice.controls.mute")
+    }
+}
+
+/// What the camera's button says, and whether it's refused: a role that may not use it here
+/// can't turn it on, and one already on can always go off.
+pub(crate) fn camera_label(camera: bool, may_camera: bool) -> (&'static str, bool) {
+    if camera {
+        (t("voice.controls.cameraOff"), false)
+    } else if !may_camera {
+        (t("voice.controls.roleNoCamera"), true)
+    } else {
+        (t("voice.controls.cameraOn"), false)
+    }
+}
+
 /// Stays at the bottom of the sidebar while in a voice channel or a call, wherever else the person is.
 pub fn voice_panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx: &mut App) -> Option<AnyElement> {
     let theme = theme(cx);
@@ -65,7 +93,12 @@ pub fn voice_panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx: &
     };
     let where_text = if voice.call { conversation.as_ref().map(|item| item.title.clone()).unwrap_or_else(|| t("voice.panel.call").into()) } else { channel.as_ref().map(|item| item.name.clone()).unwrap_or_else(|| t("voice.panel.voiceChannel").into()) };
     let status_color = if voice.status == VoiceStatus::Connected { theme.green } else { theme.amber };
-    let self_line = if voice.server_muted {
+    // Kept from speaking by the role, or by an admin, which says so in its own words.
+    let role_silences = voice.role_silences(cx);
+    let may_camera = voice.may_here("voice.camera", cx);
+    let self_line = if voice.server_muted && role_silences {
+        t("voice.controls.roleNoSpeak").to_string()
+    } else if voice.server_muted {
         t("voice.panel.adminMuted").to_string()
     } else if voice.no_mic {
         t("voice.controls.noMic").to_string()
@@ -176,7 +209,10 @@ pub fn voice_panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx: &
                 div()
                     .flex()
                     .gap(px(6.))
-                    .child(action("voice-camera", camera, if camera { "camera" } else { "camera-off" }, if camera { t("voice.controls.cameraOff").into() } else { t("voice.controls.cameraOn").into() }, false).on_click(move |_, _, cx| voice_for_camera.update(cx, |voice, cx| voice.toggle_camera(cx))))
+                    .child({
+                        let (label, refused) = camera_label(camera, may_camera);
+                        action("voice-camera", camera, if camera { "camera" } else { "camera-off" }, label.into(), refused).when(!refused, |el| el.on_click(move |_, _, cx| voice_for_camera.update(cx, |voice, cx| voice.toggle_camera(cx))))
+                    })
                     .when(can_share, |el| {
                         el.child(
                             action("voice-share", sharing, if sharing { "monitor-off" } else { "monitor-up" }, if sharing { t("voice.controls.stopSharing").into() } else { share_refusal.unwrap_or(t("voice.controls.shareScreen")).to_string() }, !sharing && share_refusal.is_some()).on_click(move |_, _, cx| {
@@ -205,7 +241,7 @@ pub fn voice_panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx: &
                             .child(div().one_line().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.text1).child(me.map(|me| me.display_name).unwrap_or_else(|| t("common.you").into())))
                             .child(div().one_line().text_size(px(11.5)).text_color(theme.text3).child(self_line)),
                     )
-                    .child(small_toggle("voice-mute", if mic_off { "mic-off" } else { "mic" }, if mic_off { Some(theme.red) } else if speaking { Some(theme.green) } else { None }, if server_muted { t("voice.controls.adminMuted") } else if mic_off { t("voice.controls.unmute") } else { t("voice.controls.mute") }, server_muted || no_mic, cx).on_click(move |_, _, cx| voice_for_mute.update(cx, |voice, cx| voice.toggle_mute(cx))))
+                    .child(small_toggle("voice-mute", if mic_off { "mic-off" } else { "mic" }, if mic_off { Some(theme.red) } else if speaking { Some(theme.green) } else { None }, mic_label(server_muted, role_silences, false, mic_off), server_muted || no_mic, cx).on_click(move |_, _, cx| voice_for_mute.update(cx, |voice, cx| voice.toggle_mute(cx))))
                     .child(small_toggle("voice-deafen", if deafened { "headphone-off" } else { "headphones" }, deafened.then_some(theme.red), if deafened { t("voice.controls.undeafen") } else { t("voice.controls.deafen") }, false, cx).on_click(move |_, _, cx| voice_for_deafen.update(cx, |voice, cx| voice.toggle_deafen(cx))))
                     .child(small_toggle("voice-settings", "settings", None, t("voice.controls.settings"), false, cx).on_click(move |_, _, cx| settings_state.update(cx, |state, cx| state.set_overlay(Some(Overlay::Settings { section: Some("voice".into()) }), cx)))),
             )

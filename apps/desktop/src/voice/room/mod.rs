@@ -41,6 +41,14 @@ const NEW_KEY_SEND_DELAY: Duration = Duration::from_millis(1500);
 /// How many keys each sender's frames can be under at once, as LiveKit keeps them (VOICE_KEY_RING).
 const KEY_RING: i32 = 16;
 /// The microphone and a share, in how LiveKit's protocol numbers what can be published.
+/// Whether LiveKit's permission lets a source be published: nothing at all when it may publish
+/// nothing, as for a role that may neither speak, share nor use the camera, and otherwise any
+/// source when it names none, or the ones it names.
+pub fn publishes(can_publish: bool, sources: &[i32], source: i32) -> bool {
+    can_publish && (sources.is_empty() || sources.contains(&source))
+}
+
+pub const CAMERA_SOURCE: i32 = 1;
 pub const MICROPHONE_SOURCE: i32 = 2;
 pub const SCREEN_SOURCE: i32 = 3;
 pub const SCREEN_SOUND_SOURCE: i32 = 4;
@@ -346,8 +354,7 @@ impl VoiceRoom {
 
     /// Whether this device may publish a source, as the media server says.
     pub fn may_publish(&self, source: i32) -> bool {
-        let allowed = self.room.local_participant().permission().map(|permission| permission.can_publish_sources).unwrap_or_default();
-        allowed.is_empty() || allowed.contains(&source)
+        self.room.local_participant().permission().is_none_or(|permission| publishes(permission.can_publish, &permission.can_publish_sources, source))
     }
 
     // --- Keys ---

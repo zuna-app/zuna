@@ -276,3 +276,129 @@ fn the_stages_videos_their_menus_focus_and_full_screen(cx: &mut TestAppContext) 
     set(&app, cx, |voice| voice.focus = None);
     set(&app, cx, |voice| voice.videos.clear());
 }
+
+/// What the fixtures' Member may do in a channel, but one permission.
+fn member_without(permission: &str) -> Vec<&'static str> {
+    MEMBER_CHANNEL_MAY.iter().copied().filter(|held| *held != permission).collect()
+}
+
+/// The app as a member sees it, whose role may do what `may` says in the Lounge.
+fn as_member(cx: &mut TestAppContext, name: &str, may: Vec<&str>) -> App {
+    let mut world = World::new(name);
+    world.server["getCalls"] = json!([]);
+    world.server["getSelf"]["role"] = json!("member");
+    world.server["getSelf"]["may"] = json!(MEMBER_MAY);
+    world.server["getChannels"][2]["may"] = json!(may);
+    let app = App::open(cx, &world);
+    crate::ui::motion::set_reduced(true);
+    app.update(cx, |state, cx| {
+        state.settings.reduce_motion = true;
+        state.select_server(SERVER, cx);
+    });
+    app
+}
+
+#[gpui::test]
+fn a_role_that_may_not_join_a_voice_channel_is_told_so(cx: &mut TestAppContext) {
+    let app = as_member(cx, "stage-no-join", member_without("voice.join"));
+    let lounge = app.read(cx, |state| state.servers[SERVER].channels.iter().find(|channel| channel.id == LOUNGE).cloned()).unwrap();
+    app.window.update(cx, |_, window, cx| crate::voice::open_channel(&app.state, &lounge, window, cx)).unwrap();
+    app.run(cx);
+    assert!(app.toasts(cx).contains(&"Your role doesn't let you join this voice channel.".to_string()));
+    assert_eq!(cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).status), VoiceStatus::Idle, "nothing started joining");
+    assert!(app.calls_of("voiceAccess").is_empty());
+    assert_eq!(app.read(cx, |state| state.servers[SERVER].active_key.clone()), Some(format!("group:{LOUNGE}")), "the channel shows");
+    // From anywhere else that joins too, as a plugin's request does.
+    voice(cx).update(cx, |voice, cx| voice.join(SERVER.into(), LOUNGE.into(), None, crate::voice::JoinHow::default(), cx));
+    app.run(cx);
+    assert_eq!(cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).status), VoiceStatus::Idle);
+    assert!(app.calls_of("voiceAccess").is_empty());
+}
+
+#[gpui::test]
+fn a_role_that_may_not_speak_is_told_why_and_stays_muted(cx: &mut TestAppContext) {
+    let app = as_member(cx, "stage-no-speak", member_without("voice.speak"));
+    join(&app, cx, LOUNGE, false);
+    app.update(cx, |state, cx| state.select_conversation(Some(format!("group:{LOUNGE}")), cx));
+    // As the core's access says once joined: kept from speaking, by the role and no admin.
+    voice(cx).update(cx, |voice, cx| {
+        voice.server_muted = true;
+        voice.admin_muted = false;
+        cx.notify();
+    });
+    app.run(cx);
+    let (silenced, muted) = cx.read(|cx| {
+        let voice = crate::voice::get(cx).unwrap().read(cx);
+        (voice.role_silences(cx), voice.server_muted)
+    });
+    assert!(silenced && muted, "the state keeps it muted while the role says so");
+    assert_eq!(crate::ui::voice::mic_label(muted, silenced, false, true), "Your role doesn't let you speak here.");
+    assert_eq!(crate::ui::voice::mic_label(true, false, false, true), "An admin muted you", "an admin's mute says so in its own words");
+    voice(cx).update(cx, |voice, cx| voice.toggle_mute(cx));
+    assert!(cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).server_muted), "the button does nothing");
+    // An admin's word on it changes nothing while the role keeps them from speaking.
+    app.event(cx, json!({ "type": "voice", "serverId": SERVER, "member": { "channelId": LOUNGE, "userId": ME, "deviceId": "d-1", "serverMuted": false, "since": NOW } }));
+    assert!(cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).server_muted));
+    // Given back with the role, they may speak again.
+    app.update(cx, |state, cx| {
+        state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == LOUNGE).unwrap().may.push("voice.speak".into());
+        cx.notify();
+    });
+    assert!(!cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).server_muted));
+}
+
+#[gpui::test]
+fn a_role_that_may_not_use_the_camera_sounds_or_control_watching(cx: &mut TestAppContext) {
+    // First as a member who may do all of it there.
+    let app = as_member(cx, "stage-no-media", MEMBER_CHANNEL_MAY.to_vec());
+    join(&app, cx, LOUNGE, false);
+    app.update(cx, |state, cx| state.select_conversation(Some(format!("group:{LOUNGE}")), cx));
+    assert!(app.drawn(cx, "camera-control") && app.drawn(cx, "soundboard-control") && app.drawn(cx, "watch-control"));
+    assert_eq!(crate::ui::voice::camera_label(false, true), ("Turn on camera", false));
+    let video = WatchView {
+        session: "w1".into(),
+        video: WatchVideoView { id: "dQw4w9WgXcQ".into(), started_by: BOB.into(), title: "A video".into(), author: "Someone".into(), image: None },
+        playing: true,
+        position: 42_000.,
+        at: NOW,
+        rate: 1.,
+        changed_by: BOB.into(),
+    };
+    set(&app, cx, |voice| {
+        voice.watch = Some(video.clone());
+        voice.focus = Some(crate::voice::watch::WATCH_FOCUS.into());
+    });
+    assert!(app.drawn(cx, "watch-stage") && app.drawn(cx, "watch-another") && app.drawn(cx, "watch-stop"));
+    // Then without the camera, the soundboard or controlling what's watched.
+    app.update(cx, |state, cx| {
+        let lounge = state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == LOUNGE).unwrap();
+        lounge.may.retain(|held| !matches!(held.as_str(), "voice.camera" | "voice.sounds" | "voice.watch"));
+        cx.notify();
+    });
+    assert!(app.drawn(cx, "camera-control"), "the camera is there, refused");
+    assert_eq!(crate::ui::voice::camera_label(false, false), ("Your role doesn't let you use the camera here.", true));
+    assert_eq!(crate::ui::voice::camera_label(true, false).1, false, "one already on can go off");
+    assert!(!cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).may_here("voice.camera", cx)));
+    assert!(!app.drawn(cx, "soundboard-control") && !app.drawn(cx, "watch-control"));
+    assert!(app.drawn(cx, "watch-stage"), "what's on still shows");
+    assert!(!app.drawn(cx, "watch-another") && !app.drawn(cx, "watch-stop"));
+    // A sound is heard as a voice is: the soundboard takes speaking too.
+    app.update(cx, |state, cx| {
+        let lounge = state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == LOUNGE).unwrap();
+        lounge.may.push("voice.sounds".into());
+        lounge.may.retain(|held| held != "voice.speak");
+        cx.notify();
+    });
+    assert!(!app.drawn(cx, "soundboard-control"), "sounds without speaking aren't played");
+    // What they do in the player, and asking for sounds, goes nowhere.
+    voice(cx).update(cx, |voice, cx| {
+        voice.watch_control(json!({ "playing": false }), cx);
+        voice.watch_stop(cx);
+        voice.play_sound("s1".into(), cx);
+    });
+    app.run(cx);
+    assert!(app.calls_of("watchControl").is_empty() && app.calls_of("watchStop").is_empty() && app.calls_of("playSound").is_empty());
+    // A call is everyone's.
+    join(&app, cx, GROUP, true);
+    assert!(cx.read(|cx| crate::voice::get(cx).unwrap().read(cx).may_here("voice.watch", cx)));
+}

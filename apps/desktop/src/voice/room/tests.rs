@@ -122,3 +122,16 @@ fn a_picture_sent_turned_is_turned_upright() {
     let back = super::upright(width, height, large.clone(), VideoRotation::VideoRotation90);
     assert_eq!(super::upright(back.0, back.1, back.2, VideoRotation::VideoRotation270), (width, height, large));
 }
+
+#[test]
+fn a_role_that_may_publish_nothing_publishes_nothing() {
+    use super::{CAMERA_SOURCE, MICROPHONE_SOURCE, SCREEN_SOURCE, publishes};
+    // Sources named: those alone, as an admin's mute leaves everything but the microphone.
+    assert!(publishes(true, &[CAMERA_SOURCE, SCREEN_SOURCE], CAMERA_SOURCE));
+    assert!(!publishes(true, &[CAMERA_SOURCE, SCREEN_SOURCE], MICROPHONE_SOURCE));
+    // None named: any.
+    assert!(publishes(true, &[], MICROPHONE_SOURCE));
+    // A role that may publish nothing: none, though its list is empty.
+    assert!(!publishes(false, &[], MICROPHONE_SOURCE));
+    assert!(!publishes(false, &[], CAMERA_SOURCE));
+}
