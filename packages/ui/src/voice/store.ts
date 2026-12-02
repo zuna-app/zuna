@@ -181,6 +181,14 @@ let attempt = 0;
 let reconnects = 0;
 /** What was open before coming into a voice channel. */
 let openBefore: string | null = null;
+/** Whether an admin has muted this person, by the server's word, apart from a role that may not speak. */
+let adminMuted = false;
+
+/** Whether this person's role may not speak in a voice channel, which mutes them as an admin's mute does. Never in a call. */
+const roleMuted = (serverId: string, channelId: string): boolean => {
+  const channel = useApp.getState().servers[serverId]?.channels.find((item) => item.id === channelId);
+  return !!channel && !channel.may.includes("voice.speak");
+};
 /** This device still has to say it's starting the call it's in, which rings everyone else. */
 let ringOnAnnounce = false;
 /** The call this device is in has rung someone, so that nobody being rung any more means something. */
@@ -368,6 +376,7 @@ export const useVoice = create<VoiceState>((set, get) => {
       const noMic = !joined.hasMic;
       if (joined.micProblem) app.toast(t("voice.mic.problemCanListen", { problem: joined.micProblem }), "info");
       await joined.setMuted(muted || deafened || noMic);
+      adminMuted = joined.serverMuted && !roleMuted(serverId, channelId);
       set({ status: "connected", noMic, serverMuted: joined.serverMuted });
       joined.onBrowserShareEnded(() => {
         if (current()) syncVideos();
@@ -512,16 +521,36 @@ export const useVoice = create<VoiceState>((set, get) => {
     if (get().serverId !== serverId || get().channelId !== channelId) return;
     void playHere(serverId, soundId, userId).catch((error) => console.warn("[zuna] playing a sound", error));
   };
-  /** Being muted by an admin, or no longer, comes with the rest of what's said about this device. */
+  /**
+   * Being muted by an admin, or no longer, comes with the rest of what's said about this device. A role
+   * that may not speak keeps someone muted whatever the admin's word, and only the admin's word is said.
+   */
   voiceHooks.onMember = (serverId, member) => {
     if (get().serverId !== serverId || get().channelId !== member.channelId) return;
     const self = useApp.getState().servers[serverId]?.self;
-    if (member.deviceId !== self?.deviceId || member.serverMuted === get().serverMuted) return;
-    set({ serverMuted: member.serverMuted });
-    void room?.setMuted(micShut(get()));
+    if (member.deviceId !== self?.deviceId) return;
+    const said = member.serverMuted !== adminMuted;
+    adminMuted = member.serverMuted;
+    const muted = adminMuted || roleMuted(serverId, member.channelId);
+    if (muted !== get().serverMuted) {
+      set({ serverMuted: muted });
+      void room?.setMuted(micShut(get()));
+    }
+    if (!said) return;
     useApp.getState().toast(member.serverMuted ? t("voice.adminMuted") : t("voice.adminUnmuted"), "info");
     sound(member.serverMuted ? "mute" : "unmute");
   };
+
+  // A role's say on speaking can change while someone's in: it mutes or lets them speak, and an admin's mute stays.
+  useApp.subscribe(() => {
+    const { serverId, channelId, status, serverMuted } = get();
+    if (!serverId || !channelId || status !== "connected") return;
+    const muted = adminMuted || roleMuted(serverId, channelId);
+    if (muted === serverMuted) return;
+    set({ serverMuted: muted });
+    void room?.setMuted(micShut(get()));
+    announce();
+  });
 
   const applyMute = () => {
     void room?.setMuted(micShut(get()));

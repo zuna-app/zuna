@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n";
 import { keyName } from "@/voice/settings";
 import { conversationOfGroup, useApp } from "@/state/store";
 import { micShut, selfIsSpeaking, useVoice } from "@/voice/store";
-import { CameraToggle, ScreenToggle } from "./MediaToggles";
+import { CameraToggle, ScreenToggle, useRoomMay } from "./MediaToggles";
 
 function QualityIcon() {
   const quality = useVoice((state) => state.quality);
@@ -31,6 +31,8 @@ export function VoicePanel() {
   const deafened = useVoice((state) => state.deafened);
   const serverMuted = useVoice((state) => state.serverMuted);
   const noMic = useVoice((state) => state.noMic);
+  // Muted as an admin's mute leaves someone, where their role may not speak.
+  const maySpeak = useRoomMay("voice.speak");
   const camera = useVoice((state) => state.camera);
   const screen = useVoice((state) => state.screen);
   const speaking = useVoice(selfIsSpeaking);
@@ -100,7 +102,9 @@ export function VoicePanel() {
           <b className="truncate">{self?.displayName ?? t("common.you")}</b>
           <span className="truncate faint">
             {serverMuted
-              ? t("voice.panel.adminMuted")
+              ? maySpeak
+                ? t("voice.panel.adminMuted")
+                : t("voice.controls.roleNoSpeak")
               : noMic
                 ? t("voice.controls.noMic")
                 : settings.inputMode === "ptt"
@@ -112,7 +116,7 @@ export function VoicePanel() {
                   : t("voice.settings.voiceActivity")}
           </span>
         </span>
-        <Tooltip text={serverMuted ? t("voice.controls.adminMuted") : micOff ? t("voice.controls.unmute") : t("voice.controls.mute")} side="top">
+        <Tooltip text={serverMuted ? (maySpeak ? t("voice.controls.adminMuted") : t("voice.controls.roleNoSpeak")) : micOff ? t("voice.controls.unmute") : t("voice.controls.mute")} side="top">
           <button className={`icon-btn is-small${micOff ? " voice-off" : speaking ? " voice-heard" : ""}`} disabled={serverMuted || noMic} onClick={toggleMute} aria-label={micOff ? t("voice.controls.unmute") : t("voice.controls.mute")} aria-pressed={micOff}>
             {micOff ? <MicOff size={16} /> : <Mic size={16} />}
           </button>

@@ -1362,6 +1362,16 @@ async function runIn(name) {
     check("a group's admin says what its members may, which holds them to it", (await gone.locator(".composer-input").count()) === 0);
     await sleep(300);
     await gone.screenshot({ path: prefix("08e-group-read-only") });
+    // A voice channel Member may not join: whoever's role it is reads it, and is told why they can't come in.
+    await again.locator(".channel-row", { hasText: "Lounge" }).click({ button: "right" });
+    await again.getByRole("menuitem", { name: "Edit channel" }).click();
+    await again.getByRole("radiogroup", { name: "Join voice channels" }).getByRole("radio", { name: "Deny" }).click();
+    await again.getByRole("button", { name: "Save", exact: true }).click();
+    await again.locator(".modal").waitFor({ state: "detached", timeout: 15_000 });
+    await sleep(1000);
+    await gone.locator(".channel-row", { hasText: "Lounge" }).click();
+    await gone.getByText("Your role doesn't let you join this voice channel.").waitFor({ timeout: 15_000 });
+    check("someone whose role may not join a voice channel is told so, and stays out", (await gone.locator(".voice-panel-status").count()) === 0);
 
     await gone.getByLabel("Settings", { exact: true }).click();
     await gone.getByRole("button", { name: "Delete account" }).click();

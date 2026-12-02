@@ -32,7 +32,7 @@ import { t } from "@/lib/i18n";
 import { useActiveField, useActiveServer, useApp } from "@/state/store";
 import type { VideoTile } from "@/voice/room";
 import { micShut, selfIsSpeaking, useVoice, WATCH_FOCUS } from "@/voice/store";
-import { CameraToggle, ScreenToggle } from "./MediaToggles";
+import { CameraToggle, ScreenToggle, useRoomMay } from "./MediaToggles";
 import { screenRefusal } from "@zuna/core/voice";
 import { ChatView } from "@/features/chat/ChatView";
 import { SoundboardButton } from "./Soundboard";
@@ -309,6 +309,11 @@ function Controls({
   const serverMuted = useVoice((state) => state.serverMuted);
   const noMic = useVoice((state) => state.noMic);
   const open = useVoice((state) => state.open);
+  // What this person's role lets them do here, in a voice channel.
+  const maySpeak = useRoomMay("voice.speak");
+  // A sound is heard as a voice is, so it takes speaking too.
+  const maySounds = useRoomMay("voice.sounds") && maySpeak;
+  const mayWatch = useRoomMay("voice.watch");
   const toggleMute = useVoice((state) => state.toggleMute);
   const toggleDeafen = useVoice((state) => state.toggleDeafen);
   const leave = useVoice((state) => state.leave);
@@ -320,7 +325,7 @@ function Controls({
   return (
     <div className="voice-controls" role="toolbar" aria-label={t("voice.panel.call")}>
       <div className="voice-control-group">
-        <Tooltip text={serverMuted ? t("voice.controls.adminMuted") : noMic ? t("voice.controls.noMic") : micOff ? t("voice.controls.unmute") : t("voice.controls.mute")} side="top">
+        <Tooltip text={serverMuted ? (maySpeak ? t("voice.controls.adminMuted") : t("voice.controls.roleNoSpeak")) : noMic ? t("voice.controls.noMic") : micOff ? t("voice.controls.unmute") : t("voice.controls.mute")} side="top">
           <button className={`voice-control${micOff ? " is-off" : open ? " is-live" : ""}`} disabled={serverMuted || noMic} onClick={toggleMute} aria-label={micOff ? t("voice.controls.unmute") : t("voice.controls.mute")} aria-pressed={micOff}>
             {micOff ? <MicOff size={20} /> : <Mic size={20} />}
           </button>
@@ -341,8 +346,8 @@ function Controls({
       </div>
       <CameraToggle className="voice-control" size={20} />
       <ScreenToggle className="voice-control" size={20} refusal={shareRefusal} />
-      <SoundboardButton roomSounds={sounds} />
-      <WatchButton allowed={watch} />
+      {maySounds && <SoundboardButton roomSounds={sounds} />}
+      <WatchButton allowed={watch} mayStart={mayWatch} />
       {onToggleChat && (
         <Tooltip text={chatOpen ? t("voice.controls.hideChat") : t("voice.controls.showChat")} side="top">
           <button className={`voice-control${chatOpen ? " is-on" : ""}`} onClick={onToggleChat} aria-label={chatOpen ? t("voice.controls.hideChat") : t("voice.controls.showChat")} aria-pressed={chatOpen}>

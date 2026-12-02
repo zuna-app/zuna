@@ -3009,6 +3009,8 @@
   "voice.controls.hideChat": "隐藏聊天",
   "voice.controls.mute": "静音",
   "voice.controls.noMic": "无麦克风",
+  "voice.controls.roleNoCamera": "你的角色不允许你在这里使用摄像头。",
+  "voice.controls.roleNoSpeak": "你的角色不允许你在这里发言。",
   "voice.controls.settings": "语音设置",
   "voice.controls.shareScreen": "共享屏幕",
   "voice.controls.showChat": "显示聊天",

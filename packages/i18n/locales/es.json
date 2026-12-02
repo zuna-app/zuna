@@ -3096,6 +3096,8 @@
   "voice.controls.hideChat": "Ocultar chat",
   "voice.controls.mute": "Silenciar",
   "voice.controls.noMic": "Sin micrófono",
+  "voice.controls.roleNoCamera": "Tu rol no te permite usar la cámara aquí.",
+  "voice.controls.roleNoSpeak": "Tu rol no te permite hablar aquí.",
   "voice.controls.settings": "Ajustes de voz",
   "voice.controls.shareScreen": "Compartir pantalla",
   "voice.controls.showChat": "Mostrar chat",

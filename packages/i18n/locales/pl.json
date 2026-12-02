@@ -3268,6 +3268,8 @@
   "voice.controls.hideChat": "Ukryj czat",
   "voice.controls.mute": "Wycisz",
   "voice.controls.noMic": "Brak mikrofonu",
+  "voice.controls.roleNoCamera": "Twoja rola nie pozwala tu używać kamery.",
+  "voice.controls.roleNoSpeak": "Twoja rola nie pozwala tu mówić.",
   "voice.controls.settings": "Ustawienia głosu",
   "voice.controls.shareScreen": "Udostępnij ekran",
   "voice.controls.showChat": "Pokaż czat",

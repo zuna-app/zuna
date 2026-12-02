@@ -202,6 +202,8 @@ try {
   await page.getByText("Save your recovery key").waitFor({ timeout: 30_000 });
   await page.getByText("I've stored it somewhere safe").click();
   await page.getByRole("button", { name: "Continue" }).click();
+  // The first server's wizard asks about a password of the device's own, which this run doesn't want.
+  await page.getByRole("button", { name: "Not now" }).click({ timeout: 45_000 });
   await page.locator(".server-title").waitFor({ timeout: 20_000 });
   const loungeRow = page.locator(".channel-row", { hasText: "Lounge" });
   await loungeRow.waitFor({ timeout: 30_000 });

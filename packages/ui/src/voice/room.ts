@@ -333,8 +333,10 @@ export class VoiceRoom {
 
   /** An admin muted or unmuted this person, which takes the microphone away or lets it back. */
   private async onPermissions(): Promise<void> {
-    const allowed = this.room.localParticipant.permissions?.canPublishSources ?? [];
-    this.serverMuted = allowed.length > 0 && !allowed.includes(MICROPHONE_SOURCE);
+    const permissions = this.room.localParticipant.permissions;
+    const allowed = permissions?.canPublishSources ?? [];
+    // None named is any, unless it may publish nothing at all, as where its role may use neither microphone nor camera.
+    this.serverMuted = permissions?.canPublish === false || (allowed.length > 0 && !allowed.includes(MICROPHONE_SOURCE));
     if (this.serverMuted && this.micPublication?.track) {
       await this.room.localParticipant.unpublishTrack(this.micPublication.track, false).catch(() => undefined);
       this.micPublication = undefined;

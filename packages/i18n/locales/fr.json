@@ -3096,6 +3096,8 @@
   "voice.controls.hideChat": "Masquer la discussion",
   "voice.controls.mute": "Mettre en sourdine",
   "voice.controls.noMic": "Aucun micro",
+  "voice.controls.roleNoCamera": "Votre rôle ne vous permet pas d’utiliser la caméra ici.",
+  "voice.controls.roleNoSpeak": "Votre rôle ne vous permet pas de parler ici.",
   "voice.controls.settings": "Paramètres vocaux",
   "voice.controls.shareScreen": "Partager ton écran",
   "voice.controls.showChat": "Voir la discussion",

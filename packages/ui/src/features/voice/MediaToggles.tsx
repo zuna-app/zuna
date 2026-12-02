@@ -1,9 +1,21 @@
 // The camera's and the screen's switches, which the voice panel in the sidebar and the stage both show.
 
+import type { ChannelPermission } from "@zuna/core";
 import { Camera, CameraOff, MonitorOff, MonitorUp } from "lucide-react";
 import { Tooltip } from "@/components/ui";
 import { t, translate } from "@/lib/i18n";
+import { useApp } from "@/state/store";
 import { useVoice } from "@/voice/store";
+
+/** Whether this person may do something in the voice channel this device is in, by their role there. Anything goes in a call. */
+export function useRoomMay(permission: ChannelPermission): boolean {
+  const serverId = useVoice((state) => state.serverId);
+  const channelId = useVoice((state) => state.channelId);
+  return useApp((state) => {
+    const channel = serverId ? state.servers[serverId]?.channels.find((item) => item.id === channelId) : undefined;
+    return !channel || channel.may.includes(permission);
+  });
+}
 
 interface ToggleLook {
   /** The button's own class, which " is-on" is added to while it's on. */
@@ -16,10 +28,12 @@ interface ToggleLook {
 export function CameraToggle({ className, size }: ToggleLook) {
   const camera = useVoice((state) => state.camera);
   const toggleCamera = useVoice((state) => state.toggleCamera);
-  const label = camera ? t("voice.controls.cameraOff") : t("voice.controls.cameraOn");
+  // Where this person's role may not use a camera, it can't go on, and the media server takes none.
+  const may = useRoomMay("voice.camera");
+  const label = camera ? t("voice.controls.cameraOff") : may ? t("voice.controls.cameraOn") : t("voice.controls.roleNoCamera");
   return (
     <Tooltip text={label} side="top">
-      <button className={`${className}${camera ? " is-on" : ""}`} onClick={() => void toggleCamera()} aria-label={label} aria-pressed={camera}>
+      <button className={`${className}${camera ? " is-on" : ""}`} disabled={!camera && !may} onClick={() => void toggleCamera()} aria-label={label} aria-pressed={camera}>
         {camera ? <Camera size={size} /> : <CameraOff size={size} />}
       </button>
     </Tooltip>

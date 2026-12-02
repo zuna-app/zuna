@@ -12,6 +12,7 @@ import { Modal, Spinner, Tooltip } from "@/components/ui";
 import { mark, t, type MessageKey } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
 import { useVoice, WATCH_FOCUS } from "@/voice/store";
+import { useRoomMay } from "./MediaToggles";
 
 /** What each of YouTube's errors is, in words, so people know it isn't Zuna. */
 const WATCH_ERRORS: Record<WatchError, MessageKey> = {
@@ -124,15 +125,15 @@ export function WatchLinkDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** The call's button for putting a video on, which asks first if this device hasn't been allowed to contact YouTube. */
-export function WatchButton({ allowed }: { /** Whether watching together is on in this room. */ allowed: boolean }) {
+export function WatchButton({ allowed, mayStart }: { /** Whether watching together is on in this room. */ allowed: boolean; /** Whether this person's role may start and control it. */ mayStart: boolean }) {
   const playYouTube = useApp((state) => state.settings.playYouTube);
   const watch = useVoice((state) => state.watch);
   const [step, setStep] = useState<"consent" | "link" | null>(null);
-  const label = !allowed ? t("voice.watch.off") : watch ? t("voice.watch.another") : t("voice.watch.title");
+  const label = !allowed ? t("voice.watch.off") : !mayStart ? t("errors.yourRoleCantWatch") : watch ? t("voice.watch.another") : t("voice.watch.title");
   return (
     <>
       <Tooltip text={label} side="top">
-        <button className={`voice-control${watch ? " is-on" : ""}`} disabled={!allowed} onClick={() => setStep(playYouTube ? "link" : "consent")} aria-label={label}>
+        <button className={`voice-control${watch ? " is-on" : ""}`} disabled={!allowed || !mayStart} onClick={() => setStep(playYouTube ? "link" : "consent")} aria-label={label}>
           <Clapperboard size={20} />
         </button>
       </Tooltip>
@@ -230,6 +231,7 @@ function WatchPlayer({ watch, onStatus, onBlocked }: { watch: WatchView; onStatu
 /** The video watched together, filling the stage: the picture until Watch is pressed, then YouTube's player, with Zuna's bar under it. */
 export function WatchStage({ watch }: { watch: WatchView }) {
   const server = useActiveServer();
+  const mayStart = useRoomMay("voice.watch");
   const watching = useVoice((state) => state.watching === watch.session);
   const setWatching = useVoice((state) => state.setWatching);
   const watchStop = useVoice((state) => state.watchStop);
@@ -307,14 +309,19 @@ export function WatchStage({ watch }: { watch: WatchView }) {
             />
           </div>
         )}
-        <button className="btn btn-small" onClick={() => (playYouTube ? setAnother(true) : setAsking("another"))}>
-          {t("voice.watch.another")}
-        </button>
-        <Tooltip text={t("voice.watch.stopTooltip")} side="top">
-          <button className="btn btn-small" onClick={watchStop} aria-label={t("voice.watch.stopAll")}>
-            <Square size={13} /> {t("voice.watch.stop")}
-          </button>
-        </Tooltip>
+        {/* Starting another and stopping it for everyone are for whoever's role may; the rest watch along. */}
+        {mayStart && (
+          <>
+            <button className="btn btn-small" onClick={() => (playYouTube ? setAnother(true) : setAsking("another"))}>
+              {t("voice.watch.another")}
+            </button>
+            <Tooltip text={t("voice.watch.stopTooltip")} side="top">
+              <button className="btn btn-small" onClick={watchStop} aria-label={t("voice.watch.stopAll")}>
+                <Square size={13} /> {t("voice.watch.stop")}
+              </button>
+            </Tooltip>
+          </>
+        )}
         {watching && (
           <Tooltip text={t("voice.watch.leaveTooltip")} side="top">
             <button className="icon-btn is-small" onClick={() => setWatching(false)} aria-label={t("voice.watch.stopHere")}>

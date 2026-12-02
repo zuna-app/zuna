@@ -3009,6 +3009,8 @@
   "voice.controls.hideChat": "チャットを非表示",
   "voice.controls.mute": "ミュート",
   "voice.controls.noMic": "マイクなし",
+  "voice.controls.roleNoCamera": "あなたのロールではここでカメラを使えません。",
+  "voice.controls.roleNoSpeak": "あなたのロールではここで話せません。",
   "voice.controls.settings": "音声設定",
   "voice.controls.shareScreen": "画面を共有",
   "voice.controls.showChat": "チャットを表示",
