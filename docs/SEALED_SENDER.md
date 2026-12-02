@@ -143,9 +143,9 @@ It needs the admin's role, which is the server's to check, and it says who moder
 
 A phone that's in use is never pushed, as before.
 
-### Slow mode and the most reactions are held by the apps
+### Slow mode, roles and the most reactions are held by the apps
 
-The server can't hold someone it can't see to a pace. Each app holds its own person to a channel's slow mode before sending (`slowModeHolds`), and hides a message from anyone else that came sooner after the same author's last than the channel allows, less two seconds for the network, by the server's times (`cameTooSoon`, `SLOW_MODE_MARGIN_MS`), unless its author is one of the channel's admins. One whose author's previous message this device doesn't hold shows. The 32 reactions one person may put on a message are held the same way (`readReactions`). Tokens bound how much a changed app can send past either.
+The server can't hold someone it can't see to a pace, or to their role. Each app holds its own person to a channel's slow mode before sending (`slowModeHolds`), and to what their role may do there (`assertMay`), and hides from anyone else a message that came sooner after the same author's last than the channel allowed, less two seconds for the network, by the server's times (`cameTooSoon`, `SLOW_MODE_MARGIN_MS`), unless its author's role was exempt, and a message, an edit, a reaction, a pin or a deletion its author's role didn't allow, each judged by the rules log of its time on the server's clock, with the same two seconds (`couldAt`, `RulesLog` in `permissions.ts`, docs/PERMISSIONS_PLAN.md). One whose author's previous message this device doesn't hold shows. The 32 reactions one person may put on a message are held the same way (`readReactions`). Tokens bound how much a changed app can send past any of them.
 
 ### Commits stay named, and old epochs are renewed as groups sync
 
@@ -177,7 +177,7 @@ A commit that changes who's in a group names people by its nature, and the serve
 - Only an author changes, deletes or takes back what's theirs, from any of their devices, also after their keys were replaced.
 - A token works once, and a member past their own can't send while others still do.
 - The sender's phone is spared by its device reading at once.
-- Slow mode hides a changed app's message that came too soon.
+- Slow mode hides a changed app's message that came too soon, and a role's rules what it didn't allow (`permissions.test.ts`).
 - A file belongs to nobody once a message carries it, and is shared again only with its secret.
 - The server's database, after a conversation with every kind of content in it, names nobody in any row about a message, a reaction or a file one carries.
 
