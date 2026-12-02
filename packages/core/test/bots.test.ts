@@ -277,6 +277,14 @@ describe("a bot's standing", () => {
     listed.app.session.sendMessage(`group:${given}`, { text: "from the bot" });
     await heard(alice, "from the bot");
 
+    // A channel Member may not write in, the bot it was given writes in all the same, and everyone sees it.
+    await alice.session.setChannelPermissions(given, { member: { allowed: [], refused: ["messages.send"] } });
+    await waitFor(() => listed.app.session.getChannels().find((channel) => channel.id === given)?.conversation?.may.includes("messages.send") === true, "the bot to still write there");
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    listed.app.session.sendMessage(`group:${given}`, { text: "an announcement" });
+    await heard(alice, "an announcement");
+    await alice.session.setChannelPermissions(given, {});
+
     // Taken away, it's out.
     await alice.session.setBotChannels(listed.id, []);
     await waitFor(() => listed.app.session.getChannels().length === 0, "the bot to lose its channel");

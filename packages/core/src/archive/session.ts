@@ -190,7 +190,7 @@ export class ArchiveSession {
         screenLimit: 0,
         sounds: false,
         watch: false,
-        adminOnly: false,
+        restricted: false,
         permissions: {},
         may: [],
         slowMode: 0,

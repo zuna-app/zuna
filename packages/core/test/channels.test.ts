@@ -350,8 +350,8 @@ describe("who can be in a channel", () => {
     const fern = await makeUser("fern");
     try {
       await alice.session.setServerRole(fern.userId, "admin");
-      const id = await alice.session.createChannel({ type: "text", name: "staff", adminOnly: true });
-      expect(channel(alice, "staff")).toMatchObject({ adminOnly: true });
+      const id = await alice.session.createChannel({ type: "text", name: "staff", permissions: { member: { allowed: [], refused: ["channel.view"] } } });
+      expect(channel(alice, "staff")).toMatchObject({ restricted: true });
       const tree = () => (alice.session as unknown as { treeUsers(group: string): string[] }).treeUsers(id);
       const sees = (app: TestApp) => app.session.getChannels().some((item) => item.id === id);
       const reads = async (app: TestApp, text: string) => (await app.session.loadMessages(id)).messages.some((item) => item.text === text && item.status === "sent");
@@ -375,13 +375,13 @@ describe("who can be in a channel", () => {
       expect(received(fern, "after fern")).toBeUndefined();
 
       // Open to everyone, everyone's apps come in by themselves, with what was said before.
-      await alice.session.updateChannel(id, { adminOnly: false });
+      await alice.session.setChannelPermissions(id, {});
       await waitFor(() => joined(bob, id) && joined(fern, id), "bob and fern to come in", 15_000);
-      expect(channel(bob, "staff")).toMatchObject({ adminOnly: false });
+      expect(channel(bob, "staff")).toMatchObject({ restricted: false });
       await waitFor(() => reads(bob, "just us admins"), "bob to read what was said before", 15_000);
 
       // Made admin-only again, everyone who isn't an admin is taken out.
-      await alice.session.updateChannel(id, { adminOnly: true });
+      await alice.session.setChannelPermissions(id, { member: { allowed: [], refused: ["channel.view"] } });
       await waitFor(() => !tree().includes(bob.userId) && !tree().includes(fern.userId), "their keys to be taken back", 15_000);
       await waitFor(() => !sees(bob) && !sees(fern), "bob and fern to stop seeing it");
       await alice.session.deleteChannel(id);

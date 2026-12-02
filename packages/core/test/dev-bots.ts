@@ -19,8 +19,11 @@ import { join } from "node:path";
 import { toBase64 } from "../src/encoding";
 import { TestApp, loadCrypto, png, sleep, waitFor } from "./helpers";
 
-/** What a world has in it: raise this when setup gains something, and add it to `catchUp`. 2 added channels, 3 a role. */
-const WORLD_VERSION = 3;
+/**
+ * What a world has in it: raise this when setup gains something, and add it to `catchUp`. 2 added channels,
+ * 3 a role, 4 a read-only channel and one only some roles see.
+ */
+const WORLD_VERSION = 4;
 
 const CODE_SAMPLE = `Here's the retry logic:
 \`\`\`rust
@@ -163,6 +166,17 @@ async function startRoles(owner: TestApp, bots: TestApp[]): Promise<void> {
   await owner.session.setServerRole(sam.userId, moderators);
 }
 
+/** A channel only the owner and admins write in, and one Member doesn't see, which Sam's role does. */
+async function startRuledChannels(owner: TestApp, bots: TestApp[]): Promise<void> {
+  const [sam] = bots as [TestApp];
+  const announcements = await owner.session.createChannel({ type: "text", name: "announcements", topic: "News from the owners", permissions: { member: { allowed: [], refused: ["messages.send"] } } });
+  const staff = await owner.session.createChannel({ type: "text", name: "staff", topic: "For moderators", permissions: { member: { allowed: [], refused: ["channel.view"] } } });
+  await waitFor(() => !!owner.session.getChannels().find((item) => item.id === announcements)?.conversation?.ready, "the owner to come into #announcements");
+  owner.session.sendMessage(`group:${announcements}`, { text: "Welcome! Ask anything in #general." });
+  await waitFor(() => !!sam.session.getChannels().find((item) => item.id === staff)?.conversation?.ready, "Sam to come into #staff", 30_000);
+  sam.session.sendMessage(`group:${staff}`, { text: "Keeping an eye on #general tonight." });
+}
+
 /** Somewhere for everyone to talk, and somewhere to hear each other. */
 async function startChannels(owner: TestApp, bots: TestApp[]): Promise<void> {
   const [sam, jordan, priya, marek, lena] = bots as [TestApp, TestApp, TestApp, TestApp, TestApp];
@@ -225,6 +239,7 @@ async function createWorld(world: string): Promise<TestApp[]> {
   await startConversations(bots);
   await startChannels(owner, bots);
   await startRoles(owner, bots);
+  await startRuledChannels(owner, bots);
 
   const person = (username: string) => bots.find((bot) => bot.name === username)!;
   await waitFor(() => owner.texts(`user:${person("sam").userId}`).length >= 2, "the owner to receive Sam's messages");
@@ -276,6 +291,8 @@ async function catchUp(world: string, bots: TestApp[]): Promise<void> {
   }
   const roles: { id: string }[] = await (owner.session as any).api.roles();
   if (!roles.some((role) => !["owner", "admin", "member"].includes(role.id))) await startRoles(owner, bots);
+  const ruled: { permissions: Record<string, unknown> }[] = (await (owner.session as any).api.channels()).channels;
+  if (!ruled.some((channel) => Object.keys(channel.permissions ?? {}).length > 0)) await startRuledChannels(owner, bots);
   owner.client.stop();
   writeFileSync(file, JSON.stringify({ ...saved, version: WORLD_VERSION }, null, 2));
 }

@@ -111,11 +111,16 @@ describe("roles", () => {
 describe("a channel for some roles", () => {
   it("is seen and joined by its roles alone, and whoever stops holding one is taken out", async () => {
     const staff = await alice.session.createRole({ name: "Staff", permissions: memberMay() });
-    const id = await alice.session.createChannel({ type: "text", name: "staff-room", adminOnly: true });
-    await alice.session.setChannelPermissions(id, { member: { allowed: [], refused: ["channel.view"] }, [staff]: { allowed: ["channel.view"], refused: [] } });
+    const id = await alice.session.createChannel({ type: "text", name: "staff-room", permissions: { member: { allowed: [], refused: ["channel.view"] }, [staff]: { allowed: ["channel.view"], refused: [] } } });
     await alice.session.setServerRole(carol.userId, staff);
     await waitFor(() => joined(carol, id), "carol, staff, to come in", 15_000);
     expect(sees(bob, id)).toBe(false);
+    // What the log says last is only about the channel bob doesn't see: he's given none of it, and still reads
+    // the log as far as it's come, so that what comes to him after isn't held back waiting for it.
+    await alice.session.setChannelPermissions(id, { member: { allowed: [], refused: ["channel.view"] }, [staff]: { allowed: ["channel.view"], refused: ["messages.pin"] } });
+    const behind = (app: TestApp) => (app.session as unknown as { rulesBehind(): boolean }).rulesBehind();
+    await waitFor(() => (bob.session as unknown as { rulesWanted: number }).rulesWanted >= (alice.session as unknown as { rules: { head: number } }).rules.head, "bob to hear the log moved", 15_000);
+    await waitFor(() => !behind(bob), "bob to read the log as far as it's come", 15_000);
     alice.session.sendMessage(`group:${id}`, { text: "staff only" });
     await waitFor(() => !!received(carol, "staff only"), "carol to read it");
 

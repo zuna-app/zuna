@@ -124,9 +124,10 @@ export abstract class SessionRoles extends SessionChanges {
     let added = false;
     for (let pages = 0; pages < RULES_PAGES; pages++) {
       const from = this.rules.head;
-      const { entries, head } = await this.api.rules(from);
+      const answer = await this.api.rules(from);
+      const entries = Array.isArray(answer.entries) ? answer.entries : [];
       added = this.keepRules(entries) || added;
-      this.rules.head = Math.max(from, Number.isSafeInteger(head) ? head : from);
+      this.rules.head = Math.max(from, Number.isSafeInteger(answer.head) ? answer.head : from);
       this.setKv("rules_head", this.rules.head);
       if (this.rules.head <= from || entries.length < RULES_PAGE) break;
     }
@@ -179,7 +180,7 @@ export abstract class SessionRoles extends SessionChanges {
    */
   protected async readChannelRules(channelId: string): Promise<void> {
     const { entries } = await this.api.channelRules(channelId);
-    if (this.keepRules(entries)) this.retryRuled();
+    if (Array.isArray(entries) && this.keepRules(entries)) this.retryRuled();
   }
 
   /**

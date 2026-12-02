@@ -568,8 +568,8 @@ export interface ChannelView {
   sounds: boolean;
   /** For a voice channel: whether people may watch YouTube together there. */
   watch: boolean;
-  /** Whether Member doesn't see it, so that only roles it's for see it and may be in it. Nobody else is told it's there. */
-  adminOnly: boolean;
+  /** Whether Member doesn't see it, so that only the roles it's for see it and may be in it. Nobody else is told it's there. */
+  restricted: boolean;
   /** What it says of each role, by role. */
   permissions: Record<Role, ChannelOverride>;
   /** What you may do there. */

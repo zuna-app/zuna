@@ -11,7 +11,7 @@ import { manages } from "../permissions";
 import { parseChannelDetails, parseWatch } from "../validate";
 import { decodeFrameData } from "../socket";
 import { readYouTubeLink, sameWatch, WATCH_RATES, watchBeats, watchPosition, type WatchSignal, type WatchState, type WatchVideo } from "../watch";
-import type { CallView, ChannelType, ChannelView, ScreenAccess, VoiceAccess, VoiceMember, VoiceUpdate, WatchView } from "../types";
+import type { CallView, ChannelOverride, ChannelType, ChannelView, Role, ScreenAccess, VoiceAccess, VoiceMember, VoiceUpdate, WatchView } from "../types";
 import { GRANT_JITTER_MS, HISTORY_ASK_AGAIN_MS, SIGN_AGAIN_JITTER_MS, voiceTiming, WATCH_ANSWERERS, WATCH_ANSWER_STEP_MS, WATCH_CORRECT_EVERY_MS, WATCH_DETAILS_WAIT_MS, WATCH_FRESH_MS, type CachedChannel, type CachedShared, type SharedKind, slowModeOf } from "./shared";
 import { SessionManagement } from "./management";
 
@@ -329,7 +329,7 @@ export abstract class SessionChannels extends SessionManagement {
           screenLimit: api.screen_limit,
           sounds: api.sounds,
           watch: api.watch !== false,
-          adminOnly: this.overrideFor(api.id, "member")?.refused.includes("channel.view") === true,
+          restricted: this.overrideFor(api.id, "member")?.refused.includes("channel.view") === true,
           permissions: this.overridesOf(api.id),
           may: this.channelMay(api.id),
           slowMode: slowModeOf(api),
@@ -339,8 +339,12 @@ export abstract class SessionChannels extends SessionManagement {
       });
   }
 
-  /** Makes a channel, for someone whose role may. Everyone else's apps whose role sees it join it by themselves. */
-  async createChannel(input: { type: ChannelType; name: string; topic?: string; category?: string; bitrate?: number; userLimit?: number; screenLimit?: number; sounds?: boolean; watch?: boolean; adminOnly?: boolean; slowMode?: number }): Promise<string> {
+  /**
+   * Makes a channel, for someone whose role may. Everyone else's apps whose role sees it join it by
+   * themselves. What it says of roles from the start (`permissions`) is the owner's and admins' to say,
+   * so that one for some roles is never there for anyone else, not even for a moment.
+   */
+  async createChannel(input: { type: ChannelType; name: string; topic?: string; category?: string; bitrate?: number; userLimit?: number; screenLimit?: number; sounds?: boolean; watch?: boolean; permissions?: Record<Role, ChannelOverride>; slowMode?: number }): Promise<string> {
     const id = randomId();
     const details = parseChannelDetails(input);
     if (!details) throw new Error(t("errors.aChannelNeedsAName"));
@@ -354,7 +358,7 @@ export abstract class SessionChannels extends SessionManagement {
       screen_limit: input.screenLimit ?? 0,
       sounds: input.sounds,
       watch: input.watch,
-      admin_only: input.adminOnly === true,
+      permissions: input.permissions && Object.keys(input.permissions).length > 0 ? input.permissions : undefined,
       slow_mode: input.slowMode ?? 0,
       proof: channelProof(communityKey, id, this.account.userId),
     });
@@ -369,20 +373,16 @@ export abstract class SessionChannels extends SessionManagement {
     return id;
   }
 
-  /**
-   * Changes what a channel says about itself, for someone whose role may. Made so that Member doesn't
-   * see it, which only the owner and admins may, everyone whose role doesn't is taken out of it, and
-   * their apps forget it was there.
-   */
-  async updateChannel(id: string, changes: { name?: string; topic?: string; category?: string; bitrate?: number; userLimit?: number; screenLimit?: number; sounds?: boolean; watch?: boolean; adminOnly?: boolean; slowMode?: number }): Promise<void> {
+  /** Changes what a channel says about itself, for someone whose role may. What it says of roles is `setChannelPermissions`. */
+  async updateChannel(id: string, changes: { name?: string; topic?: string; category?: string; bitrate?: number; userLimit?: number; screenLimit?: number; sounds?: boolean; watch?: boolean; slowMode?: number }): Promise<void> {
     const channel = this.channels.get(id);
     if (!channel) throw new Error(t("errors.thatChannelDoesntExist"));
-    const { userLimit, screenLimit, sounds, watch, adminOnly, slowMode, ...text } = changes;
+    const { userLimit, screenLimit, sounds, watch, slowMode, ...text } = changes;
     const details = parseChannelDetails({ ...channel.details, ...text });
     if (!details) throw new Error(t("errors.aChannelNeedsAName"));
     const version = channel.version + 1;
     const sealed = sealChannelDetails(this.account.core.communityKey, id, details, version, { userId: this.account.userId, deviceId: this.account.deviceId }, this.account.deviceSecret);
-    await this.api.updateChannel(id, sealed, { userLimit, screenLimit, sounds, watch, adminOnly, slowMode });
+    await this.api.updateChannel(id, sealed, { userLimit, screenLimit, sounds, watch, slowMode });
     this.channels.set(id, {
       api: {
         ...channel.api,
