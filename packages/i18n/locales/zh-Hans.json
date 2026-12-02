@@ -1958,6 +1958,7 @@
   "server.thatIsntAWayInto": "无法通过此方式加入频道。",
   "server.thatIsntFromAMember": "发送者已不是此聊天的成员。",
   "server.thatIsntSomethingToWatch": "无法通过“一起看”播放此内容。",
+  "server.thatIsntWhatAGroups": "这不是群成员可以做的事。",
   "server.thatKeyIsntValid": "密钥无效。",
   "server.thatMessageCantDisappearAfter": "此消息的保留时间过长。",
   "server.thatMessageIsTooLong": "消息太长。",

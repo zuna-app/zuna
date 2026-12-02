@@ -77,6 +77,9 @@ type Commit struct {
 	// A group's admins from now on, as the roster in the commit names them, or nil
 	// to leave them be. The server can't read the roster, so only an admin may say.
 	Admins *[]string
+	// What its members who aren't admins may do from now on, as that roster says, or
+	// nil to leave it be. Only an admin may say, as for Admins.
+	MemberMay *GroupMay
 	// What this person may have in commits, as CreateFile's quota is for files.
 	Quota int64
 }

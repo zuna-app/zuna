@@ -2025,6 +2025,7 @@
   "server.thatIsntAWayInto": "Impossible de rejoindre le salon de cette façon.",
   "server.thatIsntFromAMember": "L’auteur n’est pas membre de la discussion.",
   "server.thatIsntSomethingToWatch": "Ce contenu ne peut pas être lu en groupe.",
+  "server.thatIsntWhatAGroups": "Ce n’est pas ce que les membres d’un groupe peuvent faire.",
   "server.thatKeyIsntValid": "Cette clé est invalide.",
   "server.thatMessageCantDisappearAfter": "Le délai d’expiration de ce message est trop long.",
   "server.thatMessageIsTooLong": "Ce message est trop long.",

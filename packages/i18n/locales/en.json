@@ -2025,6 +2025,7 @@
   "server.thatIsntAWayInto": "You can't use this to join the channel.",
   "server.thatIsntFromAMember": "The sender isn't a current member of this conversation.",
   "server.thatIsntSomethingToWatch": "This content can't be played in Watch together.",
+  "server.thatIsntWhatAGroups": "That isn't what a group's members may do.",
   "server.thatKeyIsntValid": "That key isn't valid.",
   "server.thatMessageCantDisappearAfter": "The expiration time for this message is too long.",
   "server.thatMessageIsTooLong": "That message is too long.",

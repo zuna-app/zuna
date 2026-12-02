@@ -2025,6 +2025,7 @@
   "server.thatIsntAWayInto": "No puedes unirte al canal de esta forma.",
   "server.thatIsntFromAMember": "El remitente no es miembro del chat.",
   "server.thatIsntSomethingToWatch": "Este contenido no se puede reproducir en Ver juntos.",
+  "server.thatIsntWhatAGroups": "Eso no es algo que puedan hacer los miembros de un grupo.",
   "server.thatKeyIsntValid": "La clave no es válida.",
   "server.thatMessageCantDisappearAfter": "El plazo de caducidad del mensaje es demasiado largo.",
   "server.thatMessageIsTooLong": "El mensaje es demasiado largo.",

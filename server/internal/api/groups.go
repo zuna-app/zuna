@@ -166,6 +166,7 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, sess *stor
 		MetaEpoch     *int64               `json:"meta_epoch"`
 		HistoryGrants []store.HistoryGrant `json:"history_grants"`
 		Admins        *[]string            `json:"admins"`
+		MemberMay     *[]string            `json:"member_may"`
 	}
 	if !readJSONUpTo(w, r, maxCommitBody, &body) {
 		return
@@ -186,6 +187,15 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, sess *stor
 	if (len(body.Welcome) == 0) != (len(body.WelcomeTo) == 0) || (len(body.Welcome) > 0 && !validWelcomeFrame(body.Welcome)) {
 		writeError(w, http.StatusBadRequest, "invalid_commit", "That isn't a valid commit for this conversation.")
 		return
+	}
+	var memberMay *store.GroupMay
+	if body.MemberMay != nil {
+		may, ok := store.ParseGroupMay(*body.MemberMay)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "bad_request", "That isn't what a group's members may do.")
+			return
+		}
+		memberMay = &may
 	}
 	welcomes := make([]store.Welcome, 0, len(body.WelcomeTo))
 	for _, device := range body.WelcomeTo {
@@ -211,6 +221,7 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, sess *stor
 		MetaEpoch:     body.MetaEpoch,
 		HistoryGrants: body.HistoryGrants,
 		Admins:        body.Admins,
+		MemberMay:     memberMay,
 		Quota:         s.quotaBytes(),
 	})
 	if err != nil {
@@ -300,10 +311,6 @@ func (s *Server) handleGroupInfo(w http.ResponseWriter, r *http.Request, _ *stor
 
 func (s *Server) handleGroupMeta(w http.ResponseWriter, r *http.Request, _ *store.Session, member *store.GroupMember) {
 	groupID := r.PathValue("id")
-	if member.Role != "admin" {
-		writeError(w, http.StatusForbidden, "forbidden", "Only an admin of this group can change its details.")
-		return
-	}
 	var body struct {
 		Meta           []byte `json:"meta"`
 		Epoch          int64  `json:"epoch"`
@@ -311,6 +318,24 @@ func (s *Server) handleGroupMeta(w http.ResponseWriter, r *http.Request, _ *stor
 	}
 	if !readJSONUpTo(w, r, maxDetailsBody, &body) {
 		return
+	}
+	// A member changes a group's name, description and picture while its roster lets members, as
+	// the server's copy of it says, and whether history is shared stays its admins'.
+	if member.Role != "admin" {
+		may, err := s.db.GroupMemberMay(r.Context(), groupID)
+		if err != nil {
+			writeFailure(w, err)
+			return
+		}
+		kind, err := s.db.GroupKind(r.Context(), groupID)
+		if err != nil {
+			writeFailure(w, err)
+			return
+		}
+		if kind != "group" || may&store.GroupMayDetails == 0 || body.HistoryVisible != nil {
+			writeError(w, http.StatusForbidden, "forbidden", "Only an admin of this group can change its details.")
+			return
+		}
 	}
 	if len(body.Meta) > maxDetailBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "Those group details are too large.")

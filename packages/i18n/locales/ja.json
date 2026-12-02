@@ -1958,6 +1958,7 @@
   "server.thatIsntAWayInto": "この方法ではチャンネルに参加できません。",
   "server.thatIsntFromAMember": "送信者は現在このチャットのメンバーではありません。",
   "server.thatIsntSomethingToWatch": "このコンテンツは同時視聴で再生できません。",
+  "server.thatIsntWhatAGroups": "それはグループのメンバーができることではありません。",
   "server.thatKeyIsntValid": "鍵が無効です。",
   "server.thatMessageCantDisappearAfter": "メッセージの有効期間が長すぎます。",
   "server.thatMessageIsTooLong": "メッセージが長すぎます。",

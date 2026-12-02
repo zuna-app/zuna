@@ -466,6 +466,7 @@ func TestAnUpdatedDatabaseKeepsTrackOfWhichMessagesUseWhichFiles(t *testing.T) {
 		DROP INDEX messages_expires;
 		ALTER TABLE messages DROP COLUMN expires_at;
 		ALTER TABLE messages DROP COLUMN pin_at;
+		ALTER TABLE groups DROP COLUMN member_may;
 		DROP TABLE rules_log;
 		DROP TABLE channel_roles;
 		DROP TABLE roles;

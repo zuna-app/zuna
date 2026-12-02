@@ -2025,6 +2025,7 @@
   "server.thatIsntAWayInto": "Damit kannst du dem Kanal nicht beitreten.",
   "server.thatIsntFromAMember": "Der Absender ist kein aktuelles Chatmitglied.",
   "server.thatIsntSomethingToWatch": "Dieser Inhalt lässt sich nicht gemeinsam ansehen.",
+  "server.thatIsntWhatAGroups": "Das dürfen die Mitglieder einer Gruppe nicht.",
   "server.thatKeyIsntValid": "Der Schlüssel ist ungültig.",
   "server.thatMessageCantDisappearAfter": "Die Ablaufzeit dieser Nachricht ist zu lang.",
   "server.thatMessageIsTooLong": "Die Nachricht ist zu lang.",

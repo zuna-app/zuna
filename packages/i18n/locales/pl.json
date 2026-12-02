@@ -2157,6 +2157,7 @@
   "server.thatIsntAWayInto": "Nie można w ten sposób dołączyć do kanału.",
   "server.thatIsntFromAMember": "Nadawca nie należy już do rozmowy.",
   "server.thatIsntSomethingToWatch": "Tego materiału nie można odtworzyć we wspólnym oglądaniu.",
+  "server.thatIsntWhatAGroups": "Tego członkowie grupy nie mogą.",
   "server.thatKeyIsntValid": "Klucz jest nieprawidłowy.",
   "server.thatMessageCantDisappearAfter": "Czas znikania wiadomości jest za długi.",
   "server.thatMessageIsTooLong": "Wiadomość jest za długa.",

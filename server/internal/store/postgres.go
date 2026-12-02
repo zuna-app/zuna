@@ -746,4 +746,6 @@ ALTER TABLE channels DROP COLUMN admin_only;
 `, `
 ALTER TABLE messages ADD COLUMN pin_at BIGINT;
 UPDATE messages SET pin_at = pinned_at WHERE pinned_at IS NOT NULL;
+`, `
+ALTER TABLE groups ADD COLUMN member_may BIGINT NOT NULL DEFAULT 3;
 `}

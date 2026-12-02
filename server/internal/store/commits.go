@@ -24,9 +24,10 @@ func (d *DB) ApplyCommit(ctx context.Context, c Commit) (*GroupEvent, error) {
 		c := c // Each attempt starts from the commit as it was sent.
 		var epoch int64
 		var kind string
+		var memberMay GroupMay
 		var replaced, replacedKey []byte
-		err := tx.QueryRowContext(ctx, `SELECT g.epoch, g.kind, i.info, i.send_key FROM groups g LEFT JOIN group_infos i ON i.group_id = g.id
-			WHERE g.id = ?`, c.GroupID).Scan(&epoch, &kind, &replaced, &replacedKey)
+		err := tx.QueryRowContext(ctx, `SELECT g.epoch, g.kind, g.member_may, i.info, i.send_key FROM groups g LEFT JOIN group_infos i ON i.group_id = g.id
+			WHERE g.id = ?`, c.GroupID).Scan(&epoch, &kind, &memberMay, &replaced, &replacedKey)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -45,19 +46,32 @@ func (d *DB) ApplyCommit(ctx context.Context, c Commit) (*GroupEvent, error) {
 		if err != nil {
 			return err
 		}
-		if (len(c.AddUsers) > 0 || len(c.RemoveUsers) > 0) && role != "admin" {
+		if len(c.RemoveUsers) > 0 && role != "admin" {
 			return ErrForbidden
+		}
+		// A member adds people while the group's roster lets members add, and a bot never does:
+		// it brings nobody into a chat.
+		if len(c.AddUsers) > 0 && role != "admin" {
+			if kind != "group" || memberMay&GroupMayAdd == 0 {
+				return ErrForbidden
+			}
+			if bot, err := botRules(ctx, tx, c.SenderUser); err != nil {
+				return err
+			} else if bot != nil {
+				return ErrForbidden
+			}
 		}
 		// Who's in a channel is up to each person, and only a ban takes them out.
 		if kind != "group" && (len(c.AddUsers) > 0 || len(c.RemoveUsers) > 0) {
 			return ErrForbidden
 		}
-		if c.Admins != nil && (role != "admin" || kind != "group") {
+		if (c.Admins != nil || c.MemberMay != nil) && (role != "admin" || kind != "group") {
 			return ErrForbidden
 		}
-		// A device that has only just stopped being an admin may still send the
-		// details, so a member's copy is left out instead of refusing the commit.
-		if role != "admin" {
+		// A device that has only just stopped being an admin may still send the details, so a
+		// member's copy is left out instead of refusing the commit, unless the roster lets members
+		// change them.
+		if role != "admin" && (kind != "group" || memberMay&GroupMayDetails == 0) {
 			c.Meta = nil
 		}
 		if err := checkCommitExtras(ctx, tx, c, role); err != nil {
@@ -120,6 +134,11 @@ func (d *DB) ApplyCommit(ctx context.Context, c Commit) (*GroupEvent, error) {
 		}
 		for _, user := range c.RemoveUsers {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE group_id = ? AND user_id = ?`, c.GroupID, user); err != nil {
+				return err
+			}
+		}
+		if c.MemberMay != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE groups SET member_may = ? WHERE id = ?`, *c.MemberMay, c.GroupID); err != nil {
 				return err
 			}
 		}

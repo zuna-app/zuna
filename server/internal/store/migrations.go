@@ -685,4 +685,8 @@ ALTER TABLE channels DROP COLUMN admin_only;
 -- (docs/PERMISSIONS_PLAN.md, "The rules, as they were"). A pin from before has its pin's time.
 ALTER TABLE messages ADD COLUMN pin_at INTEGER;
 UPDATE messages SET pin_at = pinned_at WHERE pinned_at IS NOT NULL;
+`, `
+-- What a group's members who aren't admins may do, as its roster says, kept from its admins' commits
+-- (docs/PERMISSIONS_PLAN.md, "Groups: what members may do"): write and pin, as before rosters said.
+ALTER TABLE groups ADD COLUMN member_may INTEGER NOT NULL DEFAULT 3;
 `}
