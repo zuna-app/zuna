@@ -2223,18 +2223,14 @@
   "serverSettings.invitesHint": "Le plus sûr est d’inviter par lien. Avec les inscriptions ouvertes, quiconque connaît l’adresse peut rejoindre le serveur. Celui-ci reçoit la clé des noms et photos de profil. Les messages restent chiffrés.",
   "serverSettings.leave.action": "Se déconnecter et effacer les données locales",
   "serverSettings.leave.lead": "Te déconnecter de {server} efface les messages sur cet appareil. Ton compte et ton historique restent sur le serveur. Tu peux te reconnecter avec ton mot de passe.",
-  "serverSettings.members.admin": "Admin",
   "serverSettings.members.banConfirm": "Bannir {name} ? La personne sera déconnectée de tous ses appareils et retirée de tous les groupes.",
   "serverSettings.members.banConfirmUnnamed": "Bannir cette personne ? Elle sera déconnectée partout et retirée de tous les groupes.",
   "serverSettings.members.count": {
     "one": "{count} membre",
     "other": "{count} membres"
   },
-  "serverSettings.members.makeAdmin": "Nommer admin",
   "serverSettings.members.onlyOwnerAdmins": "Seul le propriétaire du serveur peut changer ses admins.",
-  "serverSettings.members.owner": "Propriétaire",
   "serverSettings.members.ownerFixed": "Le propriétaire du serveur ne peut pas être changé.",
-  "serverSettings.members.removeAdmin": "Retirer le rôle d’admin",
   "serverSettings.members.role": "Rôle",
   "serverSettings.members.search": {
     "one": "Chercher parmi {count} membre",

@@ -2363,7 +2363,6 @@
   "serverSettings.invitesHint": "Najbezpieczniej zapraszać za pomocą linków. Przy otwartej rejestracji może dołączyć każdy, kto zna adres serwera. Serwer dostaje klucz do odczytu nazw i zdjęć profilowych. Wiadomości pozostają zaszyfrowane.",
   "serverSettings.leave.action": "Wyloguj się i usuń dane lokalne",
   "serverSettings.leave.lead": "Wylogowanie z {server} usuwa wiadomości zapisane na tym urządzeniu. Konto i historia pozostają na serwerze. Możesz zalogować się ponownie hasłem.",
-  "serverSettings.members.admin": "Administrator",
   "serverSettings.members.banConfirm": "Zbanować {name}? Osoba zostanie wylogowana ze wszystkich urządzeń i usunięta z grup.",
   "serverSettings.members.banConfirmUnnamed": "Zbanować tę osobę? Zostanie wylogowana ze wszystkich urządzeń i usunięta z grup.",
   "serverSettings.members.count": {
@@ -2372,11 +2371,8 @@
     "many": "{count} członków",
     "other": "{count} członka"
   },
-  "serverSettings.members.makeAdmin": "Nadaj rolę administratora",
   "serverSettings.members.onlyOwnerAdmins": "Tylko właściciel serwera może zmieniać administratorów.",
-  "serverSettings.members.owner": "Właściciel",
   "serverSettings.members.ownerFixed": "Nie można zmienić właściciela serwera.",
-  "serverSettings.members.removeAdmin": "Odbierz rolę administratora",
   "serverSettings.members.role": "Rola",
   "serverSettings.members.search": {
     "one": "Szukaj wśród {count} członka",

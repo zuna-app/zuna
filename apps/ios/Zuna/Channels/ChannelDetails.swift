@@ -170,7 +170,8 @@ struct ChannelDetails: View {
     }
 
     /// Everyone who can read the channel, which is everyone on the server, or its roster when
-    /// Member doesn't see it: online first, then the rest, faded.
+    /// Member doesn't see it: those online under their roles, in the roles' order, and the rest of
+    /// them under Online, then everyone else, faded.
     @ViewBuilder
     private func members(_ server: AppModel.ServerState, only: Set<String>?, bots: [UserView]) -> some View {
         let (online, offline) = server.channelMembers(model.live(server.entry.id), only: only)
@@ -181,9 +182,9 @@ struct ChannelDetails: View {
             }
             .listRowBackground(Theme.bg2)
         }
-        if !online.isEmpty {
-            Section(t("channels.members.online", ["count": online.count])) {
-                ForEach(online) { member($0, server: server) }
+        ForEach(server.roles.grouped(online)) { group in
+            Section(group.heading) {
+                ForEach(group.users) { member($0, server: server) }
             }
             .listRowBackground(Theme.bg2)
         }
@@ -205,7 +206,7 @@ struct ChannelDetails: View {
                 }
                 Text(user.displayName)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(Theme.nameColor(user.id))
+                    .foregroundStyle(server.nameColour(user.id))
                     .lineLimit(1)
                 if user.bot != nil { BotBadge() }
                 if user.role == .owner {

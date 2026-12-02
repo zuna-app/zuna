@@ -472,9 +472,27 @@ enum A11y {
         static let screenMaxKbps = "settings.screenRules.maxKbps"
         static func device(_ id: String) -> String { "settings.device.\(id)" }
         static func member(_ username: String) -> String { "settings.member.\(username)" }
+        static let roles = "settings.roles"
         static let reports = "settings.reports"
         static let bans = "settings.bans"
         static func ban(_ username: String) -> String { "settings.ban.\(username)" }
         static func accent(_ id: String) -> String { "settings.accent.\(id)" }
+    }
+
+    /// A server's roles in its settings, a role's editor, and someone's role where it shows.
+    enum Roles {
+        static let list = "roles.list"
+        static let create = "roles.create"
+        static func row(_ id: String) -> String { "roles.row.\(id)" }
+        static let editor = "roles.editor"
+        static let name = "roles.name"
+        static let saveName = "roles.saveName"
+        /// A swatch of the editor's palette, by its number, 0 for none.
+        static func colour(_ number: Int) -> String { "roles.colour.\(number)" }
+        /// A permission's switch, by the permission's name, as `messages.pin`.
+        static func permission(_ name: String) -> String { "roles.permission.\(name)" }
+        static let delete = "roles.delete"
+        /// Someone's role beside their name, in Members, a chat's details and a profile.
+        static let chip = "roles.chip"
     }
 }

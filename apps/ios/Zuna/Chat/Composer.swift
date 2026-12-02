@@ -145,6 +145,9 @@ struct Composer: View {
 
     private var isRecording: Bool { recorder.isRecording || round?.isRecording == true }
 
+    /// Files, and voice and video messages, which are files, only where this person's role may send them.
+    private var sendsFiles: Bool { conversation.allows(.messagesFiles) }
+
     private var slowUntil: Double { conversation.slowMode > 0 ? max(conversation.slowUntil, sentUntil) : 0 }
     /// How many seconds until the channel's slow mode lets the next message go, or 0.
     private var slowWait: Int { max(0, Int((slowUntil - now.timeIntervalSince1970 * 1000) / 1000 + 0.999)) }
@@ -263,7 +266,7 @@ struct Composer: View {
                         .padding(.bottom, 1)
                         .accessibilityLabel(t("composer.slowWait", ["time": Format.wait(slowWait)]))
                         .accessibilityIdentifier(A11y.Composer.slowWait)
-                } else if !state.canSend && state.editing == nil {
+                } else if !state.canSend && state.editing == nil && sendsFiles {
                     microphone
                 } else {
                     Button(action: send) {
@@ -337,6 +340,7 @@ struct Composer: View {
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: RoundRecorder.control)) { note in
             // As holding the button in video mode and letting go do.
+            guard sendsFiles else { return }
             if note.object as? String == "start" {
                 recordsVideo = true
                 holding = true
@@ -353,6 +357,7 @@ struct Composer: View {
                 conversation: conversation,
                 caption: text,
                 room: OutgoingFiles.limit - state.files.count,
+                files: sendsFiles,
                 send: { urls in
                     await stageFiles(urls, scoped: false)
                     send()
@@ -391,6 +396,8 @@ struct Composer: View {
             let urls = model.pendingAttachments
             guard !urls.isEmpty, model.chatPath.last == .chat(conversation.key) else { return }
             model.pendingAttachments = []
+            // Not where this person's role may not send files: they go, rather than wait for another chat.
+            guard sendsFiles else { return }
             Task { await stageFiles(urls, scoped: false) }
         }
     }

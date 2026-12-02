@@ -37,6 +37,19 @@ enum Theme {
 
     static func avatarColor(_ seed: String) -> Color { avatarColors[Format.colorIndex(seed, count: avatarColors.count)] }
     static func nameColor(_ seed: String) -> Color { nameColors[Format.colorIndex(seed, count: nameColors.count)] }
+
+    /// Roles' colours, numbered from 1 as the core keeps them, the same on every platform
+    /// (tokens.css's `--role-1`…`--role-12`): red, orange, amber, green, teal, cyan, blue, indigo,
+    /// violet, pink, brown and grey, readable on the dark surfaces.
+    static let roleColours: [Color] = [
+        0xF2555A, 0xF78A3E, 0xF2B33D, 0x4CC38A, 0x3DBFB0, 0x4AB8E0, 0x5B8DEF, 0x8B8EF5, 0xB57EF0, 0xEC6FB0, 0xC59A76, 0xA0A7B4,
+    ].map { Color(hex: $0) }
+
+    /// A role's colour, or nil for none (0) or one this app doesn't have.
+    static func roleColour(_ colour: Int?) -> Color? {
+        guard let colour, roleColours.indices.contains(colour - 1) else { return nil }
+        return roleColours[colour - 1]
+    }
 }
 
 /// The accent colors a person can pick in Appearance, as on the desktop.

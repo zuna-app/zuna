@@ -2152,17 +2152,13 @@
   "serverSettings.invitesHint": "通过邀请链接加入最安全。开放注册后，知道地址的人都可以加入。服务器会获得用于读取个人资料名称和头像的密钥。消息仍保持加密。",
   "serverSettings.leave.action": "退出登录并清除本地数据",
   "serverSettings.leave.lead": "退出 {server} 会清除此设备上的消息。账号和历史消息仍保存在服务器上，你可以用密码重新登录。",
-  "serverSettings.members.admin": "管理员",
   "serverSettings.members.banConfirm": "封禁 {name}？此人会在所有设备上退出登录，并被移出所有群聊。",
   "serverSettings.members.banConfirmUnnamed": "封禁此人？对方会在所有设备上退出登录，并被移出所有群聊。",
   "serverSettings.members.count": {
     "other": "{count} 位成员"
   },
-  "serverSettings.members.makeAdmin": "设为管理员",
   "serverSettings.members.onlyOwnerAdmins": "只有服务器所有者可以更改管理员。",
-  "serverSettings.members.owner": "所有者",
   "serverSettings.members.ownerFixed": "无法更改服务器所有者。",
-  "serverSettings.members.removeAdmin": "撤销管理员权限",
   "serverSettings.members.role": "角色",
   "serverSettings.members.search": {
     "other": "搜索 {count} 位成员"

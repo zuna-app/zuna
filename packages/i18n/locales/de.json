@@ -2223,18 +2223,14 @@
   "serverSettings.invitesHint": "Einladungslinks sind die sicherste Art, Personen aufzunehmen. Bei offener Registrierung können alle beitreten, die die Adresse kennen. Der Server erhält den Schlüssel für Profilnamen und -bilder. Nachrichten bleiben verschlüsselt.",
   "serverSettings.leave.action": "Abmelden und lokale Daten löschen",
   "serverSettings.leave.lead": "Beim Abmelden von {server} werden die Nachrichten auf diesem Gerät gelöscht. Konto und Verlauf bleiben auf dem Server. Du kannst dich wieder mit deinem Passwort anmelden.",
-  "serverSettings.members.admin": "Admin",
   "serverSettings.members.banConfirm": "{name} sperren? Die Person wird überall abgemeldet und aus allen Gruppen entfernt.",
   "serverSettings.members.banConfirmUnnamed": "Diese Person sperren? Sie wird überall abgemeldet und aus allen Gruppen entfernt.",
   "serverSettings.members.count": {
     "one": "{count} Mitglied",
     "other": "{count} Mitglieder"
   },
-  "serverSettings.members.makeAdmin": "Zum Admin machen",
   "serverSettings.members.onlyOwnerAdmins": "Nur der Server-Besitzer kann Admins ändern.",
-  "serverSettings.members.owner": "Besitzer",
   "serverSettings.members.ownerFixed": "Der Server-Besitzer lässt sich nicht ändern.",
-  "serverSettings.members.removeAdmin": "Adminrechte entziehen",
   "serverSettings.members.role": "Rolle",
   "serverSettings.members.search": {
     "one": "{count} Mitglied durchsuchen",

@@ -14,7 +14,8 @@ enum AttachPick: Hashable {
 /// The attach menu, laid out as Telegram's: the camera, then this phone's photos and
 /// videos, newest first, numbered in the order they're picked, with a caption and Send
 /// once some are, and tabs below for files and this device's location. What Telegram
-/// has there and Zuna doesn't, such as polls and contacts, isn't.
+/// has there and Zuna doesn't, such as polls and contacts, isn't. Where this person's
+/// role may not send files, only the location.
 struct AttachSheet: View {
     let serverId: String
     let conversation: ConversationView
@@ -22,6 +23,8 @@ struct AttachSheet: View {
     @Binding var caption: String
     /// How many more files the message can take, as some may wait in the message box already.
     let room: Int
+    /// This person's role may send files here: otherwise there's only the location to send.
+    var files = true
     /// Puts files in the message box and sends it, as its Send does.
     let send: ([URL]) async -> Void
     /// Puts files in the message box, to send from there; scoped for ones from Files.
@@ -59,13 +62,16 @@ struct AttachSheet: View {
     /// A phone without a camera, such as the simulator, shows no tile for it, as Telegram doesn't.
     private var hasCamera: Bool { fakeCamera || UIImagePickerController.isSourceTypeAvailable(.camera) }
 
+    /// The page on show: the one picked, or the location alone where no files may go.
+    private var shown: Page { files ? page : .location }
+
     /// The camera's tile shows what it sees, unless something else has the camera.
-    private var previewing: Bool { hasCamera && !fakeCamera && page == .gallery && !shooting && !model.voice.inCall }
+    private var previewing: Bool { hasCamera && !fakeCamera && shown == .gallery && !shooting && !model.voice.inCall }
 
     var body: some View {
         NavigationStack {
             Group {
-                switch page {
+                switch shown {
                 case .gallery:
                     GalleryPage(
                         library: library,
@@ -85,7 +91,10 @@ struct AttachSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.bg1)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if picked.isEmpty { tabBar } else { captionBar }
+                // No tabs where there's only the location.
+                if files {
+                    if picked.isEmpty { tabBar } else { captionBar }
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -105,7 +114,8 @@ struct AttachSheet: View {
         .interactiveDismissDisabled(sending)
         .onDisappear { sendTask?.cancel() }
         .animation(.snappy(duration: 0.25), value: picked.isEmpty)
-        .task { await library.start() }
+        // Asking for the photos only where they may be sent.
+        .task { if files { await library.start() } }
         // The camera only runs while its tile can be seen, and lets go of it for the camera itself.
         .task(id: previewing) {
             if previewing { feed.start() } else { feed.stop() }
@@ -146,7 +156,7 @@ struct AttachSheet: View {
 
     @ViewBuilder
     private var title: some View {
-        switch page {
+        switch shown {
         case .gallery where library.allowed && !library.albums.isEmpty:
             // Which album the grid shows, as Telegram's Recents.
             Menu {

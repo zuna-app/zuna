@@ -189,6 +189,81 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(zuna.app.staticTexts["Nobody is banned."].waitForExistence(timeout: 10))
     }
 
+    func testMakesARoleAndGivesItFromMembers() throws {
+        let alice = try Peer("alice")
+        // The server's roles, as alice's desktop has them.
+        let roles = { () throws -> [[String: Any]] in try alice.call("getRoles") as? [[String: Any]] ?? [] }
+        // Someone to give it to, made first on the phone.
+        let target = try newAccount("rina")
+        let targetId = try zuna.selfId()
+        zuna.app.terminate()
+        try zuna.launch()
+        try zuna.signIn(as: "alice")
+        try zuna.waitForChats()
+        openSettings(A11y.Settings.server)
+        XCTAssertTrue(zuna.element(A11y.Settings.invites).waitForExistence(timeout: 10))
+        zuna.scrolledTo(A11y.Settings.roles).tap()
+
+        // Made at once, as "New role", whose editor opens on it.
+        let create = zuna.element(A11y.Roles.create)
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertTrue(zuna.element(A11y.Roles.row("owner")).exists)
+        XCTAssertTrue(zuna.element(A11y.Roles.row("member")).exists)
+        zuna.screenshot("94-roles")
+        let before = Set(try roles().compactMap { $0["id"] as? String })
+        create.tap()
+        let field = zuna.element(A11y.Roles.name)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        var roleId = ""
+        try waitFor("alice's desktop to see the new role") {
+            roleId = try roles().first { !before.contains($0["id"] as? String ?? "") && $0["name"] as? String == "New role" }?["id"] as? String ?? ""
+            return !roleId.isEmpty
+        }
+        let id = roleId
+        // Gone again for the other tests, whatever happens here.
+        addTeardownBlock { _ = try? alice.call("deleteRole", [id]) }
+        let role = { () throws -> [String: Any] in try roles().first { $0["id"] as? String == id } ?? [:] }
+
+        // Named, coloured blue, and let pin messages, each as it's set.
+        let name = "Moderator \(UUID().uuidString.prefix(4))"
+        zuna.type(name + "\n", into: A11y.Roles.name, clearing: true)
+        zuna.element(A11y.Roles.saveName).tap()
+        try waitFor("alice's desktop to see its name") { try role()["name"] as? String == name }
+        zuna.element(A11y.Roles.colour(7)).tap()
+        try waitFor("alice's desktop to see it blue") { try role()["colour"] as? Int == 7 }
+        XCTAssertTrue(zuna.element(A11y.Roles.colour(7)).isSelected)
+        let pins = { () throws -> Bool in (try role()["permissions"] as? [String] ?? []).contains("messages.pin") }
+        let pinned = try pins()
+        let toggle = zuna.scrolledTo(A11y.Roles.permission("messages.pin"))
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        zuna.toggle(A11y.Roles.permission("messages.pin"))
+        try waitFor("alice's desktop to see what it may do") { try pins() != pinned }
+        zuna.screenshot("94b-role-editor")
+
+        // Listed among the server's own, then given to rina from Members.
+        zuna.app.navigationBars.buttons.element(boundBy: 0).tap()
+        let row = zuna.app.buttons[A11y.Roles.row(id)]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains(name), row.label)
+        zuna.app.navigationBars.buttons.element(boundBy: 0).tap()
+        zuna.app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "members")).firstMatch.tap()
+        let member = zuna.element(A11y.Settings.member(target))
+        XCTAssertTrue(member.waitForExistence(timeout: 10))
+        XCTAssertFalse(member.label.contains(name))
+        member.tap()
+        let give = zuna.app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Role")).firstMatch
+        XCTAssertTrue(give.waitForExistence(timeout: 5))
+        give.tap()
+        let pick = zuna.app.buttons[name]
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        zuna.screenshot("94c-give-role")
+        pick.tap()
+        try waitFor("alice's desktop to see rina's role", timeout: 30) { try self.aliceSees(targetId)?["role"] as? String == id }
+        // Her role shows by her name.
+        try waitFor("rina's role by her name") { member.label.contains(name) }
+        zuna.screenshot("94d-members-with-roles")
+    }
+
     func testFetchesTheEmoteSetFrom7TVAgain() throws {
         try zuna.launch()
         try zuna.signIn(as: "alice")

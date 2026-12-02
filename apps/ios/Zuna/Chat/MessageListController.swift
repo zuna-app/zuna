@@ -351,13 +351,17 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
             moderates: given.moderates,
             deletesAny: given.deletesAny,
             editChannel: given.editChannel == nil ? nil : { [weak self] in self?.input?.actions.editChannel?() },
-            readOnly: given.readOnly
+            readOnly: given.readOnly,
+            reacts: given.reacts,
+            pins: given.pins,
+            writes: given.writes
         )
     }
 
     /// What of the server and the chat any row may show apart from its own message: when this
     /// changes, every row is drawn again. People are compared by what rows show of them, their
-    /// names and pictures, so someone coming online redraws none.
+    /// names, pictures and roles, whose colours a channel's names take, so someone coming online
+    /// redraws none.
     private struct RowEnvironment: Equatable {
         let entry: ServerEntry
         let selfId: String?
@@ -365,10 +369,15 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
         let emotes: EmoteSet
         let blocked: [String]?
         let users: [String: UserView]
+        let roles: [RoleView]
         /// The channel, whose welcome shows above its oldest message.
         let channel: ChannelView?
         let moderates: Bool
         let canEditChannel: Bool
+        /// What this person's role lets them do to messages here.
+        let reacts: Bool
+        let pins: Bool
+        let writes: Bool
 
         @MainActor init(_ input: Input) {
             entry = input.server.entry
@@ -377,21 +386,26 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
             emotes = input.server.emotes
             blocked = input.server.prefs.blocked
             users = input.server.users
+            roles = input.server.roles
             channel = input.server.channels.first { $0.id == input.conversation.groupId }
             moderates = input.actions.moderates
             canEditChannel = input.actions.editChannel != nil
+            reacts = input.actions.reacts
+            pins = input.actions.pins
+            writes = input.actions.writes
         }
 
         static func == (a: Self, b: Self) -> Bool {
             a.entry == b.entry && a.selfId == b.selfId && a.mentionable == b.mentionable && a.emotes == b.emotes
                 && a.blocked == b.blocked && a.channel == b.channel && a.moderates == b.moderates
-                && a.canEditChannel == b.canEditChannel && samePeople(a.users, b.users)
+                && a.canEditChannel == b.canEditChannel && a.reacts == b.reacts && a.pins == b.pins && a.writes == b.writes
+                && a.roles == b.roles && samePeople(a.users, b.users)
         }
 
         private static func samePeople(_ a: [String: UserView], _ b: [String: UserView]) -> Bool {
             a.count == b.count && a.allSatisfy { id, user in
                 guard let other = b[id] else { return false }
-                return other.displayName == user.displayName && other.avatar == user.avatar
+                return other.displayName == user.displayName && other.avatar == user.avatar && other.role == user.role
             }
         }
     }
@@ -510,7 +524,8 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
         // Not while picking messages, where a tap picks one.
         if input?.selection != nil { return false }
         // Nothing in an opened backup is answered.
-        if gesture is UIPanGestureRecognizer, input?.actions.readOnly == true { return false }
+        // Swiping replies, which nothing does in an opened backup, nor where this person's role may not write.
+        if gesture is UIPanGestureRecognizer, input?.actions.readOnly == true || input?.actions.writes == false { return false }
         guard let pan = gesture as? UIPanGestureRecognizer else { return true }
         let velocity = pan.velocity(in: collectionView)
         // Only a mostly sideways swipe to the left, so scrolling stays as it was.

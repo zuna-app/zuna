@@ -320,6 +320,70 @@ final class ChannelsTests: XCTestCase {
         try waitFor("alice to get the second") { try self.messages(alice, in: made).contains { $0["text"] as? String == "Second, after the wait" } }
     }
 
+    func testOffersOnlyWhatAMembersRoleMayInAChannel() throws {
+        let alice = try Peer("alice")
+        let made = try XCTUnwrap(try alice.call("createChannel", [["type": "text", "name": "notices"]]) as? String)
+        defer { _ = try? alice.call("deleteChannel", [made]) }
+        let key = try XCTUnwrap(try channels(alice).first { $0["id"] as? String == made }?["key"] as? String)
+        let notice = try alice.send(to: key, ["text": "Read this first"])
+        // Member reads it, and does nothing else there.
+        let refuse = { (permissions: [String]) throws in
+            _ = try alice.call("setChannelPermissions", [made, ["member": ["allowed": [], "refused": permissions]]])
+        }
+        try refuse(["messages.send", "messages.files", "messages.react", "messages.pin"])
+        try zuna.launch()
+        try zuna.signIn(as: "bob")
+        try zuna.waitForChats()
+        zuna.tab("Channels").tap()
+        let row = zuna.element(A11y.Channels.row(made))
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        try waitFor("the phone to come into it", timeout: 30) {
+            (try self.appChannel(made)?["conversation"] as? [String: Any])?["ready"] as? Bool == true
+        }
+        row.tap()
+
+        // A line where the message box would be.
+        let line = zuna.element(A11y.Composer.disabled)
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertTrue(line.label.contains("Your role doesn't let you send messages in this channel."), line.label)
+        XCTAssertFalse(zuna.element(A11y.Composer.input).exists)
+        // The message's menu has no reactions, Reply or Pin, and still copies and forwards.
+        let message = zuna.element(A11y.Chat.message(notice))
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        let copy = zuna.app.buttons["Copy text"]
+        try waitFor("the message's menu", timeout: 15) {
+            if !copy.exists { message.press(forDuration: 1.0) }
+            return copy.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(zuna.app.buttons["Forward"].exists)
+        XCTAssertFalse(zuna.app.buttons["Reply"].exists)
+        XCTAssertFalse(zuna.app.buttons["Pin"].exists)
+        XCTAssertFalse(zuna.element(A11y.Chat.quickReaction("👍")).exists)
+        zuna.screenshot("94c-channel-read-only")
+        copy.tap()
+
+        // Let write again, but not react, pin or send files: the box is back, with no microphone.
+        try refuse(["messages.files", "messages.react", "messages.pin"])
+        let input = zuna.element(A11y.Composer.input)
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        XCTAssertFalse(line.exists)
+        XCTAssertTrue(zuna.element(A11y.Composer.send).exists)
+        XCTAssertFalse(zuna.element(A11y.Composer.microphone).exists)
+        let reply = zuna.app.buttons["Reply"]
+        try waitFor("the message's menu again", timeout: 15) {
+            if !reply.exists { message.press(forDuration: 1.0) }
+            return reply.waitForExistence(timeout: 2)
+        }
+        XCTAssertFalse(zuna.app.buttons["Pin"].exists)
+        XCTAssertFalse(zuna.element(A11y.Chat.quickReaction("👍")).exists)
+        zuna.screenshot("94d-channel-no-reactions")
+        reply.tap()
+        // What's written still goes.
+        type("Noted")
+        zuna.element(A11y.Composer.send).tap()
+        try waitFor("alice to get it") { try self.messages(alice, in: made).contains { $0["text"] as? String == "Noted" } }
+    }
+
     /// The keyboard, put away before the editor's switches, menus and slider, as it stays up over
     /// the form once a field has been typed in, and the form scrolls back to that field as a menu
     /// opens: Return in the name's field, which has one line, ends editing.

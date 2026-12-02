@@ -2223,18 +2223,14 @@
   "serverSettings.invitesHint": "Invite links are the safest way to let people join. With open sign-ups, anyone who knows the server address can join. The server gets the key it needs to read profile names and pictures. Messages stay encrypted.",
   "serverSettings.leave.action": "Sign out and erase local data",
   "serverSettings.leave.lead": "Signing out of {server} clears the messages stored on this device. Your account and history stay on the server, and you can sign in again with your password.",
-  "serverSettings.members.admin": "Admin",
   "serverSettings.members.banConfirm": "Ban {name}? They're signed out everywhere and removed from every group.",
   "serverSettings.members.banConfirmUnnamed": "Ban them? They're signed out everywhere and removed from every group.",
   "serverSettings.members.count": {
     "one": "{count} member",
     "other": "{count} members"
   },
-  "serverSettings.members.makeAdmin": "Make admin",
   "serverSettings.members.onlyOwnerAdmins": "Only the server's owner can change its admins.",
-  "serverSettings.members.owner": "Owner",
   "serverSettings.members.ownerFixed": "Nobody can change the server's owner.",
-  "serverSettings.members.removeAdmin": "Remove admin",
   "serverSettings.members.role": "Role",
   "serverSettings.members.search": {
     "one": "Search {count} member",

@@ -2223,18 +2223,14 @@
   "serverSettings.invitesHint": "La forma más segura de invitar es por enlace. Con el registro abierto, cualquiera que conozca la dirección puede unirse. El servidor recibe la clave para leer los nombres y fotos de perfil. Los mensajes siguen cifrados.",
   "serverSettings.leave.action": "Cerrar sesión y borrar datos locales",
   "serverSettings.leave.lead": "Al cerrar sesión en {server}, se borran los mensajes de este dispositivo. Tu cuenta e historial quedan en el servidor. Puedes volver a iniciar sesión con tu contraseña.",
-  "serverSettings.members.admin": "Admin",
   "serverSettings.members.banConfirm": "¿Expulsar a {name}? Se cerrará su sesión en todas partes y saldrá de todos los grupos.",
   "serverSettings.members.banConfirmUnnamed": "¿Expulsar a esta persona? Se cerrará su sesión en todas partes y saldrá de todos los grupos.",
   "serverSettings.members.count": {
     "one": "{count} miembro",
     "other": "{count} miembros"
   },
-  "serverSettings.members.makeAdmin": "Hacer admin",
   "serverSettings.members.onlyOwnerAdmins": "Solo el dueño del servidor puede cambiar sus admins.",
-  "serverSettings.members.owner": "Dueño",
   "serverSettings.members.ownerFixed": "No se puede cambiar al dueño del servidor.",
-  "serverSettings.members.removeAdmin": "Quitar rol de admin",
   "serverSettings.members.role": "Rol",
   "serverSettings.members.search": {
     "one": "Buscar entre {count} miembro",

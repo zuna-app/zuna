@@ -164,6 +164,8 @@ struct ChatScreen: View {
         // Files dragged onto the chat go into the composer, as on the desktop.
         .dropDestination(for: DroppedFile.self) { files, _ in
             guard !server.entry.isArchive, !((peer?.banned == true || peer?.deleted == true) && !isSaved), !conversation.removed, !conversation.blocked else { return false }
+            // Nor where this person's role may not send files, or write at all.
+            guard conversation.allows(.messagesSend), conversation.allows(.messagesFiles) else { return false }
             model.pendingAttachments += files.map(\.url)
             return true
         }
@@ -389,6 +391,18 @@ struct ChatScreen: View {
                 .accessibilityIdentifier(A11y.Composer.disabled)
             } else if let selection, let list {
                 selectionBar(selection, server: server, conversation: conversation, list: list)
+            } else if !conversation.allows(.messagesSend) {
+                // Where this person's role may not write, a line says so in place of the message box.
+                Label(t("composer.disabled.readOnly"), systemImage: "lock")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.text2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(Theme.bg0)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(A11y.Composer.disabled)
             } else {
                 Composer(serverId: serverId, conversation: conversation, server: server, panel: panel)
             }
@@ -467,7 +481,10 @@ struct ChatScreen: View {
             moderates: conversation.may.contains(.messagesModerate),
             deletesAny: server.entry.isTelegram,
             editChannel: server.channel(conversation.key).flatMap { editChannel(server, $0) },
-            readOnly: server.entry.isArchive
+            readOnly: server.entry.isArchive,
+            reacts: conversation.allows(.messagesReact),
+            pins: conversation.allows(.messagesPin),
+            writes: conversation.allows(.messagesSend)
         )
         return MessageListView(
             input: MessageListController.Input(

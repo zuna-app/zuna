@@ -34,6 +34,9 @@ final class AppModel {
         var newDevices: [NewDevice] = []
         /// Where the server's disk stands, which only its admins are told.
         var storage: StorageStatus?
+        /// The server's roles in their order, the highest first, as the core gives them, read again
+        /// when it says they changed. An opened backup has none.
+        var roles: [RoleView] = []
 
         init(entry: ServerEntry, info: ServerInfo?, connection: ConnectionState, me: SelfInfo?, conversations: [ConversationView], channels: [ChannelView], voice: [VoiceMember], calls: [CallView] = [], users: [String: UserView], emotes: EmoteSet, sounds: [SoundView] = [], prefs: Preferences) {
             self.entry = entry
@@ -447,6 +450,7 @@ final class AppModel {
             async let info = session.getInfo()
             async let newDevices = session.getNewDevices()
             async let storage = session.getStorage()
+            async let roles = session.getRoles()
             var server = ServerState(
                 entry: entry,
                 info: try await info,
@@ -463,6 +467,7 @@ final class AppModel {
             )
             server.newDevices = try await newDevices
             server.storage = try await storage
+            server.roles = try await roles
             return server
         } catch {
             toast(t("servers.couldntLoadOne", ["server": entry.name, "error": ErrorText.describe(error)]), .error)
@@ -751,7 +756,8 @@ final class AppModel {
         case let .storage(serverId, storage):
             servers[serverId]?.storage = storage
         case let .roles(serverId):
-            // What this person may do, whose role is above whose, and what each chat and channel allows.
+            // The roles themselves, what this person may do, whose role is above whose, and what each chat and channel allows.
+            refresh(.roles, serverId)
             refresh(.users, serverId)
             refresh(.conversations, serverId)
         case let .emotes(serverId):
@@ -876,7 +882,7 @@ final class AppModel {
 
     /// Something the core said changed on a server, which is fetched again once a burst of such events is over.
     private struct Refresh: Hashable {
-        enum Kind { case conversations, voice, calls, users, emotes, sounds, preferences }
+        enum Kind { case conversations, voice, calls, users, roles, emotes, sounds, preferences }
         let kind: Kind
         let serverId: String
     }
@@ -920,6 +926,9 @@ final class AppModel {
                     servers[serverId]?.setUsers(Dictionary(uniqueKeysWithValues: users.map { ($0.id, $0) }))
                     servers[serverId]?.me = me
                     liveStates[serverId]?.forgetPresence()
+                case .roles:
+                    let roles = try await session.getRoles()
+                    servers[serverId]?.roles = roles
                 case .emotes:
                     let emotes = try await session.getEmotes()
                     servers[serverId]?.emotes = emotes

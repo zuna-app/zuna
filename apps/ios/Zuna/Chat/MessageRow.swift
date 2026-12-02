@@ -73,6 +73,11 @@ struct ChatActions {
     var editChannel: (() -> Void)?
     /// In an opened backup, where messages are only read and copied: nothing replies, reacts or changes anything.
     var readOnly = false
+    /// What this person's role lets them do to messages here, as the conversation's `may` says: in a
+    /// channel it may not let them react, pin or write, which replying and editing their own are too.
+    var reacts = true
+    var pins = true
+    var writes = true
 }
 
 /// The reactions offered first, as on the desktop.
@@ -769,8 +774,8 @@ struct MessageMenu: View {
             Divider()
         }
         if canAct {
-            // None where Telegram takes none on the message.
-            if context.reactions != .only([]) {
+            // None where Telegram takes none on the message, nor where this person's role may not react.
+            if context.reactions != .only([]), actions.reacts {
                 ControlGroup {
                     ForEach(context.reactions.quick, id: \.self) { emoji in
                         Button(emoji) { actions.react(message.id, emoji, nil) }
@@ -781,17 +786,19 @@ struct MessageMenu: View {
                 .controlGroupStyle(.palette)
                 Divider()
             }
-            Button(t("message.action.reply"), systemImage: "arrowshape.turn.up.left") { actions.reply(message) }
+            if actions.writes {
+                Button(t("message.action.reply"), systemImage: "arrowshape.turn.up.left") { actions.reply(message) }
+            }
             Button(t("message.action.forward"), systemImage: "arrowshape.turn.up.right") { actions.forward(message) }
             Button(t("message.action.select"), systemImage: "checkmark.circle") { actions.select(message) }
         }
         if !message.text.isEmpty && !deleted {
             Button(t("message.action.copyText"), systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         }
-        if canAct && own && !message.text.isEmpty && message.forwarded == nil {
+        if canAct && actions.writes && own && !message.text.isEmpty && message.forwarded == nil {
             Button(t("common.edit"), systemImage: "pencil") { actions.edit(message) }
         }
-        if canAct {
+        if canAct && actions.pins {
             Button(message.pinnedAt != nil ? t("message.action.unpin") : t("message.action.pin"), systemImage: message.pinnedAt != nil ? "pin.slash" : "pin") {
                 actions.pin(message, message.pinnedAt == nil)
             }

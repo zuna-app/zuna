@@ -27,6 +27,10 @@ struct VerifyView: View {
                             .foregroundStyle(Theme.text2)
                             .accessibilityIdentifier(A11y.Verify.username)
                     }
+                    // Their role, but Member's, which everyone without another holds.
+                    if !isSelf, let role = server?.shownRole(user) {
+                        RoleChip(role: role)
+                    }
                     notice(trust: trust, name: name, isSelf: isSelf)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
                         ForEach(Array((check?.emoji ?? []).enumerated()), id: \.offset) { _, item in

@@ -170,6 +170,7 @@ struct ForwardSheet: View {
         // Nothing crosses between Telegram and Zuna's servers: from Telegram, its own chats alone.
         let telegram = ServerEntry.telegram
         let places = serverId == telegram ? [telegram] : [serverId] + model.order.filter { $0 != serverId && $0 != telegram }
+        let files = messages.contains { !$0.attachments.isEmpty }
         return places
             .compactMap { model.servers[$0] }
             // Nothing goes into an opened backup, which is only read.
@@ -179,7 +180,9 @@ struct ForwardSheet: View {
                     // Only where it can go: not a group this account left, someone blocked, or an account that's gone.
                     let peer = chat.peerId.flatMap { server.users[$0] }
                     let closed = chat.removed || chat.blocked || peer?.banned == true || peer?.deleted == true
-                    return !closed && !server.prefs.hidden.contains(chat.key) && (needle.isEmpty || chat.title.lowercased().contains(needle))
+                    // Nor a channel where this person's role may not write, or send the files these carry.
+                    let refused = !chat.allows(.messagesSend) || (files && !chat.allows(.messagesFiles))
+                    return !closed && !refused && !server.prefs.hidden.contains(chat.key) && (needle.isEmpty || chat.title.lowercased().contains(needle))
                 })
             }
             .filter { !$0.chats.isEmpty }

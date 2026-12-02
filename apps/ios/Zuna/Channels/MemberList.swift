@@ -16,7 +16,9 @@ extension AppModel.ServerState {
 }
 
 /// A channel's members beside its chat, as on the desktop's right, on an iPad with
-/// room for them: online first, then the rest, faded, with a crown for the owner.
+/// room for them: those online under their roles, in the roles' order, and the rest of
+/// them under Online, then everyone else, faded, each name in its role's colour, with a
+/// crown for the owner.
 /// A tap shows someone's profile, and a long press can also open a chat with them.
 struct ChannelMemberList: View {
     @Environment(AppModel.self) private var model
@@ -37,9 +39,9 @@ struct ChannelMemberList: View {
                     heading(t("channels.members.bots", ["count": bots.count]))
                     ForEach(bots) { row($0, online: false, faded: false) }
                 }
-                if !members.online.isEmpty {
-                    heading(t("channels.members.online", ["count": members.online.count]))
-                    ForEach(members.online) { row($0, online: true) }
+                ForEach(server.roles.grouped(members.online)) { group in
+                    heading(group.heading)
+                    ForEach(group.users) { row($0, online: true) }
                 }
                 if !members.offline.isEmpty {
                     heading(t("channels.members.offline", ["count": members.offline.count]))
@@ -77,7 +79,7 @@ struct ChannelMemberList: View {
                 AvatarView(name: user.displayName, seed: user.id, source: user.avatar.map { .avatar($0, serverId: server.entry.id) } ?? .none, size: 32, online: online)
                 Text(user.displayName)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(Theme.nameColor(user.id))
+                    .foregroundStyle(server.nameColour(user.id))
                     .lineLimit(1)
                 if user.bot != nil { BotBadge() }
                 if user.role == .owner {
@@ -102,5 +104,12 @@ struct ChannelMemberList: View {
             }
         }
         .accessibilityIdentifier(A11y.Channels.listedMember(user.id))
+    }
+}
+
+extension RoleGroup {
+    /// What a member list says above them: their role's name, or Online for Member's, and how many.
+    var heading: String {
+        role.map { t("channels.members.role", ["name": $0.shownName, "count": users.count]) } ?? t("channels.members.online", ["count": users.count])
     }
 }

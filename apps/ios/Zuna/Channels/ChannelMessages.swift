@@ -156,7 +156,8 @@ struct ChannelMessageRow: View {
             } label: {
                 Text(name)
                     .font(.system(size: textSize, weight: .semibold))
-                    .foregroundStyle(known ? Theme.nameColor(message.senderId) : Theme.channelMuted)
+                    // In its role's colour, if it has one.
+                    .foregroundStyle(known ? server.nameColour(message.senderId) : Theme.channelMuted)
                     .lineLimit(1)
             }
             .buttonStyle(.plain)
@@ -227,7 +228,7 @@ struct ChannelMessageRow: View {
                 MessageButtonsView(message: message) { row, column in actions.press(message, row, column) }
             }
             if !message.reactions.isEmpty {
-                ChannelReactions(message: message, server: server, canAdd: selectable, react: { actions.react(message.id, $0, $1) }, add: { actions.pickReaction(message.id) })
+                ChannelReactions(message: message, server: server, canReact: actions.reacts, canAdd: selectable && actions.reacts, react: { actions.react(message.id, $0, $1) }, add: { actions.pickReaction(message.id) })
             }
             if message.status == .failed {
                 Button {
@@ -417,6 +418,8 @@ private struct ChannelReactions: View {
     @Environment(AppModel.self) private var model
     let message: MessageView
     let server: AppModel.ServerState
+    /// This person's role may react here, so a reaction's chip adds theirs or takes it back.
+    let canReact: Bool
     let canAdd: Bool
     let react: (String, EmoteRef?) -> Void
     let add: () -> Void
@@ -448,8 +451,10 @@ private struct ChannelReactions: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(mine ? accent.color : .clear))
                 }
                 .buttonStyle(.plain)
+                .allowsHitTesting(canReact)
                 .accessibilityLabel(t("message.reaction.label", ["reaction": reaction.key, "names": names(reaction, selfId)]))
                 .accessibilityAddTraits(mine ? .isSelected : [])
+                .accessibilityRemoveTraits(canReact ? [] : .isButton)
                 .accessibilityIdentifier(A11y.Chat.reaction(reaction.key))
             }
             if canAdd {

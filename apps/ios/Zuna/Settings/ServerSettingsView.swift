@@ -3,7 +3,7 @@ import SwiftUI
 import ZunaModels
 
 /// The server, for whoever's role may change some of it, with the desktop's sections:
-/// overview, invites, members, channels, screen sharing, emotes and storage, each for
+/// overview, invites, roles, members, channels, screen sharing, emotes and storage, each for
 /// whoever's role may do what it's for.
 struct ServerSettingsView: View {
     let serverId: String
@@ -26,6 +26,14 @@ struct ServerSettingsView: View {
                 }
                 if server.may(.invitesCreate) || server.may(.invitesManage) || server.may(.serverManage) {
                     invites(server)
+                }
+                if server.may(.rolesManage) {
+                    Section(t("serverSettings.sections.roles")) {
+                        NavigationLink { RolesView(serverId: serverId) } label: {
+                            LabeledContent(t("serverSettings.sections.roles"), value: "\(server.roles.count)")
+                        }
+                        .accessibilityIdentifier(A11y.Settings.roles)
+                    }
                 }
                 if server.may(.membersBan) || server.may(.rolesManage) {
                     Section(t("serverSettings.sections.members")) {
@@ -177,14 +185,13 @@ struct ServerSettingsView: View {
     }
 }
 
-/// Everyone on the server, with roles, giving Admin for the owner, and banning for whoever's role
-/// may, as on the desktop. Someone banned is in Bans.
+/// Everyone on the server, with their roles, giving a role for the owner and admins, and banning
+/// for whoever's role may, as on the desktop. Someone banned is in Bans.
 struct ServerMembersView: View {
     let serverId: String
 
     @Environment(AppModel.self) private var model
     @State private var query = ""
-    @State private var target: UserView?
     @State private var banning: UserView?
 
     var body: some View {
@@ -196,34 +203,29 @@ struct ServerMembersView: View {
             .filter { needle.isEmpty || $0.displayName.lowercased().contains(needle) || $0.username.lowercased().contains(needle) }
             .sorted { $0.displayName.lowercased() < $1.displayName.lowercased() }
         List(users) { user in
-            Button {
-                // Only from a role above theirs, which nobody's is to the owner or themselves: Admin
-                // is the owner's to give, and banning is for whoever's role may.
-                if user.outranked && (gives(user) || server?.may(.membersBan) == true) {
-                    target = user
-                } else if user.id != server?.me?.userId {
-                    model.toast(user.role == .owner ? t("serverSettings.members.ownerFixed") : t("serverSettings.members.onlyOwnerAdmins"))
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    WithPresence(serverId: serverId, user: user) { online in
-                        AvatarView(name: user.displayName, seed: user.id, source: user.avatar.map { .avatar($0, serverId: serverId) } ?? .none, size: 36, online: online)
+            Group {
+                // Only from a role above theirs, which nobody's is to the owner or themselves: roles
+                // are the owner's and admins' to give, and banning is for whoever's role may.
+                if let server, user.outranked && (gives(user, server) || server.may(.membersBan)) {
+                    Menu {
+                        actions(user, server)
+                    } label: {
+                        row(user, server)
                     }
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 5) {
-                            Text(user.displayName).foregroundStyle(Theme.text1)
-                            if user.bot != nil { BotBadge() }
+                } else {
+                    Button {
+                        guard user.id != server?.me?.userId else { return }
+                        if user.role == .owner {
+                            model.toast(t("serverSettings.members.ownerFixed"))
+                        } else if user.role == .admin {
+                            model.toast(t("serverSettings.members.onlyOwnerAdmins"))
                         }
-                        Text("@\(user.username)").font(.caption).foregroundStyle(Theme.text3)
+                    } label: {
+                        row(user, server)
                     }
-                    Spacer()
-                    if user.role.manages {
-                        Label(user.role == .owner ? t("serverSettings.members.owner") : t("serverSettings.members.admin"), systemImage: "crown.fill").font(.caption).foregroundStyle(Theme.text2)
-                    }
+                    .buttonStyle(.plain)
                 }
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
             .listRowBackground(Theme.bg2)
             .accessibilityIdentifier(A11y.Settings.member(user.username))
         }
@@ -232,24 +234,55 @@ struct ServerMembersView: View {
         .searchable(text: $query, prompt: t("serverSettings.members.search", ["count": members.count]))
         .navigationTitle(t("serverSettings.sections.members"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(target?.displayName ?? "", isPresented: $target.isPresent(), presenting: target) { user in
-            if gives(user) {
-                Button(user.role == .admin ? t("serverSettings.members.removeAdmin") : t("serverSettings.members.makeAdmin")) {
-                    model.run { try await model.core.session(serverId).setServerRole(user.id, role: user.role == .admin ? .member : .admin) }
-                }
-            }
-            if server?.may(.membersBan) == true {
-                Button(t("serverSettings.ban.action"), role: .destructive) { banning = user }
-            }
-        }
         .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: $banning.isPresent(), titleVisibility: .visible, presenting: banning) { user in
             Button(t("serverSettings.ban.action"), role: .destructive) { model.run { try await model.core.session(serverId).banUser(user.id) } }
         }
     }
 
-    /// Whether this person gives or takes someone's Admin, which only the owner does, and never a bot's, which holds no role.
-    private func gives(_ user: UserView) -> Bool {
-        model.servers[serverId]?.me?.role == .owner && user.bot == nil
+    private func row(_ user: UserView, _ server: AppModel.ServerState?) -> some View {
+        HStack(spacing: 12) {
+            WithPresence(serverId: serverId, user: user) { online in
+                AvatarView(name: user.displayName, seed: user.id, source: user.avatar.map { .avatar($0, serverId: serverId) } ?? .none, size: 36, online: online)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text(user.displayName).foregroundStyle(Theme.text1)
+                    if user.bot != nil { BotBadge() }
+                }
+                Text("@\(user.username)").font(.caption).foregroundStyle(Theme.text3)
+            }
+            Spacer()
+            if let role = server?.shownRole(user) { RoleChip(role: role) }
+        }
+        .contentShape(.rect)
+    }
+
+    /// Giving them a role, from those this person may give, with a tick by theirs, and banning them.
+    @ViewBuilder
+    private func actions(_ user: UserView, _ server: AppModel.ServerState) -> some View {
+        if gives(user, server) {
+            Picker(selection: Binding(get: { server.roles.of(user)?.id ?? .member }, set: { give($0, to: user) })) {
+                ForEach(server.roles.givable(byOwner: server.me?.role == .owner)) { role in
+                    Text(role.shownName).tag(role.id)
+                }
+            } label: {
+                Label(t("serverSettings.members.role"), systemImage: "shield")
+            }
+            .pickerStyle(.menu)
+        }
+        if server.may(.membersBan) {
+            Button(t("serverSettings.ban.action"), systemImage: "nosign", role: .destructive) { banning = user }
+        }
+    }
+
+    /// Whether this person gives someone a role: the owner or an admin, and never to a bot, which holds none.
+    private func gives(_ user: UserView, _ server: AppModel.ServerState) -> Bool {
+        server.may(.rolesManage) && user.bot == nil
+    }
+
+    private func give(_ role: Role, to user: UserView) {
+        guard role != model.servers[serverId]?.roles.of(user)?.id else { return }
+        model.run { try await model.core.session(serverId).setServerRole(user.id, role: role) }
     }
 
     /// What banning someone does, asked before it's done.

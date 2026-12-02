@@ -2152,17 +2152,13 @@
   "serverSettings.invitesHint": "招待リンクでの参加が最も安全です。登録を公開すると、アドレスを知っている人は誰でも参加できます。サーバーはプロフィールの名前と画像を読むための鍵を受け取ります。メッセージは暗号化されたままです。",
   "serverSettings.leave.action": "ログアウトしてローカルデータを消去",
   "serverSettings.leave.lead": "{server} からログアウトすると、この端末のメッセージが消去されます。アカウントと履歴はサーバーに残ります。パスワードで再ログインできます。",
-  "serverSettings.members.admin": "管理者",
   "serverSettings.members.banConfirm": "{name} のアクセスを禁止しますか？全端末がログアウトし、すべてのグループから削除されます。",
   "serverSettings.members.banConfirmUnnamed": "このユーザーのアクセスを禁止しますか？全端末がログアウトし、すべてのグループから削除されます。",
   "serverSettings.members.count": {
     "other": "メンバー {count} 人"
   },
-  "serverSettings.members.makeAdmin": "管理者にする",
   "serverSettings.members.onlyOwnerAdmins": "管理者を変更できるのはサーバー所有者のみです。",
-  "serverSettings.members.owner": "所有者",
   "serverSettings.members.ownerFixed": "サーバー所有者は変更できません。",
-  "serverSettings.members.removeAdmin": "管理者権限を解除",
   "serverSettings.members.role": "ロール",
   "serverSettings.members.search": {
     "other": "メンバー {count} 人を検索"

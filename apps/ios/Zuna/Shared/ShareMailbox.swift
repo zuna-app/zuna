@@ -55,7 +55,8 @@ struct ShareServer: Codable, Identifiable, Sendable {
             )
         }
         for channel in channels where !channel.unreadable {
-            guard let chat = channel.conversation, open(chat) else { continue }
+            // Not one where this person's role may not write.
+            guard let chat = channel.conversation, open(chat), chat.allows(.messagesSend) else { continue }
             targets.append(ShareTarget(
                 serverId: entry.id,
                 key: chat.key,

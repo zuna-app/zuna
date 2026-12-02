@@ -367,6 +367,10 @@ struct ConversationDetails: View {
                     .accessibilityIdentifier(A11y.Details.edit)
                 }
             }
+            // Their role, but Member's, which everyone without another holds.
+            if conversation.kind == .dm, let role = server.shownRole(peer) {
+                RoleChip(role: role)
+            }
             if let peer, !isSelf, !peer.deleted, let bot = peer.bot {
                 // Nobody is using a bot, so it's never online and was never last seen. Whose it is
                 // and what it reads stand there instead.
