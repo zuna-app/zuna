@@ -13,4 +13,5 @@ export { plainText } from "./plain-text";
 export { notifiedChats, previewCall, previewPush, type CallPreview, type NotifiedChats, type PushPreview } from "./push";
 export { useCatalog } from "./i18n";
 export { parseVoiceIdentity, voiceIdentity, voiceKeyIndex, voiceSenderKey, VOICE_KEY_RING, type VoiceIdentity } from "./voice";
+export { effective, groupMemberMay } from "./permissions";
 export * from "./types";

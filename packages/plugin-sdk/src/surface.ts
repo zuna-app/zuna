@@ -166,6 +166,7 @@ export const SESSION: Record<MethodName<ServerSession>, Rule> = {
   createGroup: "never",
   deleteGroup: "never",
   leaveGroup: "never",
+  setGroupMay: "never",
   setGroupRole: "never",
   updateGroupMeta: "never",
   createChannel: "never",

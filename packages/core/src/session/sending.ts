@@ -174,10 +174,18 @@ export abstract class SessionSending extends SessionConversations {
   }
 
   /**
-   * Refuses what this person's role doesn't let them do in a channel, before it's queued: an honest
-   * app holds its own person, as nothing sealed names them to the server. Elsewhere anything goes.
+   * Refuses what this person's role doesn't let them do in a channel, or a group's roster in a group,
+   * before it's queued: an honest app holds its own person, as nothing sealed names them to the server.
+   * Elsewhere anything goes.
    */
   protected assertMay(group: CachedGroup | undefined, body?: MessageBody | null, permission: Permission = "messages.send"): void {
+    // In a group, by what its roster lets members do, which its admins may all of.
+    if (group?.kind === "group") {
+      const may = this.conversationMay(group);
+      const refused = (name: string) => !may.includes(name as (typeof may)[number]);
+      if (refused(permission) || (body?.attachments?.length && refused("messages.files"))) throw new Error(permission === "messages.pin" ? t("errors.groupMembersCantPin") : t("errors.groupMembersCantSend"));
+      return;
+    }
     if (group?.kind !== "channel") return;
     const may = this.mayIn(this.account.userId, group.id);
     if (!may.has(permission)) throw new Error(permission === "messages.react" ? t("errors.yourRoleCantReactHere") : permission === "messages.pin" ? t("errors.yourRoleCantPinHere") : t("errors.yourRoleCantSendHere"));

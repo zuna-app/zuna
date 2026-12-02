@@ -8,7 +8,8 @@ import type { Link } from "../generations";
 import { equalBytes, fromBase64, toBase64 } from "../encoding";
 import { describeExport } from "../export";
 import { parseProfile } from "../validate";
-import type { AvatarRef, DeviceView, GroupRole, Profile, SafetyCheck, ServerDataExport } from "../types";
+import type { AvatarRef, DeviceView, GroupMay, GroupRole, Profile, SafetyCheck, ServerDataExport } from "../types";
+import { readGroupMay } from "../roster";
 import { PROFILE_AGAIN, rotationTiming, type GroupMeta, emptyProfile } from "./shared";
 import { SessionSending } from "./sending";
 
@@ -305,14 +306,18 @@ export abstract class SessionManagement extends SessionSending {
         const group = await this.api.group(groupId);
         const cached = this.applyGroup(group);
         const held = this.rosterOf(cached);
-        if (!held || !held.roster.admins.includes(this.account.userId)) throw new Error(t("errors.onlyAdminsAddPeople"));
+        const admin = !!held?.roster.admins.includes(this.account.userId);
+        // A member adds people while the roster lets them, and a bot never: it brings nobody into a chat.
+        const member = !!held?.roster.members.includes(this.account.userId) && !!held?.roster.may.includes("add") && !this.account.bot;
+        if (!held || (!admin && !member)) throw new Error(t("errors.onlyAdminsAddPeople"));
         // Someone the server lists but the roster doesn't was never let in, so they're added like anyone else.
         const missing = userIds.filter((id) => !group.members.some((member) => member.user_id === id) || !held.roster.members.includes(id));
         const packages: { deviceId: string; data: Uint8Array }[] = [];
         for (const userId of missing) packages.push(...(await this.claimKeyPackages(userId, groupId)));
         if (packages.length === 0) throw new Error(t("errors.thosePeopleHaveNoDevices"));
         let grants: { user_id: string; data: Uint8Array }[] | undefined;
-        if (this.sharesHistory(cached)) {
+        // History is the admins' to hand on: whoever a member adds reads from when they came.
+        if (admin && this.sharesHistory(cached)) {
           // Hand older epoch keys to each new member, sealed so that only they can read them.
           grants = [];
           const keys = this.allEpochKeys(groupId);
@@ -391,6 +396,12 @@ export abstract class SessionManagement extends SessionSending {
   async updateGroupMeta(groupId: string, changes: GroupMeta, avatarBlob?: Blob | null, historyVisible?: boolean): Promise<void> {
     const group = this.groups.get(groupId);
     if (!group) return;
+    // A member changes a group's name, description and picture while its roster lets them, and how long
+    // messages last and whether history is shared stay its admins'.
+    if (group.kind === "group" && !this.isGroupAdmin(group, this.account.userId)) {
+      const own = changes.disappearAfter !== undefined || changes.historyVisible !== undefined || historyVisible !== undefined;
+      if (own || !this.memberMayOf(group).includes("details")) throw new Error(t("errors.onlyAdminsChangeDetails"));
+    }
     const meta: GroupMeta = { ...group.meta, ...changes };
     if (historyVisible !== undefined) meta.historyVisible = historyVisible;
     if (avatarBlob) {
@@ -412,6 +423,24 @@ export abstract class SessionManagement extends SessionSending {
     current.metaVersion = version;
     this.persistGroup(current);
     if (timerChanged) this.noteTimerChange(groupId, this.account.userId, meta.disappearAfter ?? 0);
+    this.emitConversations();
+  }
+
+  /**
+   * Says what a group's members who aren't admins may do: write, pin, add people, and change its
+   * name, description and picture. It's in the roster, so only an admin says, and every member holds
+   * the same, which the server's copy then follows.
+   */
+  async setGroupMay(groupId: string, may: GroupMay[]): Promise<void> {
+    const wanted = readGroupMay(may);
+    if (!wanted) throw new Error(t("errors.thoseArentWhatMembersMay"));
+    await this.withLock(groupId, () =>
+      this.commitWithRetry(groupId, async () => {
+        const held = this.rosterOf(this.groups.get(groupId)!);
+        if (!held?.roster.admins.includes(this.account.userId)) throw new Error(t("errors.onlyAdminsChangeWhatMembersMay"));
+        return { kind: "update", roster: { admins: held.roster.admins, members: held.roster.members, may: wanted } };
+      }),
+    );
     this.emitConversations();
   }
 

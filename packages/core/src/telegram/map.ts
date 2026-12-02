@@ -532,6 +532,7 @@ export function conversationView(chat: TdObject, context: ChatContext): Conversa
     slowUntil: 0,
     // Telegram holds its own rules: the app offers everything, and a refusal comes back from it.
     may: [...EVERYONE_IN_A_CHAT],
+    memberMay: null,
   };
 }
 

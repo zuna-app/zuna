@@ -3,7 +3,7 @@
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { manifestParts, parseManifest, readManifestPart, joinManifestParts, manifestPartId, isManifestPart, MANIFEST_MOST_PARTS } from "../src/manifest";
-import { heldRoster, readmitsNobody, readRoster, rosterHash, rosterJump } from "../src/roster";
+import { heldRoster, readmitsNobody, readRoster, rosterHash, rosterJump, rosterStep, type SignedRoster } from "../src/roster";
 import { readWav, writeWav } from "../src/sounds";
 import { readYouTubeLink, sameWatch, watchBeats, watchPosition, type WatchState } from "../src/watch";
 import { fromRecoveryText, toRecoveryText, utf8 } from "../src/encoding";
@@ -105,8 +105,8 @@ describe("the trust manifest", () => {
 });
 
 describe("a group's roster", () => {
-  const signed = (version: number, admins: string[], members: string[], by: string, prev = "") =>
-    readRoster("g", utf8(JSON.stringify({ r: JSON.stringify({ v: 1, group: "g", version, admins, members, prev, by: { userId: by, deviceId: "d" } }), s: "AAAA" })))!;
+  const signed = (version: number, admins: string[], members: string[], by: string, prev = "", may?: unknown) =>
+    readRoster("g", utf8(JSON.stringify({ r: JSON.stringify({ v: 1, group: "g", version, admins, members, ...(may === undefined ? {} : { may }), prev, by: { userId: by, deviceId: "d" } }), s: "AAAA" })))!;
   const context = { adminPresent: true, signerServerAdmin: false };
 
   it("reads only what's a roster for this group", () => {
@@ -121,15 +121,41 @@ describe("a group's roster", () => {
     const held = heldRoster(kept);
     expect(rosterJump(held, kept, context)).toBeNull();
     // Going back to an older one is only ever for one that lets nobody in again, and makes nobody an admin again.
-    expect(readmitsNobody({ admins: ["a"], members: ["a"] }, kept.roster)).toBe(true);
-    expect(readmitsNobody({ admins: ["a"], members: ["a", "c"] }, kept.roster)).toBe(false);
-    expect(readmitsNobody({ admins: ["a", "b"], members: ["a", "b"] }, kept.roster)).toBe(false);
+    expect(readmitsNobody({ admins: ["a"], members: ["a"], may: ["send", "pin"] }, kept.roster)).toBe(true);
+    expect(readmitsNobody({ admins: ["a"], members: ["a", "c"], may: ["send", "pin"] }, kept.roster)).toBe(false);
+    expect(readmitsNobody({ admins: ["a", "b"], members: ["a", "b"], may: ["send", "pin"] }, kept.roster)).toBe(false);
+    // Nor give members anything they didn't have.
+    expect(readmitsNobody({ admins: ["a"], members: ["a"], may: ["send", "pin", "add"] }, kept.roster)).toBe(false);
     expect(rosterJump(held, signed(2, ["b"], ["a", "b"], "b"), context)).toMatch(/another version/);
     expect(rosterJump(held, signed(1, ["a"], ["a"], "a"), context)).toMatch(/older/);
     expect(rosterJump(held, signed(3, ["a"], ["a"], "a", "wrong"), context)).toMatch(/doesn't follow/);
     expect(rosterJump(held, signed(3, ["a"], ["a"], "a", rosterHash(kept.bytes)), context)).toBeNull();
     expect(rosterJump(held, signed(5, ["a"], ["a"], "a"), context)).toBeNull();
     expect(rosterJump(held, signed(5, ["b"], ["a", "b"], "b"), context)).toMatch(/wasn't an admin/);
+  });
+
+  it("says what members may, as writing and pinning where it doesn't, and nothing else", () => {
+    expect(signed(1, ["a"], ["a"], "a").roster.may).toEqual(["send", "pin"]);
+    expect(signed(1, ["a"], ["a"], "a", "", ["details", "add"]).roster.may).toEqual(["add", "details"]);
+    const bytes = (may: unknown) => utf8(JSON.stringify({ r: JSON.stringify({ v: 1, group: "g", version: 1, admins: ["a"], members: ["a"], may, prev: "", by: { userId: "a", deviceId: "d" } }), s: "AAAA" }));
+    for (const may of [["fly"], ["send", "send"], "send", null]) expect(readRoster("g", bytes(may))).toBeNull();
+  });
+
+  it("lets a member add people, and change nothing else, while the version before lets members add", () => {
+    const open = signed(2, ["a"], ["a", "b", "x"], "a", "", ["send", "pin", "add"]);
+    const shut = signed(2, ["a"], ["a", "b", "x"], "a", "", ["send", "pin"]);
+    const next = (from: SignedRoster, members: string[], admins = ["a"], may: unknown = from.roster.may) => signed(3, admins, members, "b", rosterHash(from.bytes), may);
+    expect(rosterStep(heldRoster(open), next(open, ["a", "b", "x", "c"]), context)).toBeNull();
+    expect(rosterStep(heldRoster(shut), next(shut, ["a", "b", "x", "c"]), context)).toMatch(/wasn't allowed/);
+    // Only adding, at the end: never taking anyone out, making an admin, or letting members do more.
+    expect(rosterStep(heldRoster(open), next(open, ["a", "b", "c"]), context)).toMatch(/wasn't allowed/);
+    expect(rosterStep(heldRoster(open), next(open, ["a", "b", "x", "c"], ["a", "b"]), context)).toMatch(/wasn't allowed/);
+    expect(rosterStep(heldRoster(open), next(open, ["a", "b", "x", "c"], ["a"], ["send", "pin", "add", "details"]), context)).toMatch(/wasn't allowed/);
+    // Leaving changes nothing of what members may either.
+    expect(rosterStep(heldRoster(shut), next(shut, ["a", "x"]), context)).toBeNull();
+    expect(rosterStep(heldRoster(shut), next(shut, ["a", "x"], ["a"], ["send", "pin", "add"]), context)).toMatch(/wasn't allowed/);
+    // An admin changes it as they like.
+    expect(rosterStep(heldRoster(shut), signed(3, ["a"], ["a", "b", "x"], "a", rosterHash(shut.bytes), ["add"]), context)).toBeNull();
   });
 });
 

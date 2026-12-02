@@ -363,6 +363,13 @@ export async function previewPush(
     const may = (permission: "messages.send" | "messages.files") => rules.empty || rules.allowed(senderUser, bot, permission, groupId, message.created_at);
     if (!may("messages.send") || (body.attachments?.length && !may("messages.files"))) return preview({ hidden: true });
   }
+  // In a group, what its author couldn't send in its epoch, by the roster of that epoch, shows nothing, as in the app:
+  // the one this device kept, or of an epoch followed to, the one it checked there.
+  if (group.kind === "group") {
+    const row = db.get<{ data: Uint8Array }>("SELECT data FROM group_rosters WHERE group_id = ? AND epoch = ?", [groupId, message.epoch]);
+    const then = row ? read<{ admins: string[]; may: string[] }>("roster", `${groupId}:${message.epoch}`, row.data) : followed?.roster ? (readRoster(groupId, followed.roster)?.roster ?? null) : null;
+    if (then && !then.admins.includes(senderUser) && !then.may.includes("send")) return preview({ hidden: true });
+  }
 
   const prefsRow = db.get<{ v: Uint8Array }>("SELECT v FROM kv WHERE k = ?", ["prefs"]);
   const prefs = prefsRow ? read<Partial<Preferences>>("kv", "prefs", prefsRow.v) : {};
@@ -389,14 +396,14 @@ export async function previewPush(
  */
 async function rulesLog(db: LocalDb, read: <T>(name: string, row: string, data: Uint8Array) => T, api: Api, deadline: number): Promise<RulesLog | null> {
   const rules = new RulesLog();
-  rules.add(db.all<{ entry: string }>("SELECT entry FROM rules_log").flatMap((row) => parseRulesEntry(JSON.parse(row.entry)) ?? []));
+  rules.add(db.all<{ seq: number; data: Uint8Array }>("SELECT seq, data FROM rules_log").flatMap((row) => parseRulesEntry(read<unknown>("rules", String(row.seq), row.data)) ?? []));
   const headRow = db.get<{ v: Uint8Array }>("SELECT v FROM kv WHERE k = ?", ["rules_head"]);
   rules.head = headRow ? read<number>("kv", "rules_head", headRow.v) : 0;
   while (rules.head < api.rulesSaid) {
     if (Date.now() + pushTiming.request > deadline) return null;
     try {
       const { entries, head } = await api.rules(rules.head);
-      rules.add(entries.flatMap((value) => parseRulesEntry(value) ?? []));
+      rules.add((Array.isArray(entries) ? entries : []).flatMap((value) => parseRulesEntry(value) ?? []));
       if (!(head > rules.head)) break;
       rules.head = head;
     } catch {

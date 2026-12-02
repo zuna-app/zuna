@@ -348,7 +348,7 @@ export abstract class SessionVault extends SessionLocal {
       const said = rosters[group.id];
       const left = group.rosterBefore ? rosterHash(fromBase64(group.rosterBefore)) : null;
       if (said && said.v >= held.roster.version && said.h !== left) continue;
-      rosters[group.id] = { v: held.roster.version, h: rosterHash(held.bytes), a: held.roster.admins, m: held.roster.members };
+      rosters[group.id] = { v: held.roster.version, h: rosterHash(held.bytes), a: held.roster.admins, m: held.roster.members, y: held.roster.may };
     }
     return rosters;
   }

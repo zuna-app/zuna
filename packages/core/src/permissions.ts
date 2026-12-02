@@ -2,7 +2,7 @@
 // role may do, is the server's word. This is what the core works out from it, with nothing of
 // a session in it.
 
-import type { BuiltinRole, ChannelOverride, ChannelPermission, ConversationPermission, Permission, Role, ServerPermission } from "./types";
+import type { BuiltinRole, ChannelOverride, ChannelPermission, ConversationPermission, GroupMay, Permission, Role, ServerPermission } from "./types";
 
 export const SERVER_PERMISSIONS: readonly ServerPermission[] = [
   "server.manage",
@@ -99,11 +99,25 @@ export function inConversation(may: Set<Permission>): ConversationPermission[] {
   return IN_CONVERSATIONS.filter((name) => may.has(name as Permission));
 }
 
-/** What everyone may do in a direct message, and every member of a group, but its admins' own. */
+/** What everyone may do in a direct message. */
 export const EVERYONE_IN_A_CHAT: readonly ConversationPermission[] = ["messages.send", "messages.files", "messages.react", "messages.pin"];
 
 /** What a group's admins may do there: everything. */
 export const GROUP_ADMIN: readonly ConversationPermission[] = [...EVERYONE_IN_A_CHAT, "messages.moderate", "slow.exempt", "group.add", "group.details", "group.manage"];
+
+/** What in a group's roster lets its members do each thing there. What isn't named is the admins' alone, or anyone's. */
+export const GROUP_MAY_NEEDED: Readonly<Partial<Record<ConversationPermission, GroupMay>>> = {
+  "messages.send": "send",
+  "messages.files": "send",
+  "messages.react": "send",
+  "messages.pin": "pin",
+  "group.add": "add",
+  "group.details": "details",
+};
+
+/** What a group's members who aren't admins may do there, by what its roster lets them. */
+export const groupMemberMay = (may: readonly GroupMay[]): ConversationPermission[] =>
+  (Object.entries(GROUP_MAY_NEEDED) as [ConversationPermission, GroupMay][]).filter(([, need]) => may.includes(need)).map(([permission]) => permission);
 
 // --- The rules log ---
 //

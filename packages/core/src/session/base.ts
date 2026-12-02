@@ -23,7 +23,7 @@ import { mediaTag } from "../search";
 import { Socket, type SocketFrame } from "../socket";
 import type { SignedRoster } from "../roster";
 import type { WatchState } from "../watch";
-import type { ConnectionState, ConversationPermission, CoreEvent, EmoteSet, LinkPreview, MediaKind, MessageBody, Permission, Preferences, SelfPermission, PushSettings, ServerInfo, StorageStatus, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
+import type { ConnectionState, ConversationPermission, CoreEvent, EmoteSet, GroupMay, LinkPreview, MediaKind, MessageBody, Permission, Preferences, SelfPermission, PushSettings, ServerInfo, StorageStatus, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
 import type { IdentityState, CachedUser, GroupMeta, CachedGroup, CachedChannel, CachedRole, CachedSound, Mutex, TreeMember } from "./shared";
 import type { LogStanding } from "./directory";
 import { RulesLog } from "../permissions";
@@ -169,6 +169,8 @@ export abstract class SessionBase {
    */
   protected standingCache = new Map<string, Standing | null>();
   protected rosters = new Map<string, { text: string; signed: SignedRoster | null }>();
+  /** What groups' rosters said in each epoch, by `group:epoch`, as far as it's been read (`rosterAt`). */
+  protected rostersAt = new Map<string, { admins: string[]; may: GroupMay[] }>();
   /** Leaves already warned about, so one ghost makes one warning. */
   protected warnedLeaves = new Set<string>();
   /** Messages that later ones say were sent, and that haven't arrived, by group and ID. */

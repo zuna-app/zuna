@@ -4,7 +4,7 @@ import * as wasm from "@zuna/crypto";
 import { ApiError, decode, type ApiGroup, type CommitRequest } from "../api";
 import { CONTENT_LABEL, SEND_LABEL, parseCertificate } from "../crypto";
 import { equalBytes, fromBase64, toBase64, u64Bytes, utf8 } from "../encoding";
-import { readRoster, sealCharter, sealRoster, type Roster } from "../roster";
+import { DEFAULT_GROUP_MAY, readRoster, sealCharter, sealRoster, type Roster } from "../roster";
 import { reasonText, ROSTER_BEHIND, ROSTER_UNSAID } from "./groups";
 import { MAX_COMMIT_ATTEMPTS, type GroupMeta, type TreeMember } from "./shared";
 import { SessionGroups } from "./groups";
@@ -534,7 +534,7 @@ export abstract class SessionJoining extends SessionGroups {
     const by = { userId: selfId, deviceId: this.account.deviceId };
     const roster =
       cached.kind === "group"
-        ? sealRoster({ group: group.id, version: 1, admins: [selfId], members: targets, prev: "", by }, this.account.deviceSecret)
+        ? sealRoster({ group: group.id, version: 1, admins: [selfId], members: targets, may: [...DEFAULT_GROUP_MAY], prev: "", by }, this.account.deviceSecret)
         : sealCharter({ group: group.id, kind: cached.kind, people: cached.kind === "dm" ? targets : [], by }, this.account.deviceSecret);
     this.mls.deleteGroup(groupBytes);
     this.mls.createGroup(groupBytes, roster);
@@ -613,8 +613,8 @@ export abstract class SessionJoining extends SessionGroups {
       removeUsers?: string[];
       meta?: GroupMeta;
       grants?: { user_id: string; data: Uint8Array }[];
-      /** A new version of a group's roster, signed as this device. */
-      roster?: Pick<Roster, "admins" | "members">;
+      /** A new version of a group's roster, signed as this device. What members may stays as it was unless it says. */
+      roster?: Pick<Roster, "admins" | "members"> & { may?: Roster["may"] };
       kind: string;
     }>,
   ): Promise<void> {
@@ -657,8 +657,9 @@ export abstract class SessionJoining extends SessionGroups {
           meta: shouldSealMeta ? this.sealGroupDetails(groupId, key, newEpoch, meta, Math.max(group.metaVersion ?? 0, 1)) : undefined,
           meta_epoch: shouldSealMeta ? newEpoch : undefined,
           history_grants: plan.grants,
-          // The server's own list of admins follows the roster, when it lets this person change it.
+          // The server's own list of admins, and what members may, follow the roster, when it lets this person change them.
           admins: plan.roster && group?.serverAdmins?.includes(this.account.userId) ? plan.roster.admins : undefined,
+          member_may: plan.roster && group?.serverAdmins?.includes(this.account.userId) ? (plan.roster.may ?? this.memberMayOf(group)) : undefined,
         });
       } catch (error) {
         this.mls.clearPending(groupBytes);
@@ -673,6 +674,7 @@ export abstract class SessionJoining extends SessionGroups {
       this.saveEpochKey(groupId, newEpoch, key, "mls");
       this.treeUsersCache.delete(groupId);
       this.confirmedEpochs.set(groupId, newEpoch);
+      this.noteRosterAt(groupId, newEpoch);
       this.noteLeaves(groupId);
       this.uploadEpochKeysSoon();
       if (removeLeaves.length > 0) this.announceConfirmedRemovals(groupId);

@@ -388,7 +388,7 @@ describe("notices", () => {
     db.exec("DROP TABLE log_past");
     db.exec("DROP TABLE log_past_names");
     db.exec("DROP TABLE welcomes_unchecked");
-    db.exec("DROP TABLE rules_log");
+    db.exec("DROP TABLE rules_log; DROP TABLE group_rosters");
     db.exec("PRAGMA user_version = 1");
     migrate(local);
     // Every migration still runs, and nothing sealed the old way is left to fail to open.

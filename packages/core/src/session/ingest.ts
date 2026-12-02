@@ -97,8 +97,8 @@ export abstract class SessionIngest extends SessionRoles {
       // device under an epoch it had left by, as only a server keeping someone removed in could deliver.
       const left = checked?.state === "signed" ? this.departedAt(groupId, checked.signer.userId, checked.signer.deviceId) : null;
       const parsed = checked?.state === "signed" && checked.value?.id === reaction.id && (left === null || reaction.epoch < left) ? parseReaction(checked.value) : null;
-      // One its signer's role couldn't add then, in a channel, isn't shown or counted.
-      if (checked?.state === "signed" && parsed && !this.couldAt(this.groups.get(groupId), checked.signer.userId, "messages.react", reaction.created_at)) continue;
+      // One its signer couldn't add then, by their role in a channel or the roster of its epoch in a group, isn't shown or counted.
+      if (checked?.state === "signed" && parsed && !this.couldAt(this.groups.get(groupId), checked.signer.userId, "messages.react", reaction.created_at, reaction.epoch)) continue;
       if (checked?.state === "signed" && parsed) {
         const own = checked.signer.userId === this.account.userId && reaction.item_key;
         seen.push({ id: reaction.id, user: checked.signer.userId, key: parsed.key, ...(parsed.emote ? { emote: parsed.emote } : {}), ...(own ? { item: reaction.item_key } : {}) });
@@ -294,11 +294,14 @@ export abstract class SessionIngest extends SessionRoles {
     return !!before && message.created_at - before.created_at < slowMode * 1000 - SLOW_MODE_MARGIN_MS;
   }
 
-  /** Whether a message's author's role could send it in a channel when it came: write there, and with files, send them. */
+  /**
+   * Whether a message's author could send it: write there, and with files, send them, by their role
+   * when it came in a channel, and by the roster of the epoch it was sealed in in a group.
+   */
   protected couldWrite(message: ApiMessage, author: string, body: MessageBody): boolean {
     const group = this.groups.get(message.group_id);
-    if (!this.couldAt(group, author, "messages.send", message.created_at)) return false;
-    return !body.attachments?.length || this.couldAt(group, author, "messages.files", message.created_at);
+    if (!this.couldAt(group, author, "messages.send", message.created_at, message.epoch)) return false;
+    return !body.attachments?.length || this.couldAt(group, author, "messages.files", message.created_at, message.epoch);
   }
 
   /** Whether the key held for an epoch came from a grant and hasn't opened anything properly signed yet. */
@@ -487,15 +490,15 @@ export abstract class SessionIngest extends SessionRoles {
       this.noteSignal(message, parsed, existing, author.userId);
       return null;
     }
-    // What its author's role couldn't send then, in a channel, is held back, as what came too soon is.
+    // What its author couldn't send then, by their role or a group's roster, is held back, as what came too soon is.
     if (!existing?.body && (this.cameTooSoon(message, author.userId) || !this.couldWrite(message, author.userId, parsed))) {
       this.withhold(message, existing, null, true);
       return null;
     }
     if (this.changedAfterLeaving(message, author, existing, parsed)) return unbelieved("unverified", author, existing!.body);
     if (existing && this.editedSince(existing, parsed)) return { author, status: "sent", body: this.storedBody(existing)!, raw: null, heldAfterLeaving: null, laterEdit: existing };
-    // An edit is judged by the rules of when it was made: one its author's role couldn't make then changes nothing.
-    if (existing?.body && message.edited_at !== null && (parsed.revision ?? 0) > (this.storedBody(existing)?.revision ?? 0) && !this.couldAt(this.groups.get(message.group_id), author.userId, "messages.send", message.edited_at)) {
+    // An edit is judged by the rules of when it was made: one its author couldn't make then changes nothing.
+    if (existing?.body && message.edited_at !== null && (parsed.revision ?? 0) > (this.storedBody(existing)?.revision ?? 0) && !this.couldAt(this.groups.get(message.group_id), author.userId, "messages.send", message.edited_at, message.epoch)) {
       return { author, status: "sent", body: this.storedBody(existing)!, raw: null, heldAfterLeaving: null, laterEdit: existing };
     }
     return { author, status: "sent", body: parsed, raw: null, heldAfterLeaving: null, laterEdit: null };
@@ -745,8 +748,8 @@ export abstract class SessionIngest extends SessionRoles {
     if (message.deleted_at !== null) return none;
     const held = existing ? { at: existing.pinned_at, by: existing.pinned_by, revision: existing.pin_revision } : none;
     const signed = this.openPin(message, existing?.seq ?? message.seq ?? null);
-    // A pin or unpin is judged by the rules of when the server took it: one its maker's role couldn't make changes nothing.
-    const allowed = !!signed && this.couldAt(this.groups.get(message.group_id), signed.by, "messages.pin", message.pin_at ?? message.pinned_at ?? message.created_at);
+    // A pin or unpin is judged by the rules of when the server took it, or in a group by the roster of its epoch: one its maker couldn't make changes nothing.
+    const allowed = !!signed && this.couldAt(this.groups.get(message.group_id), signed.by, "messages.pin", message.pin_at ?? message.pinned_at ?? message.created_at, signed.epoch);
     if (signed && allowed && signed.revision >= (held.revision ?? 0)) {
       return signed.pinned ? { at: signed.revision, by: signed.by, revision: signed.revision } : { ...none, revision: signed.revision };
     }
@@ -759,7 +762,7 @@ export abstract class SessionIngest extends SessionRoles {
    * `place` is the message's place, as this device holds it: an epoch that had ended
    * by then signed nothing about it (`endedBy`).
    */
-  protected signedAbout<T extends { by?: unknown }>(message: ApiMessage, kind: "pin" | "deletion", framed: string | undefined, place: number | null): { by: string; value: T } | null {
+  protected signedAbout<T extends { by?: unknown }>(message: ApiMessage, kind: "pin" | "deletion", framed: string | undefined, place: number | null): { by: string; value: T; epoch: number } | null {
     const signed = framed ? readSigned(decode(framed)) : null;
     const key = signed && this.epochKey(message.group_id, signed.epoch);
     if (!signed || !key) return null;
@@ -773,14 +776,14 @@ export abstract class SessionIngest extends SessionRoles {
     const arrived = joined !== null && signed.epoch >= joined ? this.arrivedAt(message.group_id, checked.signer.userId, checked.signer.deviceId) : null;
     if (arrived !== null && signed.epoch < arrived) return null;
     if (this.endedBy(message.group_id, signed.epoch, place)) return null;
-    return { by: checked.signer.userId, value: checked.value };
+    return { by: checked.signer.userId, value: checked.value, epoch: signed.epoch };
   }
 
-  protected openPin(message: ApiMessage, place: number | null): { by: string; pinned: boolean; revision: number } | null {
+  protected openPin(message: ApiMessage, place: number | null): { by: string; pinned: boolean; revision: number; epoch: number } | null {
     const signed = this.signedAbout<{ by?: unknown; pinned?: unknown; revision?: unknown }>(message, "pin", message.pin, place);
     if (!signed || typeof signed.value.pinned !== "boolean") return null;
     const { revision } = signed.value;
-    return typeof revision === "number" && Number.isSafeInteger(revision) && revision > 0 ? { by: signed.by, pinned: signed.value.pinned, revision } : null;
+    return typeof revision === "number" && Number.isSafeInteger(revision) && revision > 0 ? { by: signed.by, pinned: signed.value.pinned, revision, epoch: signed.epoch } : null;
   }
 
   /**

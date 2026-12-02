@@ -50,6 +50,12 @@ export type SelfPermission = ServerPermission | "roles.manage";
  * admins, disappearing messages and deleting it. In a direct message, everyone writes, sends files,
  * reacts and pins.
  */
+/**
+ * What a group's roster lets its members who aren't admins do: write, react and send files,
+ * pin, add people, and change the group's name, description and picture.
+ */
+export type GroupMay = "send" | "pin" | "add" | "details";
+
 export type ConversationPermission =
   | "messages.send"
   | "messages.files"
@@ -541,6 +547,8 @@ export interface ConversationView {
   slowUntil: number;
   /** What you may do here. */
   may: ConversationPermission[];
+  /** In a group, what its members who aren't admins may do, as its roster says, and null anywhere else. */
+  memberMay: GroupMay[] | null;
 }
 
 /**

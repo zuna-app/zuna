@@ -435,7 +435,9 @@ export abstract class SessionChanges extends SessionJoining {
       const group = this.groups.get(groupId);
       const present = this.presentDevices(groupId);
       const senderIsAdmin = !!group && !!sender && this.isGroupAdmin(group, sender.userId);
-      const addedWithoutRight = !senderIsAdmin && processed.addedCredentials.length > 0;
+      // A member adds people while the roster lets members add, which only an admin's commit changes, and a bot never does.
+      const senderAdds = senderIsAdmin || (!!group && !!sender && !this.users.get(sender.userId)?.bot && this.memberMayOf(group).includes("add") && this.admitted(group, sender.userId));
+      const addedWithoutRight = !senderAdds && processed.addedCredentials.length > 0;
       const removedWithoutRight =
         !senderIsAdmin &&
         processed.removedCredentials.some((credential) => {

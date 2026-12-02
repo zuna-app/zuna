@@ -244,6 +244,13 @@ const MIGRATIONS: string[] = [
   // The server's rules log, as far as it's been read, which what's sealed is judged by
   // (docs/PERMISSIONS_PLAN.md, "The rules, as they were"). Each entry as the server sent it.
   `CREATE TABLE rules_log (seq INTEGER PRIMARY KEY, entry TEXT NOT NULL);`,
+  // The rules log sealed at rest, as everything else a device keeps is, read again from the start.
+  `DROP TABLE rules_log;
+  CREATE TABLE rules_log (seq INTEGER PRIMARY KEY, data BLOB NOT NULL);
+  DELETE FROM kv WHERE k = 'rules_head';`,
+  // What each group's roster said in each epoch this device took on, sealed: its admins and what its members
+  // may, which what was sent in that epoch is judged by (docs/PERMISSIONS_PLAN.md, "Groups: what members may do").
+  `CREATE TABLE group_rosters (group_id TEXT NOT NULL, epoch INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (group_id, epoch));`,
 ];
 
 export function migrate(db: LocalDb): void {

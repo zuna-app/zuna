@@ -164,6 +164,7 @@ export abstract class SessionConversations extends SessionIngest {
         slowMode: 0,
         slowUntil: 0,
         may: [...EVERYONE_IN_A_CHAT],
+        memberMay: null,
       });
     }
     return out.sort(
@@ -238,6 +239,7 @@ export abstract class SessionConversations extends SessionIngest {
       slowMode: group.kind === "channel" ? slowModeOf(this.channels.get(group.id)?.api) : 0,
       slowUntil: this.slowUntil(group, now),
       may: this.conversationMay(group),
+      memberMay: group.kind === "group" ? this.memberMayOf(group) : null,
     };
   }
 

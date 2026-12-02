@@ -122,7 +122,7 @@ export abstract class SessionLocal extends SessionBase {
     const names = this.getKv<Record<string, string>>("device_names") ?? {};
     for (const [id, name] of Object.entries(names)) this.deviceNames.set(id, name);
     // The rules log as far as it was read, which what's sealed is judged by.
-    this.rules.add(this.db.all<{ entry: string }>("SELECT entry FROM rules_log").flatMap((row) => parseRulesEntry(JSON.parse(row.entry)) ?? []));
+    this.rules.add(this.db.all<{ seq: number; data: Uint8Array }>("SELECT seq, data FROM rules_log").flatMap((row) => parseRulesEntry(this.openJson<unknown>("rules", String(row.seq), row.data)) ?? []));
     this.rules.head = this.getKv<number>("rules_head") ?? 0;
     // Roles first, as who may sign a channel's or a sound's details is by them.
     this.applyRoles(this.getKv<ApiRole[]>("roles") ?? [], false);

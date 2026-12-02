@@ -3,7 +3,7 @@ import { t, translate } from "./i18n";
 
 import * as wasm from "@zuna/crypto";
 import { concat, fromBase64, toBase64, utf8 } from "./encoding";
-import type { Emote, Invite, ReportReason, ServerInfo, StorageStatus } from "./types";
+import type { Emote, GroupMay, Invite, ReportReason, ServerInfo, StorageStatus } from "./types";
 
 /**
  * A request's path, with whatever goes in it kept to one part of the path, whatever
@@ -500,6 +500,8 @@ export interface CommitRequest {
   history_grants?: { user_id: string; data: Uint8Array }[];
   /** A group's admins, as the roster this commit carries names them. */
   admins?: string[];
+  /** What its members who aren't admins may do, as that roster says. */
+  member_may?: GroupMay[];
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;

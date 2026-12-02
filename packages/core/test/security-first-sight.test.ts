@@ -67,7 +67,7 @@ describe("who's in a group, on a device that held nothing of it", () => {
     for (const app of [ann, bob, xavier]) app.client.stop();
     await sleep(300);
     const roster = sealRoster(
-      { group: groupId, version: 1, admins: [ann.userId], members: [ann.userId, bob.userId, xavier.userId], prev: "", by: { userId: xavier.userId, deviceId: device.deviceId } },
+      { group: groupId, version: 1, admins: [ann.userId], members: [ann.userId, bob.userId, xavier.userId], may: ["send", "pin"], prev: "", by: { userId: xavier.userId, deviceId: device.deviceId } },
       device.deviceSecret,
     );
     counterfeit(groupId, xavier.userId, device, roster, epoch);

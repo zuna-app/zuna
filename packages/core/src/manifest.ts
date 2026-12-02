@@ -7,6 +7,8 @@
 import * as wasm from "@zuna/crypto";
 import { MANIFEST_ID } from "./crypto";
 import { concat, fromUtf8, toBase64, utf8 } from "./encoding";
+import { readGroupMay } from "./roster";
+import type { GroupMay } from "./types";
 
 /**
  * Every pin and verification, by user, as base64 keys, an empty one for a cleared
@@ -52,6 +54,8 @@ export interface ManifestRoster {
   h: string;
   a: string[];
   m: string[];
+  /** What its members may, which judging the next version takes. */
+  y?: GroupMay[];
 }
 
 /** The most of a manifest one vault item holds: with its header and once sealed, well under the server's 256 KiB for an item. */
@@ -92,10 +96,10 @@ export function parseManifest(value: unknown): TrustManifest | null {
   const ids = (item: unknown): item is string[] => Array.isArray(item) && item.every(key);
   const roster = (item: unknown): item is ManifestRoster => {
     const held = item as Partial<ManifestRoster> | null;
-    return !!held && typeof held === "object" && generation(held.v) && key(held.h) && ids(held.a) && ids(held.m);
+    return !!held && typeof held === "object" && generation(held.v) && key(held.h) && ids(held.a) && ids(held.m) && readGroupMay(held.y) !== null;
   };
   if (record(manifest.rosters, roster)) {
-    parsed.rosters = Object.fromEntries(Object.entries(manifest.rosters).map(([id, held]) => [id, { v: held.v, h: held.h, a: held.a, m: held.m }]));
+    parsed.rosters = Object.fromEntries(Object.entries(manifest.rosters).map(([id, held]) => [id, { v: held.v, h: held.h, a: held.a, m: held.m, y: readGroupMay(held.y)! }]));
   }
   const bot = manifest.bot as Partial<ManifestBot> | undefined;
   if (bot && typeof bot === "object" && key(bot.owner) && key(bot.key) && typeof bot.listed === "boolean") {

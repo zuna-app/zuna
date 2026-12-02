@@ -240,6 +240,7 @@ export class ArchiveSession {
       slowMode: 0,
       slowUntil: 0,
       may: [],
+      memberMay: null,
     };
   }
 

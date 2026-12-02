@@ -17,9 +17,10 @@ import {
   subkey,
 } from "../crypto";
 import { equalBytes, fromBase64, toBase64, u64Bytes, utf8 } from "../encoding";
-import { foundingSigner, readFounding, heldRoster, readmitsNobody, readRoster, rosterHash, rosterJump, rosterStep, sealRoster, type HeldRoster, type Founding, type Roster, type RosterContext, type SignedRoster } from "../roster";
+import { DEFAULT_GROUP_MAY, foundingSigner, readFounding, heldRoster, readmitsNobody, readRoster, rosterHash, rosterJump, rosterStep, sealRoster, type HeldRoster, type Founding, type Roster, type RosterContext, type SignedRoster } from "../roster";
 import { sealedRows } from "../sendable";
 import { parseGroupDetails, parseReadState } from "../validate";
+import type { GroupMay } from "../types";
 import {
   CLAIM_ATTEMPTS,
   CLAIM_WAIT_MS,
@@ -190,6 +191,7 @@ export abstract class SessionGroups extends SessionRotation {
       }
     }
     this.confirmedEpochs.set(groupId, epoch);
+    this.noteRosterAt(groupId, epoch);
     return epoch;
   }
 
@@ -429,6 +431,40 @@ export abstract class SessionGroups extends SessionRotation {
     return group.kind === "dm" && group.members.find((member) => member.userId === userId)?.role === "admin";
   }
 
+  /** What a group's members who aren't admins may do now, as its roster says, or what a roster that doesn't say means. */
+  protected memberMayOf(group: CachedGroup): GroupMay[] {
+    return this.rosterOf(group)?.roster.may ?? [...DEFAULT_GROUP_MAY];
+  }
+
+  /**
+   * Keeps what a group's roster said in an epoch this device took on: what was sent in it is judged
+   * by that, never by today's (`rosterAt`). The roster only changes by a commit, so an epoch has one.
+   */
+  protected noteRosterAt(groupId: string, epoch: number): void {
+    if (this.groups.get(groupId)?.kind !== "group") return;
+    const bytes = this.rosterIn(groupId);
+    const roster = bytes && readRoster(groupId, bytes);
+    if (!roster) return;
+    const { admins, may } = roster.roster;
+    this.db.run("INSERT OR IGNORE INTO group_rosters(group_id, epoch, data) VALUES(?, ?, ?)", [groupId, epoch, this.sealJson("roster", `${groupId}:${epoch}`, { admins, may })]);
+  }
+
+  /**
+   * Who a group's admins were and what its members could do in an epoch, as its roster said then,
+   * or null for one this device wasn't there for, such as one whose keys it was handed, where
+   * nobody is judged.
+   */
+  protected rosterAt(groupId: string, epoch: number): { admins: string[]; may: GroupMay[] } | null {
+    const cacheKey = `${groupId}:${epoch}`;
+    const cached = this.rostersAt.get(cacheKey);
+    if (cached) return cached;
+    const row = this.db.get<{ data: Uint8Array }>("SELECT data FROM group_rosters WHERE group_id = ? AND epoch = ?", [groupId, epoch]);
+    if (!row) return null;
+    const held = this.openJson<{ admins: string[]; may: GroupMay[] }>("roster", `${groupId}:${epoch}`, row.data);
+    this.rostersAt.set(cacheKey, held);
+    return held;
+  }
+
   protected rosterOf(group: CachedGroup): SignedRoster | null {
     if (!group.roster) return null;
     const cached = this.rosters.get(group.id);
@@ -531,7 +567,7 @@ export abstract class SessionGroups extends SessionRotation {
     // Out of the group as the account last knew it, so being let in again is as new as the first time.
     if (said && !said.m.includes(this.account.userId)) return null;
     if (said) {
-      const held: HeldRoster = { roster: { group: group.id, version: said.v, admins: said.a, members: said.m }, hash: said.h };
+      const held: HeldRoster = { roster: { group: group.id, version: said.v, admins: said.a, members: said.m, may: said.y ?? [...DEFAULT_GROUP_MAY] }, hash: said.h };
       if (next.roster.version < said.v) return ROSTER_BEHIND;
       return rosterJump(held, next, this.rosterContext(group, held, next));
     }
@@ -561,12 +597,12 @@ export abstract class SessionGroups extends SessionRotation {
   }
 
   /** The next version of a group's roster, signed by this device. */
-  protected nextRoster(groupId: string, change: Pick<Roster, "admins" | "members">): Uint8Array {
+  protected nextRoster(groupId: string, change: Pick<Roster, "admins" | "members"> & { may?: GroupMay[] }): Uint8Array {
     const group = this.groups.get(groupId);
     const held = group && this.rosterOf(group);
     if (!held) throw new Error(t("errors.couldntCheckGroupMembers"));
     const by = { userId: this.account.userId, deviceId: this.account.deviceId };
-    return sealRoster({ group: groupId, version: held.roster.version + 1, admins: change.admins, members: change.members, prev: rosterHash(held.bytes), by }, this.account.deviceSecret);
+    return sealRoster({ group: groupId, version: held.roster.version + 1, admins: change.admins, members: change.members, may: change.may ?? held.roster.may, prev: rosterHash(held.bytes), by }, this.account.deviceSecret);
   }
 
   /** Decrypts whatever group metadata and read positions the keys held allow. */
@@ -578,7 +614,7 @@ export abstract class SessionGroups extends SessionRotation {
         verified.blob === group.metaBlob &&
         verified.epoch === group.metaEpoch &&
         (group.metaVersion ?? 0) > 0 &&
-        this.isGroupAdmin(group, verified.signerUser) &&
+        this.maySignDetails(group, verified.signerUser, group.meta, verified.epoch) &&
         !(this.users.get(verified.signerUser)?.devices.get(verified.signerDevice)?.revoked ?? true);
       if (!stillValid) {
         const key = this.epochKey(group.id, group.metaEpoch);
@@ -623,9 +659,9 @@ export abstract class SessionGroups extends SessionRotation {
       return;
     }
     const details = parseGroupDetails(signed.details);
-    // From an admin's device that's still theirs: a removed one, which whoever has it holds the
-    // group's old keys on, signs nothing new, and an admin's app writes them again.
-    if (!details || device.revoked || !this.isGroupAdmin(group, signed.signer.userId) || !signed.signedBy(device.signatureKey)) {
+    // From the device of an admin, or of a member the roster let change them, that's still theirs: a removed
+    // one, which whoever has it holds the group's old keys on, signs nothing new, and an admin's app writes them again.
+    if (!details || device.revoked || !this.maySignDetails(group, signed.signer.userId, details, group.metaEpoch) || !signed.signedBy(device.signatureKey)) {
       this.resealIfAdmin(group);
       return;
     }
@@ -641,6 +677,22 @@ export abstract class SessionGroups extends SessionRotation {
       });
     }
     if (timerChanged) this.noteTimerChange(group.id, signed.signer.userId, details.disappearAfter ?? 0);
+  }
+
+  /**
+   * Whether a group's details someone signed stand: an admin's do, and a member's while the roster of
+   * the epoch they're sealed in let members change them, if they leave how long messages last and
+   * whether history is shared as this device holds them, which stay the admins'. A device that holds
+   * no details of the group yet takes a member's whole, as it has nothing to hold them to.
+   */
+  protected maySignDetails(group: CachedGroup, userId: string, details: GroupMeta, epoch: number | null): boolean {
+    if (this.isGroupAdmin(group, userId)) return true;
+    if (group.kind !== "group" || !this.rosterOf(group)?.roster.members.includes(userId)) return false;
+    const then = epoch === null ? null : this.rosterAt(group.id, epoch);
+    if (then?.admins.includes(userId)) return true;
+    if (!(then?.may ?? this.memberMayOf(group)).includes("details")) return false;
+    if ((group.metaVersion ?? 0) === 0) return true;
+    return (details.disappearAfter ?? 0) === (group.meta.disappearAfter ?? 0) && (details.historyVisible ?? false) === (group.meta.historyVisible ?? false);
   }
 
   protected resealIfAdmin(group: CachedGroup): void {
@@ -771,6 +823,7 @@ export abstract class SessionGroups extends SessionRotation {
       this.db.run("DELETE FROM epoch_starts WHERE group_id = ?", [groupId]);
       this.db.run("DELETE FROM device_departures WHERE group_id = ?", [groupId]);
       this.db.run("DELETE FROM device_arrivals WHERE group_id = ?", [groupId]);
+      this.db.run("DELETE FROM group_rosters WHERE group_id = ?", [groupId]);
     });
     this.forgetMlsState(groupId);
     this.emitConversations();

@@ -152,3 +152,90 @@ describe("what changes a message", () => {
     expect(seen).toMatchObject({ text: "first version", pinnedAt: null, reactions: [] });
   }, 60_000);
 });
+
+describe("a group", () => {
+  let dana: TestApp;
+  let erin: TestApp;
+  const conversation = (app: TestApp, id: string) => app.session.getConversations().find((item) => item.key === `group:${id}`);
+  const inGroup = (app: TestApp, id: string) => !!conversation(app, id)?.ready;
+
+  beforeAll(async () => {
+    dana = await new TestApp("dana").open();
+    await dana.register(invite, "dana");
+    erin = await new TestApp("erin").open();
+    await erin.register(invite, "erin");
+    await waitFor(() => alice.session.getUsers().length >= 4, "alice to see dana and erin");
+  });
+
+  afterAll(() => {
+    for (const app of [dana, erin]) app?.client.stop();
+  });
+
+  it("lets its members add people only while its roster says so, and they hand on no history", async () => {
+    const id = await alice.session.createGroup("planning", [bob.userId], true);
+    await waitFor(() => inGroup(bob, id), "bob to come in", 15_000);
+    expect(conversation(bob, id)!.memberMay).toEqual(["send", "pin"]);
+    expect(conversation(bob, id)!.may).not.toContain("group.add");
+    await expect(bob.session.addMembers(id, [dana.userId])).rejects.toThrow();
+    await onServer(alice, id, "before dana");
+
+    await alice.session.setGroupMay(id, ["send", "pin", "add"]);
+    await waitFor(() => !!conversation(bob, id)?.may.includes("group.add"), "bob to hear he may add people", 15_000);
+    await bob.session.addMembers(id, [dana.userId]);
+    await waitFor(() => inGroup(dana, id), "dana to come in", 15_000);
+    bob.session.sendMessage(`group:${id}`, { text: "welcome dana" });
+    await waitFor(() => shown(dana, id, "welcome dana"), "dana to read bob's welcome", 15_000);
+    // Bob, who isn't an admin, hands on nothing from before, though the group shares its history.
+    expect(await shown(dana, id, "before dana")).toBe(false);
+  }, 60_000);
+
+  it("keeps what a member wrote and pinned while they could, and nothing of what they did after", async () => {
+    const id = await alice.session.createGroup("quiet", [bob.userId], false);
+    await waitFor(() => inGroup(bob, id), "bob to come in", 15_000);
+    const before = await onServer(bob, id, "while he could");
+    await bob.session.setPinned(id, before, true);
+    await waitFor(async () => (await alice.session.messageById(id, before))?.pinnedAt != null, "alice to see bob's pin", 15_000);
+
+    await alice.session.setGroupMay(id, []);
+    await waitFor(() => conversation(bob, id)?.may.includes("messages.send") === false, "bob to hear he may not write", 15_000);
+    expect(conversation(bob, id)!.may).toEqual([]);
+    expect(() => bob.session.sendMessage(`group:${id}`, { text: "honest" })).toThrow();
+    // A changed app sends, and unpins, anyway: what it seals now is judged by the roster of its epoch.
+    const honest = changed(bob);
+    const after = await onServer(bob, id, "after it was taken");
+    await bob.session.setPinned(id, before, false);
+    honest();
+    alice.session.sendMessage(`group:${id}`, { text: "marker" });
+    await waitFor(() => shown(alice, id, "marker"), "alice's own to show");
+    expect(await shown(alice, id, "while he could")).toBe(true);
+    expect(await shown(alice, id, "after it was taken")).toBe(false);
+    expect((await alice.session.messageById(id, before))?.pinnedAt).not.toBeNull();
+    // Nor is a phone told of it.
+    expect(await previewPush(extension(alice), alice.serverId, id, after)).toMatchObject({ hidden: true });
+  }, 60_000);
+
+  it("lets a member change its name only while its roster says so, and never how long messages last", async () => {
+    const id = await alice.session.createGroup("named", [erin.userId], false);
+    await waitFor(() => inGroup(erin, id), "erin to come in", 15_000);
+    await expect(erin.session.updateGroupMeta(id, { name: "erin's" })).rejects.toThrow();
+
+    await alice.session.setGroupMay(id, ["send", "pin", "details"]);
+    await waitFor(() => !!conversation(erin, id)?.may.includes("group.details"), "erin to hear she may change it", 15_000);
+    await erin.session.updateGroupMeta(id, { name: "renamed by erin" });
+    await waitFor(() => conversation(alice, id)?.title === "renamed by erin", "alice to see erin's name for it", 15_000);
+    await expect(erin.session.setDisappearing(id, 3600)).rejects.toThrow();
+
+    // A changed app signs a timer with its name anyway: the name doesn't stand, nor the timer, as the timer is the admins'.
+    const session = erin.session as unknown as { isGroupAdmin: unknown };
+    session.isGroupAdmin = () => true;
+    try {
+      await erin.session.updateGroupMeta(id, { name: "and a timer", disappearAfter: 3600 });
+    } finally {
+      delete session.isGroupAdmin;
+    }
+    alice.session.sendMessage(`group:${id}`, { text: "marker" });
+    await waitFor(() => shown(alice, id, "marker"), "alice's own to show");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(conversation(alice, id)).toMatchObject({ title: "renamed by erin", disappearAfter: 0 });
+  }, 60_000);
+});

@@ -1,6 +1,6 @@
 // ServerSession, in part (see base.ts): roles, and what everyone may do by them.
 
-import { CHANNEL_PERMISSIONS, effective, EVERYONE_IN_A_CHAT, GROUP_ADMIN, inConversation, manages, parseOverride, parseRulesEntry, SERVER_PERMISSIONS } from "../permissions";
+import { CHANNEL_PERMISSIONS, effective, EVERYONE_IN_A_CHAT, GROUP_ADMIN, GROUP_MAY_NEEDED, groupMemberMay, inConversation, manages, parseOverride, parseRulesEntry, SERVER_PERMISSIONS } from "../permissions";
 import type { ApiMessage } from "../api";
 import type { ChannelOverride, ChannelPermission, ConversationPermission, Permission, Role, SelfPermission } from "../types";
 import type { CachedGroup } from "./shared";
@@ -72,8 +72,10 @@ export abstract class SessionRoles extends SessionChanges {
   protected conversationMay(group: CachedGroup): ConversationPermission[] {
     if (group.removedAt) return [];
     if (group.kind === "channel") return inConversation(this.mayIn(this.account.userId, group.id));
-    if (group.kind === "group" && this.isGroupAdmin(group, this.account.userId)) return [...GROUP_ADMIN];
-    return [...EVERYONE_IN_A_CHAT];
+    if (group.kind !== "group") return [...EVERYONE_IN_A_CHAT];
+    if (this.isGroupAdmin(group, this.account.userId)) return [...GROUP_ADMIN];
+    // A bot brings nobody into a chat: it writes to nobody first.
+    return groupMemberMay(this.memberMayOf(group)).filter((permission) => !(this.account.bot && permission === "group.add"));
   }
 
   /** Whether someone may delete others' messages and drop their reactions there: a group's admins, or whoever's role may in a channel. */
@@ -139,7 +141,7 @@ export abstract class SessionRoles extends SessionChanges {
     const entries = raw.flatMap((value) => parseRulesEntry(value) ?? []);
     if (entries.length === 0) return false;
     this.db.transaction(() => {
-      for (const entry of entries) this.db.run("INSERT OR IGNORE INTO rules_log(seq, entry) VALUES(?, ?)", [entry.seq, JSON.stringify(entry)]);
+      for (const entry of entries) this.db.run("INSERT OR IGNORE INTO rules_log(seq, data) VALUES(?, ?)", [entry.seq, this.sealJson("rules", String(entry.seq), entry)]);
     });
     this.rules.add(entries);
     return true;
@@ -185,14 +187,27 @@ export abstract class SessionRoles extends SessionChanges {
 
   /**
    * Whether someone could do something in a conversation at a time, by the server's clock: in a
-   * channel, as the rules log said of them then, and anywhere else, yes, as a group's rules are its
-   * roster's. Before this device holds any of the log, it goes by what their role may now.
+   * channel, as the rules log said of them then, in a group, as its roster said in the epoch it was
+   * sealed in, and anywhere else, yes. Before this device holds any of the log, it goes by what
+   * their role may now.
    */
-  protected couldAt(group: CachedGroup | undefined, userId: string, permission: Permission, time: number): boolean {
+  protected couldAt(group: CachedGroup | undefined, userId: string, permission: Permission, time: number, epoch?: number | null): boolean {
+    if (group?.kind === "group") return epoch === undefined || epoch === null || this.groupCouldAt(group.id, userId, permission, epoch);
     if (group?.kind !== "channel") return true;
     if (this.rules.empty) return this.mayIn(userId, group.id).has(permission);
     const bot = userId === this.account.userId ? !!this.account.bot : !!this.users.get(userId)?.bot;
     return this.rules.allowed(userId, bot, permission, group.id, time);
+  }
+
+  /**
+   * Whether someone could do something in a group in an epoch: its admins then could do anything, and
+   * its members what its roster let them. Of an epoch this device wasn't there for, nobody is judged.
+   */
+  protected groupCouldAt(groupId: string, userId: string, permission: Permission, epoch: number): boolean {
+    const need = GROUP_MAY_NEEDED[permission as keyof typeof GROUP_MAY_NEEDED];
+    if (!need) return true;
+    const roster = this.rosterAt(groupId, epoch);
+    return !roster || roster.admins.includes(userId) || roster.may.includes(need);
   }
 
   /**

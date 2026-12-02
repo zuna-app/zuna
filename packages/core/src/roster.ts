@@ -13,6 +13,13 @@
 import * as wasm from "@zuna/crypto";
 import { concat, fromBase64, fromUtf8, toBase64, utf8 } from "./encoding";
 import type { Signer } from "./crypto";
+import type { GroupMay } from "./types";
+
+/** What a group's members who aren't its admins may do, in the order it's shown. */
+export const GROUP_MAY: readonly GroupMay[] = ["send", "pin", "add", "details"];
+
+/** What they may in a roster that doesn't say: write, react, send files and pin, as before rosters said. */
+export const DEFAULT_GROUP_MAY: readonly GroupMay[] = ["send", "pin"];
 
 export interface Roster {
   group: string;
@@ -20,6 +27,8 @@ export interface Roster {
   admins: string[];
   /** In the order they were let in. */
   members: string[];
+  /** What its members who aren't admins may do. Its admins may everything. */
+  may: GroupMay[];
   /** The hash of the version before, empty for the first. */
   prev: string;
   by: Signer;
@@ -52,22 +61,30 @@ export const rosterHash = (bytes: Uint8Array): string => toBase64(wasm.sha256(by
  * for its other devices, which is all that judging the next one takes.
  */
 export interface HeldRoster {
-  roster: Pick<Roster, "group" | "version" | "admins" | "members">;
+  roster: Pick<Roster, "group" | "version" | "admins" | "members" | "may">;
   hash: string;
 }
 
 export const heldRoster = (signed: SignedRoster): HeldRoster => ({ roster: signed.roster, hash: rosterHash(signed.bytes) });
 
 /**
- * Whether going from `held` back to `older` would let nobody in again, and make nobody an
- * admin again: everyone the older one names, the held one names too.
+ * Whether going from `held` back to `older` would let nobody in again, make nobody an admin
+ * again, and give members nothing they didn't have: everyone the older one names, the held one
+ * names too, and whatever it lets members do, the held one does.
  */
-export const readmitsNobody = (older: Pick<Roster, "admins" | "members">, held: Pick<Roster, "admins" | "members">): boolean =>
-  older.members.every((id) => held.members.includes(id)) && older.admins.every((id) => held.admins.includes(id));
+export const readmitsNobody = (older: Pick<Roster, "admins" | "members" | "may">, held: Pick<Roster, "admins" | "members" | "may">): boolean =>
+  older.members.every((id) => held.members.includes(id)) && older.admins.every((id) => held.admins.includes(id)) && older.may.every((item) => held.may.includes(item));
+
+/** What members may, as a roster's list of it, each once and in order, or null if it isn't one. */
+export function readGroupMay(value: unknown): GroupMay[] | null {
+  if (value === undefined) return [...DEFAULT_GROUP_MAY];
+  if (!Array.isArray(value) || value.some((item) => !GROUP_MAY.includes(item)) || new Set(value).size !== value.length) return null;
+  return GROUP_MAY.filter((item) => value.includes(item));
+}
 
 /** Signs a roster as the device given, for a group's context. */
 export function sealRoster(roster: Roster, deviceSecret: Uint8Array): Uint8Array {
-  const text = JSON.stringify({ v: 1, ...roster, admins: [...roster.admins].sort() });
+  const text = JSON.stringify({ v: 1, ...roster, admins: [...roster.admins].sort(), may: GROUP_MAY.filter((item) => roster.may.includes(item)) });
   return utf8(JSON.stringify({ r: text, s: toBase64(wasm.sign(deviceSecret, signatureInput(roster.group, text))) }));
 }
 
@@ -80,7 +97,9 @@ export function readRoster(groupId: string, bytes: Uint8Array): SignedRoster | n
     const outer = JSON.parse(fromUtf8(bytes));
     if (typeof outer?.r !== "string" || typeof outer.s !== "string") return null;
     const raw = JSON.parse(outer.r);
+    const may = readGroupMay(raw?.may);
     const fine =
+      may !== null &&
       raw?.v === 1 &&
       raw.kind === undefined &&
       raw.group === groupId &&
@@ -93,7 +112,7 @@ export function readRoster(groupId: string, bytes: Uint8Array): SignedRoster | n
       typeof raw.by?.userId === "string" &&
       typeof raw.by?.deviceId === "string";
     if (!fine) return null;
-    const roster: Roster = { group: raw.group, version: raw.version, admins: raw.admins, members: raw.members, prev: raw.prev, by: { userId: raw.by.userId, deviceId: raw.by.deviceId } };
+    const roster: Roster = { group: raw.group, version: raw.version, admins: raw.admins, members: raw.members, may: may!, prev: raw.prev, by: { userId: raw.by.userId, deviceId: raw.by.deviceId } };
     const signature = fromBase64(outer.s);
     return { roster, bytes, signedBy: (devicePublic) => wasm.verify(devicePublic, signatureInput(groupId, outer.r), signature) };
   } catch {
@@ -106,9 +125,10 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 
 /**
  * Why `next` can't directly follow `prev`, or null if it can. An admin may change
- * anything. Anyone may take themselves out. With none of the admins left in the
- * group, whoever the server made its admin may take over, and change nothing else.
- * The signature is the caller's to check.
+ * anything. Anyone may take themselves out. A member may add people, and change
+ * nothing else, while the version before lets members add. With none of the admins
+ * left in the group, whoever the server made its admin may take over, and change
+ * nothing else. The signature is the caller's to check.
  */
 export function rosterStep(prev: HeldRoster, next: SignedRoster, context: RosterContext): string | null {
   const before = prev.roster;
@@ -118,9 +138,12 @@ export function rosterStep(prev: HeldRoster, next: SignedRoster, context: Roster
     return "it doesn't follow from the version before";
   }
   if (before.admins.includes(signer)) return null;
+  if (!before.members.includes(signer) || !sameSet(after.may, before.may)) return "whoever made it wasn't allowed to";
   const without = (list: string[]) => list.filter((id) => id !== signer);
-  if (before.members.includes(signer) && sameList(after.members, without(before.members)) && sameSet(after.admins, without(before.admins))) return null;
-  if (before.members.includes(signer) && !context.adminPresent && context.signerServerAdmin && sameList(after.members, before.members) && sameSet(after.admins, [signer])) return null;
+  if (sameList(after.members, without(before.members)) && sameSet(after.admins, without(before.admins))) return null;
+  const added = after.members.length > before.members.length && sameList(after.members.slice(0, before.members.length), before.members);
+  if (before.may.includes("add") && added && sameSet(after.admins, before.admins)) return null;
+  if (!context.adminPresent && context.signerServerAdmin && sameList(after.members, before.members) && sameSet(after.admins, [signer])) return null;
   return "whoever made it wasn't allowed to";
 }
 
