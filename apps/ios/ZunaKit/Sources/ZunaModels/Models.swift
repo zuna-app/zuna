@@ -629,8 +629,8 @@ public struct ChannelView: Codable, Sendable, Equatable, Identifiable {
     public var sounds: Bool
     /// For a voice channel: whether people may watch YouTube together there.
     public var watch: Bool
-    /// Whether Member doesn't see it, so that only roles it's for see it and may be in it. Nobody else is told it's there.
-    public var adminOnly: Bool
+    /// Whether Member doesn't see it, so that only the roles it's for see it and may be in it. Nobody else is told it's there.
+    public var restricted: Bool
     /// What it says of each role, by the role's ID.
     public var permissions: [String: ChannelOverride]
     /// What you may do there.
@@ -886,12 +886,13 @@ public struct NewChannel: Codable, Sendable, Equatable {
     public var sounds: Bool?
     /// For a voice channel: whether people may watch YouTube together there, which they may unless this says otherwise.
     public var watch: Bool?
-    /// Whether Member doesn't see it, so that only the owner and admins do, which only they may say.
-    public var adminOnly: Bool?
+    /// What it says of each role, by the role's ID, which only the owner and admins may say: only
+    /// roles it says something of, or nil for none.
+    public var permissions: [String: ChannelOverride]?
     /// Slow mode, in seconds, or nil or 0 for off.
     public var slowMode: Int?
 
-    public init(type: ChannelType, name: String, topic: String? = nil, category: String? = nil, bitrate: Int? = nil, userLimit: Int? = nil, screenLimit: Int? = nil, sounds: Bool? = nil, watch: Bool? = nil, adminOnly: Bool? = nil, slowMode: Int? = nil) {
+    public init(type: ChannelType, name: String, topic: String? = nil, category: String? = nil, bitrate: Int? = nil, userLimit: Int? = nil, screenLimit: Int? = nil, sounds: Bool? = nil, watch: Bool? = nil, permissions: [String: ChannelOverride]? = nil, slowMode: Int? = nil) {
         self.type = type
         self.name = name
         self.topic = topic
@@ -901,7 +902,7 @@ public struct NewChannel: Codable, Sendable, Equatable {
         self.screenLimit = screenLimit
         self.sounds = sounds
         self.watch = watch
-        self.adminOnly = adminOnly
+        self.permissions = permissions
         self.slowMode = slowMode
     }
 }
@@ -917,13 +918,10 @@ public struct ChannelChanges: Codable, Sendable, Equatable {
     public var screenLimit: Int?
     public var sounds: Bool?
     public var watch: Bool?
-    /// Made so that Member doesn't see it, which only the owner and admins may say, everyone whose
-    /// role doesn't see it is taken out of it.
-    public var adminOnly: Bool?
     /// Slow mode, in seconds, or 0 to turn it off.
     public var slowMode: Int?
 
-    public init(name: String? = nil, topic: String? = nil, category: String? = nil, bitrate: Int? = nil, userLimit: Int? = nil, screenLimit: Int? = nil, sounds: Bool? = nil, watch: Bool? = nil, adminOnly: Bool? = nil, slowMode: Int? = nil) {
+    public init(name: String? = nil, topic: String? = nil, category: String? = nil, bitrate: Int? = nil, userLimit: Int? = nil, screenLimit: Int? = nil, sounds: Bool? = nil, watch: Bool? = nil, slowMode: Int? = nil) {
         self.name = name
         self.topic = topic
         self.category = category
@@ -932,7 +930,6 @@ public struct ChannelChanges: Codable, Sendable, Equatable {
         self.screenLimit = screenLimit
         self.sounds = sounds
         self.watch = watch
-        self.adminOnly = adminOnly
         self.slowMode = slowMode
     }
 }

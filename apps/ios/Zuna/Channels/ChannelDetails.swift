@@ -79,7 +79,7 @@ struct ChannelDetails: View {
                 if let conversation { sharedMedia(conversation) }
             } else {
                 Section {
-                    Label(channel.adminOnly ? t("channels.welcome.encryptedAdmins") : t("channels.welcome.encryptedEveryone"), systemImage: "lock.fill")
+                    Label(channel.restricted ? t("channels.welcome.encryptedPrivate") : t("channels.welcome.encryptedEveryone"), systemImage: "lock.fill")
                         .font(.footnote)
                         .foregroundStyle(Theme.text2)
                 }
@@ -117,7 +117,7 @@ struct ChannelDetails: View {
                 .listRowBackground(Theme.bg2)
             }
 
-            members(server, only: channel.adminOnly ? Set(conversation?.members.map(\.userId) ?? []) : nil, bots: conversation.map { Bots.inChat($0, server) } ?? [])
+            members(server, only: channel.restricted ? Set(conversation?.members.map(\.userId) ?? []) : nil, bots: conversation.map { Bots.inChat($0, server) } ?? [])
         }
         .scrollContentBackground(.hidden)
         .accessibilityIdentifier(A11y.Channels.details)

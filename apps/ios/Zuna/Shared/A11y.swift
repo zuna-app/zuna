@@ -132,7 +132,9 @@ enum A11y {
         static let editorFinalName = "channels.editor.finalName"
         static let editorTopic = "channels.form.topic"
         static let editorHeading = "channels.form.heading"
-        static let editorAdminOnly = "channels.editor.adminOnly"
+        /// The role whose permissions the editor shows, and the choice for each permission, by its name, as `channel.view`.
+        static let editorRole = "channels.editor.role"
+        static func editorPermission(_ name: String) -> String { "channels.editor.permission.\(name)" }
         static let editorSlowMode = "channels.form.slowMode"
         static let editorSlowModeTime = "channels.form.slowModeTime"
         static let editorSave = "channels.editor.save"

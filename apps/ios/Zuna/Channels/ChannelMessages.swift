@@ -589,7 +589,7 @@ struct ChannelWelcome: View {
             Text(channel.topic.isEmpty ? t("channels.welcome.start", ["name": name]) : t("channels.welcome.startWithTopic", ["name": name, "topic": channel.topic]))
                 .font(.body)
                 .foregroundStyle(Theme.text2)
-            Label(channel.adminOnly ? t("channels.welcome.encryptedAdmins") : t("channels.welcome.encryptedEveryone"), systemImage: "lock.fill")
+            Label(channel.restricted ? t("channels.welcome.encryptedPrivate") : t("channels.welcome.encryptedEveryone"), systemImage: "lock.fill")
                 .font(.footnote)
                 .foregroundStyle(Theme.channelMuted)
                 .padding(.top, 2)

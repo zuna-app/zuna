@@ -410,7 +410,7 @@ struct BotDetailView: View {
     @ViewBuilder
     private func channels(_ bot: BotView, _ server: AppModel.ServerState?) -> some View {
         // A bot holds no role, so it's given only channels Member sees.
-        let text = (server?.channels ?? []).filter { $0.type == .text && !$0.unreadable && !$0.adminOnly }
+        let text = (server?.channels ?? []).filter { $0.type == .text && !$0.unreadable && !$0.restricted }
         if !text.isEmpty {
             Section {
                 ForEach(text) { channel in

@@ -95,6 +95,41 @@ final class RolesTests: XCTestCase {
         XCTAssertTrue(try conversation("group", may: ["messages.send"]).allows(.messagesFiles))
     }
 
+    func testSetsAChannelsPermissionsForARole() {
+        let override = ChannelOverride(allowed: [.messagesPin], refused: [.messagesSend])
+        XCTAssertEqual(override.choice(.messagesPin), .allow)
+        XCTAssertEqual(override.choice(.messagesSend), .refuse)
+        XCTAssertEqual(override.choice(.channelView), .inherit)
+        let refused = override.choosing(.refuse, for: .messagesPin)
+        XCTAssertEqual(refused, ChannelOverride(refused: [.messagesSend, .messagesPin]))
+        XCTAssertTrue(refused.choosing(.inherit, for: .messagesPin).choosing(.inherit, for: .messagesSend).isEmpty)
+        XCTAssertEqual(ChannelOverrides.permissions.count, 14)
+        XCTAssertEqual(ChannelOverrides.permissions.first, .channelView)
+        // A text channel has no voice to say anything of.
+        XCTAssertEqual(ChannelOverrides.permissions(for: .voice), ChannelOverrides.permissions)
+        XCTAssertEqual(ChannelOverrides.permissions(for: .text), [.channelView, .messagesSend, .messagesFiles, .messagesReact, .messagesPin, .messagesModerate, .slowExempt])
+    }
+
+    func testSendsOnlyRolesAChannelSaysSomethingOfAndOnlyWhenItChanged() {
+        let member = ChannelOverride(allowed: [.messagesPin, .messagesReact], refused: [.channelView])
+        let now = ["member": member, "r1": ChannelOverride()]
+        XCTAssertEqual(ChannelOverrides.cleaned(now), ["member": member])
+        // The same in another order, or with an empty role, isn't a change.
+        XCTAssertTrue(ChannelOverrides.same(now, ["member": ChannelOverride(allowed: [.messagesReact, .messagesPin], refused: [.channelView])]))
+        XCTAssertFalse(ChannelOverrides.same(now, [:]))
+        XCTAssertFalse(ChannelOverrides.same(now, ["member": ChannelOverride(refused: [.channelView])]))
+        XCTAssertTrue(ChannelOverrides.restricts(now))
+        XCTAssertFalse(ChannelOverrides.restricts(["r1": ChannelOverride(refused: [.channelView])]))
+    }
+
+    func testTellsWhenAChannelWouldBeHiddenFromARoleThatSeesIt() {
+        let hidden = ["member": ChannelOverride(refused: [.channelView])]
+        XCTAssertTrue(ChannelOverrides.hides(hidden, from: [:]))
+        XCTAssertFalse(ChannelOverrides.hides(hidden, from: hidden), "hidden already")
+        XCTAssertFalse(ChannelOverrides.hides(["member": ChannelOverride(refused: [.messagesSend])], from: [:]))
+        XCTAssertTrue(ChannelOverrides.hides(hidden.merging(["r1": ChannelOverride(refused: [.channelView])]) { $1 }, from: hidden))
+    }
+
     func testNamesARoleWhoseNameCouldntBeRead() throws {
         XCTAssertEqual(try role("r3", position: 2).shownName, t("serverSettings.roles.unreadable"))
         XCTAssertEqual(try role("r1", name: "Moderator", position: 2).shownName, "Moderator")

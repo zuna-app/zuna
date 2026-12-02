@@ -3,8 +3,8 @@ import ZunaModels
 
 /// Making a channel, or changing one, for whoever's role may, as the desktop's
 /// ChannelDialog: its slow mode, and for a voice channel also its sound, how many
-/// fit, and how many can share a screen there. Whether Member sees it is the owner's
-/// and admins' alone to say, as it's a role's permission there.
+/// fit, and how many can share a screen there. What each role may do there, seeing
+/// it included, is the owner's and admins' alone to say.
 struct ChannelEditor: View {
     enum Target: Identifiable, Hashable {
         case new(ChannelType, category: String)
@@ -34,7 +34,10 @@ struct ChannelEditor: View {
     @State private var screenLimit = 0
     @State private var sounds = true
     @State private var watch = true
-    @State private var adminOnly = false
+    /// What the channel says of each role, by the role's ID, as it's being changed here.
+    @State private var overrides: [String: ChannelOverride] = [:]
+    /// The role whose permissions show.
+    @State private var permissionsRole = Role.member
     @State private var slowOn = false
     /// Slow mode's time, in seconds, kept while it's off so turning it on again brings it back.
     @State private var slowMode = 30
@@ -46,8 +49,15 @@ struct ChannelEditor: View {
 
     private var server: AppModel.ServerState? { model.servers[serverId] }
 
-    /// Whether this person says which roles see a channel: the owner and admins.
+    /// Whether this person says what each role may do in a channel, and so which roles see it: the owner and admins.
     private var setsWhoSees: Bool { server?.may(.rolesManage) ?? false }
+
+    /// The roles a channel can say something of: every one but the owner's and Admin, who may
+    /// everything anywhere, Member's first.
+    private var editableRoles: [RoleView] {
+        let roles = (server?.roles ?? []).filter { $0.builtin != .owner && $0.builtin != .admin }
+        return roles.filter { $0.builtin == .member } + roles.filter { $0.builtin != .member }
+    }
 
     private var channel: ChannelView? {
         guard case let .edit(id) = target else { return nil }
@@ -150,14 +160,6 @@ struct ChannelEditor: View {
                 } footer: {
                     Text(t("channels.editor.headingHint"))
                 }
-                if setsWhoSees {
-                    Section {
-                        Toggle(t("channels.adminsOnly"), isOn: $adminOnly)
-                            .accessibilityIdentifier(A11y.Channels.editorAdminOnly)
-                    } footer: {
-                        Text(adminOnly && channel?.adminOnly == false ? t("channels.editor.adminOnlyNow") : t("channels.form.adminOnlyHint"))
-                    }
-                }
                 Section {
                     Toggle(t("channels.form.slowMode"), isOn: $slowOn)
                         .accessibilityIdentifier(A11y.Channels.editorSlowMode)
@@ -170,10 +172,14 @@ struct ChannelEditor: View {
                         .accessibilityIdentifier(A11y.Channels.editorSlowModeTime)
                     }
                 } footer: {
-                    Text(t("channels.form.slowModeHint"))
+                    Text(t("channels.form.slowModeRoles"))
                 }
                 if type == .voice {
                     voiceSection
+                }
+                // Last but deleting, as it's long: what each role may do there, for the owner and admins.
+                if setsWhoSees {
+                    permissionsSection
                 }
                 if !isNew {
                     Section {
@@ -209,6 +215,96 @@ struct ChannelEditor: View {
             guard gone, !busy, !removed else { return }
             model.toast(t("channels.editor.deletedMeanwhile"))
             dismiss()
+        }
+    }
+
+    /// What the channel says of each role: one role picked, then for each of what a channel can
+    /// change, refused, as the role has it everywhere, or allowed (ChannelPermissions.tsx).
+    private var permissionsSection: some View {
+        let override = overrides[permissionsRole.rawValue] ?? ChannelOverride()
+        let set = ChannelOverrides.cleaned(overrides)
+        return Section {
+            Picker(t("channels.permissions.role"), selection: $permissionsRole) {
+                ForEach(editableRoles) { role in
+                    // Marked where the channel says something of it.
+                    Text(set[role.id.rawValue] == nil ? role.shownName : "\(role.shownName) •").tag(role.id)
+                }
+            }
+            .accessibilityIdentifier(A11y.Channels.editorRole)
+            ForEach(ChannelOverrides.permissions(for: type), id: \.self) { permission in
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.permissionName(permission))
+                        Text(Self.permissionHint(permission)).font(.caption).foregroundStyle(Theme.text3)
+                    }
+                    Picker(Self.permissionName(permission), selection: Binding(
+                        get: { override.choice(permission) },
+                        set: { overrides[permissionsRole.rawValue] = override.choosing($0, for: permission) }
+                    )) {
+                        Text(t("channels.permissions.refuse")).tag(ChannelChoice.refuse)
+                        Text(t("channels.permissions.inherit")).tag(ChannelChoice.inherit)
+                        Text(t("channels.permissions.allow")).tag(ChannelChoice.allow)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityIdentifier(A11y.Channels.editorPermission(permission.rawValue))
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text(t("channels.permissions.title"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(t("channels.permissions.hint"))
+                if ChannelOverrides.restricts(overrides) {
+                    Text(t("channels.dialog.notePrivate"))
+                }
+                // Whoever's role sees it now and wouldn't is taken out of it.
+                if let channel, ChannelOverrides.hides(overrides, from: channel.permissions) {
+                    Text(t("channels.permissions.takesOut")).foregroundStyle(Theme.amber)
+                }
+            }
+        }
+    }
+
+    /// A permission a channel can change, by its name, and what it lets someone do.
+    private static func permissionName(_ permission: Permission) -> String {
+        switch permission {
+        case .channelView: t("roles.permissions.channelView")
+        case .messagesSend: t("roles.permissions.messagesSend")
+        case .messagesFiles: t("roles.permissions.messagesFiles")
+        case .messagesReact: t("roles.permissions.messagesReact")
+        case .messagesPin: t("roles.permissions.messagesPin")
+        case .messagesModerate: t("roles.permissions.messagesModerate")
+        case .slowExempt: t("roles.permissions.slowExempt")
+        case .voiceJoin: t("roles.permissions.voiceJoin")
+        case .voiceSpeak: t("roles.permissions.voiceSpeak")
+        case .voiceCamera: t("roles.permissions.voiceCamera")
+        case .voiceScreen: t("roles.permissions.voiceScreen")
+        case .voiceSounds: t("roles.permissions.voiceSounds")
+        case .voiceWatch: t("roles.permissions.voiceWatch")
+        case .voiceModerate: t("roles.permissions.voiceModerate")
+        default: permission.rawValue
+        }
+    }
+
+    private static func permissionHint(_ permission: Permission) -> String {
+        switch permission {
+        case .channelView: t("roles.permissions.channelViewHint")
+        case .messagesSend: t("roles.permissions.messagesSendHint")
+        case .messagesFiles: t("roles.permissions.messagesFilesHint")
+        case .messagesReact: t("roles.permissions.messagesReactHint")
+        case .messagesPin: t("roles.permissions.messagesPinHint")
+        case .messagesModerate: t("roles.permissions.messagesModerateHint")
+        case .slowExempt: t("roles.permissions.slowExemptHint")
+        case .voiceJoin: t("roles.permissions.voiceJoinHint")
+        case .voiceSpeak: t("roles.permissions.voiceSpeakHint")
+        case .voiceCamera: t("roles.permissions.voiceCameraHint")
+        case .voiceScreen: t("roles.permissions.voiceScreenHint")
+        case .voiceSounds: t("roles.permissions.voiceSoundsHint")
+        case .voiceWatch: t("roles.permissions.voiceWatchHint")
+        case .voiceModerate: t("roles.permissions.voiceModerateHint")
+        default: ""
         }
     }
 
@@ -266,7 +362,7 @@ struct ChannelEditor: View {
             screenLimit = channel.screenLimit
             sounds = channel.sounds
             watch = channel.watch
-            adminOnly = channel.adminOnly
+            overrides = channel.permissions
             slowOn = channel.slowMode > 0
             if channel.slowMode > 0 { slowMode = channel.slowMode }
         }
@@ -285,17 +381,24 @@ struct ChannelEditor: View {
             screenLimit: voice ? screenLimit : nil,
             sounds: voice ? sounds : nil,
             watch: voice ? watch : nil,
-            adminOnly: setsWhoSees ? adminOnly : nil,
+            // Only the roles it says something of, and only from whoever may say it.
+            permissions: setsWhoSees && !ChannelOverrides.cleaned(overrides).isEmpty ? ChannelOverrides.cleaned(overrides) : nil,
             slowMode: slowOn ? slowMode : nil
         )
         let channel = channel
+        let overrides = overrides
+        let setsWhoSees = setsWhoSees
         guard isNew || channel != nil else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
                 if let channel {
-                    try await session.updateChannel(channel.id, ChannelChanges(name: made.name, topic: made.topic, category: made.category, bitrate: made.bitrate, userLimit: made.userLimit, screenLimit: made.screenLimit, sounds: made.sounds, watch: made.watch, adminOnly: made.adminOnly, slowMode: slowOn ? slowMode : 0))
+                    try await session.updateChannel(channel.id, ChannelChanges(name: made.name, topic: made.topic, category: made.category, bitrate: made.bitrate, userLimit: made.userLimit, screenLimit: made.screenLimit, sounds: made.sounds, watch: made.watch, slowMode: slowOn ? slowMode : 0))
+                    // The whole of what it says of roles, only when that changed.
+                    if setsWhoSees, !ChannelOverrides.same(overrides, channel.permissions) {
+                        try await session.setChannelPermissions(channel.id, ChannelOverrides.cleaned(overrides))
+                    }
                     dismiss()
                 } else {
                     let id = try await session.createChannel(made)

@@ -144,7 +144,7 @@ final class DriftTests: XCTestCase {
     func testReadsChannelsAndWhoIsInThemWholly() throws {
         let channel = Data(#"""
         {"id":"c1","type":"text","key":"group:c1","name":"general","topic":"Anything goes","category":"","bitrate":0,"position":0,
-         "userLimit":0,"screenLimit":0,"sounds":true,"watch":true,"adminOnly":true,
+         "userLimit":0,"screenLimit":0,"sounds":true,"watch":true,"restricted":true,
          "permissions":{"member":{"allowed":[],"refused":["channel.view"]},"0123456789abcdef0123456789abcdef":{"allowed":["channel.view"],"refused":[]}},
          "may":["channel.view","messages.send","voice.screen"],"slowMode":30,"unreadable":false,"conversation":null}
         """#.utf8)
@@ -152,7 +152,7 @@ final class DriftTests: XCTestCase {
         XCTAssertEqual(decoded.key, "group:c1")
         XCTAssertTrue(decoded.sounds)
         XCTAssertTrue(decoded.watch)
-        XCTAssertTrue(decoded.adminOnly)
+        XCTAssertTrue(decoded.restricted)
         XCTAssertEqual(decoded.permissions["member"], ChannelOverride(refused: [.channelView]))
         XCTAssertEqual(decoded.permissions["0123456789abcdef0123456789abcdef"]?.allowed, [.channelView])
         XCTAssertTrue(decoded.may.contains(.voiceScreen))

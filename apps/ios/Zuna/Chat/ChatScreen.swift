@@ -79,7 +79,7 @@ struct ChatScreen: View {
         return HStack(spacing: 0) {
             chat(server, conversation, list: list, listId: listId, peer: peer, isSaved: isSaved, channel: channel)
             if roomForMembers, !memberListHidden {
-                ChannelMemberList(server: server, only: channel?.adminOnly == true ? Set(conversation.members.map(\.userId)) : nil, bots: Bots.inChat(conversation, server)) { sheet = .verify(userId: $0) }
+                ChannelMemberList(server: server, only: channel?.restricted == true ? Set(conversation.members.map(\.userId)) : nil, bots: Bots.inChat(conversation, server)) { sheet = .verify(userId: $0) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

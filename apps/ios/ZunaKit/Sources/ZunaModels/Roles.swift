@@ -65,3 +65,65 @@ public extension ConversationView {
         kind != .channel || may.contains(permission)
     }
 }
+
+/// What a channel says of one of a role's permissions there: refused, as the role has it
+/// everywhere, or allowed.
+public enum ChannelChoice: String, CaseIterable, Sendable {
+    case refuse, inherit, allow
+}
+
+public extension ChannelOverride {
+    /// It says nothing, so the role has everything there as it does everywhere.
+    var isEmpty: Bool { allowed.isEmpty && refused.isEmpty }
+
+    func choice(_ permission: Permission) -> ChannelChoice {
+        allowed.contains(permission) ? .allow : refused.contains(permission) ? .refuse : .inherit
+    }
+
+    /// The same, saying this of a permission instead.
+    func choosing(_ choice: ChannelChoice, for permission: Permission) -> ChannelOverride {
+        var next = ChannelOverride(allowed: allowed.filter { $0 != permission }, refused: refused.filter { $0 != permission })
+        if choice == .allow { next.allowed.append(permission) }
+        if choice == .refuse { next.refused.append(permission) }
+        return next
+    }
+}
+
+/// What a channel says of each role, by the role's ID, as its editors change it (ChannelPermissions.tsx).
+public enum ChannelOverrides {
+    /// What a channel can change for a role, in the order the editors show it.
+    public static let permissions: [Permission] = [
+        .channelView, .messagesSend, .messagesFiles, .messagesReact, .messagesPin, .messagesModerate, .slowExempt,
+        .voiceJoin, .voiceSpeak, .voiceCamera, .voiceScreen, .voiceSounds, .voiceWatch, .voiceModerate,
+    ]
+
+    /// What a channel of this type can change: a text channel has no voice, so what it would say of voice says nothing.
+    public static func permissions(for type: ChannelType) -> [Permission] {
+        type == .voice ? permissions : permissions.filter { !$0.rawValue.hasPrefix("voice.") }
+    }
+
+    /// Only the roles it says something of, as the core is given them.
+    public static func cleaned(_ overrides: [String: ChannelOverride]) -> [String: ChannelOverride] {
+        overrides.filter { !$0.value.isEmpty }
+    }
+
+    /// Whether two say the same of every role, in whatever order it was put.
+    public static func same(_ a: [String: ChannelOverride], _ b: [String: ChannelOverride]) -> Bool {
+        func sets(_ overrides: [String: ChannelOverride]) -> [String: [Set<Permission>]] {
+            cleaned(overrides).mapValues { [Set($0.allowed), Set($0.refused)] }
+        }
+        return sets(a) == sets(b)
+    }
+
+    /// Whether these would hide the channel from a role that sees it now, whose people are then taken out of it.
+    public static func hides(_ next: [String: ChannelOverride], from now: [String: ChannelOverride]) -> Bool {
+        next.contains { role, override in
+            override.refused.contains(.channelView) && !(now[role]?.refused.contains(.channelView) ?? false)
+        }
+    }
+
+    /// Whether Member doesn't see it, so that only the roles it's for do.
+    public static func restricts(_ overrides: [String: ChannelOverride]) -> Bool {
+        overrides[Role.member.rawValue]?.refused.contains(.channelView) ?? false
+    }
+}

@@ -384,6 +384,54 @@ final class ChannelsTests: XCTestCase {
         try waitFor("alice to get it") { try self.messages(alice, in: made).contains { $0["text"] as? String == "Noted" } }
     }
 
+    func testAManagerHidesAChannelFromMemberInItsEditor() throws {
+        let alice = try Peer("alice")
+        let carol = try Peer("carol")
+        let made = try XCTUnwrap(try alice.call("createChannel", [["type": "text", "name": "backstage"]]) as? String)
+        defer { _ = try? alice.call("deleteChannel", [made]) }
+        try waitFor("carol to see it", timeout: 30) { try self.channels(carol).contains { $0["id"] as? String == made } }
+        try zuna.launch()
+        try zuna.signIn(as: "alice")
+        try zuna.waitForChats()
+        zuna.tab("Channels").tap()
+        let row = zuna.element(A11y.Channels.row(made))
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        try waitFor("the phone to come into it", timeout: 30) {
+            (try self.appChannel(made)?["conversation"] as? [String: Any])?["ready"] as? Bool == true
+        }
+        XCTAssertFalse(row.label.contains("Only some roles see this channel"), row.label)
+        row.tap()
+        let edit = zuna.element(A11y.Channels.welcomeEdit)
+        XCTAssertTrue(edit.waitForExistence(timeout: 15))
+        edit.tap()
+        XCTAssertTrue(zuna.element(A11y.Channels.editor).waitForExistence(timeout: 5))
+
+        // Member's permissions show first: seeing the channel denied, which takes out whoever's in it by that role.
+        XCTAssertTrue(zuna.element(A11y.Channels.editorRole).label.contains("Member"), zuna.element(A11y.Channels.editorRole).label)
+        let see = zuna.scrolledTo(A11y.Channels.editorPermission("channel.view"))
+        XCTAssertTrue(see.waitForExistence(timeout: 5))
+        XCTAssertTrue(see.buttons["As everywhere"].isSelected)
+        see.buttons["Deny"].tap()
+        XCTAssertTrue(see.buttons["Deny"].isSelected)
+        let warning = zuna.app.staticTexts["Anyone whose role will no longer see this channel will be removed from it."]
+        for _ in 0..<8 where !warning.exists { zuna.app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(warning.exists, "no warning that Member is taken out")
+        zuna.screenshot("95-channel-permissions")
+        zuna.element(A11y.Channels.editorSave).tap()
+
+        // The desktop has Member refused it, carol, a member, loses it, and the list shows the lock.
+        try waitFor("alice's desktop to see Member refused it", timeout: 20) {
+            let channel = try self.channels(alice).first { $0["id"] as? String == made }
+            let member = (channel?["permissions"] as? [String: Any])?["member"] as? [String: Any]
+            return channel?["restricted"] as? Bool == true && (member?["refused"] as? [String] ?? []) == ["channel.view"]
+        }
+        try waitFor("carol to lose it", timeout: 30) { try !self.channels(carol).contains { $0["id"] as? String == made } }
+        XCTAssertTrue(zuna.element(A11y.Channels.editor).waitForNonExistence(timeout: 10))
+        zuna.app.navigationBars.buttons.element(boundBy: 0).tap()
+        try waitFor("the lock on its row") { row.exists && row.label.contains("Only some roles see this channel") }
+        zuna.screenshot("95b-channel-locked")
+    }
+
     /// The keyboard, put away before the editor's switches, menus and slider, as it stays up over
     /// the form once a field has been typed in, and the form scrolls back to that field as a menu
     /// opens: Return in the name's field, which has one line, ends editing.
