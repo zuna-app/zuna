@@ -89,7 +89,7 @@ struct ChannelRows: View {
                 }
             }
         }
-        if server.channels.isEmpty, server.isAdmin, needle.isEmpty {
+        if server.channels.isEmpty, server.may(.channelsManage), needle.isEmpty {
             Button {
                 actions.create(.text, "")
             } label: {
@@ -149,7 +149,7 @@ struct ChannelRows: View {
             .buttonStyle(.borderless)
             .accessibilityValue(folded ? t("channels.list.folded") : t("channels.list.open"))
             .accessibilityIdentifier(A11y.Channels.heading(heading.name))
-            if server.isAdmin {
+            if server.may(.channelsManage) {
                 Button {
                     actions.create(heading.type, heading.category)
                 } label: {
@@ -289,7 +289,7 @@ struct ChannelRows: View {
                 }
             }
         }
-        if server.isAdmin {
+        if server.may(.channelsManage) {
             Divider()
             Button(t("channels.edit"), systemImage: "pencil") { actions.edit(channel) }
             Button(t("channels.delete"), systemImage: "trash", role: .destructive) { actions.delete(channel) }

@@ -177,17 +177,29 @@ final class VoiceTests: XCTestCase {
     }
 
     func testSaysWhySomeoneCantShareAtAll() {
-        XCTAssertNil(Voice.screenRefusal(rules: nil, role: .member))
+        XCTAssertNil(Voice.screenRefusal(rules: nil, may: true))
+        // Off on the server goes for everyone, those its limits leave out too.
         var off = ScreenRules.defaults
-        off.who = "nobody"
+        off.on = false
         off.adminsExempt = true
-        XCTAssertTrue(Voice.screenRefusal(rules: off, role: .owner)?.contains("off on this server") == true)
-        var admins = ScreenRules.defaults
-        admins.who = "admins"
-        XCTAssertTrue(Voice.screenRefusal(rules: admins, role: .member)?.contains("Only admins") == true)
-        XCTAssertNil(Voice.screenRefusal(rules: admins, role: .admin))
-        XCTAssertTrue(Voice.screenRefusal(rules: nil, role: .owner, channelLimit: -1)?.contains("off in this voice channel") == true)
-        XCTAssertNil(Voice.screenRefusal(rules: nil, role: .member, channelLimit: 2))
+        XCTAssertEqual(Voice.screenRefusal(rules: off, may: true), t("voice.screen.offOnServer"))
+        XCTAssertTrue(Voice.screenRefusal(rules: off, may: true)?.contains("off on this server") == true)
+        // A role that may not share in the voice channel.
+        XCTAssertEqual(Voice.screenRefusal(rules: nil, may: false), t("voice.screen.notForYourRole"))
+        XCTAssertTrue(Voice.screenRefusal(rules: .defaults, may: false)?.contains("Your role") == true)
+        XCTAssertEqual(Voice.screenRefusal(rules: nil, may: true, channelLimit: -1), t("voice.screen.offInChannel"))
+        XCTAssertTrue(Voice.screenRefusal(rules: nil, may: true, channelLimit: -1)?.contains("in this voice channel") == true)
+        XCTAssertNil(Voice.screenRefusal(rules: nil, may: true, channelLimit: 2))
+    }
+
+    func testAnyRoleDecodesAndOnlyTheOwnerAndAdminManage() throws {
+        let decoded = try JSONDecoder().decode([Role].self, from: Data(#"["owner","admin","member","0123456789abcdef0123456789abcdef"]"#.utf8))
+        XCTAssertEqual(decoded, [.owner, .admin, .member, "0123456789abcdef0123456789abcdef"])
+        XCTAssertEqual(decoded.map(\.manages), [true, true, false, false])
+        // A custom role isn't held clear of the limits, whatever the server lets it do.
+        var exempt = limits
+        exempt.adminsExempt = true
+        XCTAssertEqual(Voice.screenTerms(ScreenChoices(height: 0, fps: 144, kbps: 50_000), rules: exempt, role: "0123456789abcdef0123456789abcdef").held.count, 3)
     }
 
     private func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }

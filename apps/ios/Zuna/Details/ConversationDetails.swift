@@ -64,10 +64,12 @@ struct ConversationDetails: View {
         let isSelf = conversation.peerId == selfId
         // Nothing in an opened backup can be changed, whoever was its admin, and its people have no keys here to check.
         let archive = server.entry.isArchive
-        let isAdmin = conversation.members.first { $0.userId == selfId }?.role == .admin && !archive
+        let editsDetails = may(.groupDetails, server, conversation)
+        let adds = may(.groupAdd, server, conversation)
+        let manages = may(.groupManage, server, conversation)
         return List {
             Section {
-                header(server, conversation, peer: peer, isSelf: isSelf, isAdmin: isAdmin)
+                header(server, conversation, peer: peer, isSelf: isSelf, editsDetails: editsDetails)
                     // The buttons as wide as the cards under them.
                     .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
             }
@@ -78,7 +80,7 @@ struct ConversationDetails: View {
                 ArchiveCard()
                 sharedMedia(server, conversation)
                 if conversation.kind == .group {
-                    members(server, conversation, selfId: selfId, isAdmin: false)
+                    members(server, conversation, selfId: selfId, adds: false, manages: false)
                 }
             } else if conversation.kind == .group {
                 Section {
@@ -88,8 +90,8 @@ struct ConversationDetails: View {
                 }
                 .listRowBackground(Theme.bg2)
                 sharedMedia(server, conversation)
-                members(server, conversation, selfId: selfId, isAdmin: isAdmin)
-                if isAdmin {
+                members(server, conversation, selfId: selfId, adds: adds, manages: manages)
+                if manages {
                     Section {
                         SavingToggle(value: conversation.historyVisible) { value in
                             try await model.core.session(serverId).updateGroupMeta(conversation.groupId ?? "", GroupMetaChanges(), historyVisible: value)
@@ -130,7 +132,7 @@ struct ConversationDetails: View {
                 .listRowBackground(Theme.bg2)
             }
             if !archive {
-                details(server, conversation, peer: peer, isSelf: isSelf, isAdmin: isAdmin)
+                details(server, conversation, peer: peer, isSelf: isSelf, manages: manages)
             }
         }
         .scrollContentBackground(.hidden)
@@ -188,12 +190,12 @@ struct ConversationDetails: View {
     /// What a server's chat has under its people and media, which an opened backup has none of:
     /// the timer, notifications, blocking, reporting and leaving.
     @ViewBuilder
-    private func details(_ server: AppModel.ServerState, _ conversation: ConversationView, peer: UserView?, isSelf: Bool, isAdmin: Bool) -> some View {
+    private func details(_ server: AppModel.ServerState, _ conversation: ConversationView, peer: UserView?, isSelf: Bool, manages: Bool) -> some View {
         let serverId = server.entry.id
         if conversation.kind != .group {
             sharedMedia(server, conversation)
         }
-        disappearing(server, conversation, canChange: conversation.kind != .group || isAdmin)
+        disappearing(server, conversation, canChange: conversation.kind != .group || manages)
 
         Section {
             // Turning them off asks for how long.
@@ -300,7 +302,7 @@ struct ConversationDetails: View {
                 }
                 .accessibilityIdentifier(A11y.Details.leave)
                 // Telegram's groups are deleted in Telegram's own app.
-                if isAdmin, serverId != ServerEntry.telegram {
+                if manages, serverId != ServerEntry.telegram {
                     Button(role: .destructive) { confirming = .delete } label: {
                         Label(t("details.group.delete"), systemImage: "trash")
                     }
@@ -310,9 +312,18 @@ struct ConversationDetails: View {
         }
     }
 
+    /// Whether this person may do something to a chat, as the core says. Nothing in an opened backup
+    /// can be changed. A Telegram group's admins are Telegram's to say, which its members list holds,
+    /// and Telegram refuses whatever they may not.
+    private func may(_ permission: ConversationPermission, _ server: AppModel.ServerState, _ conversation: ConversationView) -> Bool {
+        if server.entry.isArchive { return false }
+        if server.entry.isTelegram { return conversation.members.first { $0.userId == server.me?.userId }?.role == .admin }
+        return conversation.may.contains(permission)
+    }
+
     // MARK: Header
 
-    private func header(_ server: AppModel.ServerState, _ conversation: ConversationView, peer: UserView?, isSelf: Bool, isAdmin: Bool) -> some View {
+    private func header(_ server: AppModel.ServerState, _ conversation: ConversationView, peer: UserView?, isSelf: Bool, editsDetails: Bool) -> some View {
         VStack(spacing: 6) {
             WithPresence(serverId: server.entry.id, user: peer) { online in
                 AvatarView(
@@ -324,7 +335,7 @@ struct ConversationDetails: View {
                 )
             }
             .overlay(alignment: .bottomTrailing) {
-                if conversation.kind == .group, isAdmin {
+                if conversation.kind == .group, editsDetails {
                     Button {
                         choosingPhoto = true
                     } label: {
@@ -345,7 +356,7 @@ struct ConversationDetails: View {
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.text1)
                     .multilineTextAlignment(.center)
-                if conversation.kind == .group, isAdmin {
+                if conversation.kind == .group, editsDetails {
                     Button {
                         sheet = .edit
                     } label: {
@@ -484,7 +495,7 @@ struct ConversationDetails: View {
 
     // MARK: Members
 
-    private func members(_ server: AppModel.ServerState, _ conversation: ConversationView, selfId: String, isAdmin: Bool) -> some View {
+    private func members(_ server: AppModel.ServerState, _ conversation: ConversationView, selfId: String, adds: Bool, manages: Bool) -> some View {
         let sorted = conversation.members.sorted { a, b in
             if a.role != b.role { return a.role == .admin }
             return (server.users[a.userId]?.displayName ?? "").localizedCompare(server.users[b.userId]?.displayName ?? "") == .orderedAscending
@@ -526,14 +537,14 @@ struct ConversationDetails: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(A11y.Details.member(member.userId))
                 .confirmationDialog(user?.displayName ?? t("details.members.member"), isPresented: Binding(get: { memberMenu == member.userId }, set: { if !$0 { memberMenu = nil } })) {
-                    memberActions(server, conversation, member: member, isAdmin: isAdmin)
+                    memberActions(server, conversation, member: member, manages: manages)
                 }
             }
         } header: {
             HStack {
                 Text(t("details.group.members", ["count": conversation.members.count]))
                 Spacer()
-                if isAdmin {
+                if adds {
                     Button {
                         sheet = .addMembers
                     } label: {
@@ -548,7 +559,7 @@ struct ConversationDetails: View {
     }
 
     @ViewBuilder
-    private func memberActions(_ server: AppModel.ServerState, _ conversation: ConversationView, member: GroupMemberView, isAdmin: Bool) -> some View {
+    private func memberActions(_ server: AppModel.ServerState, _ conversation: ConversationView, member: GroupMemberView, manages: Bool) -> some View {
         let serverId = server.entry.id
         Button(t("details.member.message")) { model.openChat("user:\(member.userId)") }
         Button(t("details.member.verify")) { sheet = .verify(member.userId) }
@@ -557,7 +568,7 @@ struct ConversationDetails: View {
         } else {
             Button(t("details.member.block")) { model.setBlocked(member.userId, true, on: serverId) }
         }
-        if isAdmin, let groupId = conversation.groupId {
+        if manages, let groupId = conversation.groupId {
             Button(member.role == .admin ? t("details.member.removeAdmin") : t("details.member.makeAdmin")) {
                 model.run { try await model.core.session(serverId).setGroupRole(groupId, userId: member.userId, role: member.role == .admin ? .member : .admin) }
             }

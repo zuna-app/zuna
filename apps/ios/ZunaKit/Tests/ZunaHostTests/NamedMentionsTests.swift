@@ -31,7 +31,7 @@ final class NamedMentionsTests: XCTestCase {
     }
 
     func testMentionsSomeoneByTheirFirstName() throws {
-        let json = #"{"id":"2","username":"","role":"member","displayName":"Grace [the] Hopper","bio":"","online":false,"hidesLastSeen":true,"banned":false,"deleted":false,"trust":"unverified","isSelf":false}"#
+        let json = #"{"id":"2","username":"","role":"member","displayName":"Grace [the] Hopper","bio":"","online":false,"hidesLastSeen":true,"banned":false,"deleted":false,"trust":"unverified","isSelf":false,"outranked":false}"#
         var grace = try JSONDecoder().decode(UserView.self, from: Data(json.utf8))
         XCTAssertEqual(NamedMentions.name(for: grace), "Grace the Hopper")
         grace.firstName = " Grace\r\n"

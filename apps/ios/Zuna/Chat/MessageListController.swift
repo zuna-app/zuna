@@ -348,7 +348,7 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
             readers: { [weak self] in self?.input?.actions.readers($0) ?? [] },
             reactedBy: { [weak self] in self?.input?.actions.reactedBy($0) ?? "" },
             openChat: { [weak self] in self?.input?.actions.openChat($0) },
-            isGroupAdmin: given.isGroupAdmin,
+            moderates: given.moderates,
             deletesAny: given.deletesAny,
             editChannel: given.editChannel == nil ? nil : { [weak self] in self?.input?.actions.editChannel?() },
             readOnly: given.readOnly
@@ -367,7 +367,7 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
         let users: [String: UserView]
         /// The channel, whose welcome shows above its oldest message.
         let channel: ChannelView?
-        let isGroupAdmin: Bool
+        let moderates: Bool
         let canEditChannel: Bool
 
         @MainActor init(_ input: Input) {
@@ -378,13 +378,13 @@ final class MessageListController: UIViewController, UICollectionViewDelegate, U
             blocked = input.server.prefs.blocked
             users = input.server.users
             channel = input.server.channels.first { $0.id == input.conversation.groupId }
-            isGroupAdmin = input.actions.isGroupAdmin
+            moderates = input.actions.moderates
             canEditChannel = input.actions.editChannel != nil
         }
 
         static func == (a: Self, b: Self) -> Bool {
             a.entry == b.entry && a.selfId == b.selfId && a.mentionable == b.mentionable && a.emotes == b.emotes
-                && a.blocked == b.blocked && a.channel == b.channel && a.isGroupAdmin == b.isGroupAdmin
+                && a.blocked == b.blocked && a.channel == b.channel && a.moderates == b.moderates
                 && a.canEditChannel == b.canEditChannel && samePeople(a.users, b.users)
         }
 

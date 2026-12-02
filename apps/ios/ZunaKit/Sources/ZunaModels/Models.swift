@@ -5,7 +5,124 @@
 
 import Foundation
 
-public enum Role: String, Codable, Sendable { case owner, admin, member }
+/// A role's ID: one of the built-in roles', the owner's, Admin and Member, or one a server's admins
+/// made, which any text decodes as. Mirrors `Role`.
+public struct Role: RawRepresentable, Codable, Hashable, Sendable, ExpressibleByStringLiteral {
+    public var rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// The server's owner, one person, who may do everything.
+    public static let owner: Role = "owner"
+    /// Admin, which may do everything but what's the owner's alone.
+    public static let admin: Role = "admin"
+    /// Member, which everyone holds who holds no other.
+    public static let member: Role = "member"
+
+    /// The owner's or Admin, who may do everything and alone manage roles (`manages` in permissions.ts).
+    public var manages: Bool { self == .owner || self == .admin }
+}
+
+/// The name of something a role may do: one of `ServerPermission`, `ChannelPermission`,
+/// `ConversationPermission` and `SelfPermission` in types.ts, kept as the core's text so that one
+/// this app doesn't know yet still decodes. What each person may do is the core's to say, from
+/// the server's word, and the app works none of it out for itself.
+public struct Permission: RawRepresentable, Codable, Hashable, Sendable, ExpressibleByStringLiteral {
+    public var rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    // On the whole server (`ServerPermission`).
+    public static let serverManage: Permission = "server.manage"
+    public static let channelsManage: Permission = "channels.manage"
+    public static let soundsManage: Permission = "sounds.manage"
+    public static let emotesManage: Permission = "emotes.manage"
+    public static let invitesCreate: Permission = "invites.create"
+    public static let invitesManage: Permission = "invites.manage"
+    public static let membersBan: Permission = "members.ban"
+    public static let reportsView: Permission = "reports.view"
+    public static let groupsCreate: Permission = "groups.create"
+    public static let botsCreate: Permission = "bots.create"
+    /// The owner's and Admin's alone: roles, giving them, channels' permissions and listed bots (`SelfPermission`).
+    public static let rolesManage: Permission = "roles.manage"
+
+    // In a channel (`ChannelPermission`), and of those, in its conversation too.
+    public static let channelView: Permission = "channel.view"
+    public static let messagesSend: Permission = "messages.send"
+    public static let messagesFiles: Permission = "messages.files"
+    public static let messagesReact: Permission = "messages.react"
+    public static let messagesPin: Permission = "messages.pin"
+    public static let messagesModerate: Permission = "messages.moderate"
+    public static let slowExempt: Permission = "slow.exempt"
+    public static let voiceJoin: Permission = "voice.join"
+    public static let voiceSpeak: Permission = "voice.speak"
+    public static let voiceCamera: Permission = "voice.camera"
+    public static let voiceScreen: Permission = "voice.screen"
+    public static let voiceSounds: Permission = "voice.sounds"
+    public static let voiceWatch: Permission = "voice.watch"
+    public static let voiceModerate: Permission = "voice.moderate"
+
+    // In a group (`ConversationPermission`): a group's admins hold them all.
+    public static let groupAdd: Permission = "group.add"
+    public static let groupDetails: Permission = "group.details"
+    public static let groupManage: Permission = "group.manage"
+}
+
+/// What a role may do on the whole server.
+public typealias ServerPermission = Permission
+/// What a role may do in a channel, which a channel can allow or refuse it there.
+public typealias ChannelPermission = Permission
+/// What this person may do in a conversation.
+public typealias ConversationPermission = Permission
+/// What this person may do on a server: their role's permissions, and "roles.manage" for its owner and admins.
+public typealias SelfPermission = Permission
+
+/// One of a server's roles, as anyone on it sees it. Mirrors `RoleView`.
+public struct RoleView: Codable, Sendable, Equatable, Identifiable {
+    public var id: Role
+    /// Which built-in role it is, or nil for one of the server's own.
+    public var builtin: Role?
+    /// What it's called: the built-in roles' in the person's language, or empty if what the server gave couldn't be read or checked.
+    public var name: String
+    /// One of the fixed palette's colours, by number, or 0 for none.
+    public var colour: Int
+    /// Its place, 0 the highest: the owner, Admin, the server's own as its admins put them, then Member.
+    public var position: Int
+    public var permissions: [Permission]
+    /// The name and colour couldn't be read or checked, so they aren't shown.
+    public var unreadable: Bool
+}
+
+/// What a channel says of a role: what it allows and refuses there beyond the role's own permissions. Mirrors `ChannelOverride`.
+public struct ChannelOverride: Codable, Sendable, Equatable, Hashable {
+    public var allowed: [ChannelPermission]
+    public var refused: [ChannelPermission]
+
+    public init(allowed: [ChannelPermission] = [], refused: [ChannelPermission] = []) {
+        self.allowed = allowed
+        self.refused = refused
+    }
+}
 public enum GroupRole: String, Codable, Sendable { case admin, member }
 public enum GroupKind: String, Codable, Sendable { case dm, group, channel }
 public enum ChannelType: String, Codable, Sendable { case text, voice }
@@ -48,9 +165,6 @@ public struct ServerInfo: Codable, Sendable, Hashable {
     public var claimed: Bool
     public var registration: String
     public var maxUploadMb: Int
-    public var allowMemberInvites: Bool
-    /// Whether everyone may make private bots. The server's admins always may, and only they make listed ones.
-    public var allowMemberBots: Bool?
     /// How many bots one person may have.
     public var maxBots: Int?
     public var retentionDays: Int
@@ -69,8 +183,6 @@ public struct ServerInfo: Codable, Sendable, Hashable {
         case name, version, claimed, registration, voice, calls
         case hasIcon = "has_icon"
         case maxUploadMb = "max_upload_mb"
-        case allowMemberInvites = "allow_member_invites"
-        case allowMemberBots = "allow_member_bots"
         case maxBots = "max_bots"
         case retentionDays = "retention_days"
         case emoteSetId = "emote_set_id"
@@ -99,9 +211,11 @@ public struct StorageStatus: Codable, Sendable, Hashable {
     public var needsAttention: Bool { level == "low" || level == "full" }
 }
 
-/// What a server's admins say about sharing a screen. Mirrors `ScreenRules`.
+/// What a server's admins say about sharing a screen. Who may share in a voice channel is their
+/// role's "voice.screen" there. Mirrors `ScreenRules`.
 public struct ScreenRules: Codable, Sendable, Hashable {
-    public var who: String
+    /// Whether anyone may share at all.
+    public var on: Bool
     public var sound: Bool
     public var adminsExempt: Bool
     public var maxPerChannel: Int
@@ -110,8 +224,8 @@ public struct ScreenRules: Codable, Sendable, Hashable {
     public var maxFps: Int
     public var maxKbps: Int
 
-    public init(who: String, sound: Bool, adminsExempt: Bool, maxPerChannel: Int, maxPerServer: Int, maxHeight: Int, maxFps: Int, maxKbps: Int) {
-        self.who = who
+    public init(on: Bool, sound: Bool, adminsExempt: Bool, maxPerChannel: Int, maxPerServer: Int, maxHeight: Int, maxFps: Int, maxKbps: Int) {
+        self.on = on
         self.sound = sound
         self.adminsExempt = adminsExempt
         self.maxPerChannel = maxPerChannel
@@ -122,10 +236,10 @@ public struct ScreenRules: Codable, Sendable, Hashable {
     }
 
     /// What a server's rules come to before its admins have said anything. Mirrors `DEFAULT_SCREEN_RULES`.
-    public static let defaults = ScreenRules(who: "everyone", sound: true, adminsExempt: false, maxPerChannel: 0, maxPerServer: 0, maxHeight: 0, maxFps: 0, maxKbps: 0)
+    public static let defaults = ScreenRules(on: true, sound: true, adminsExempt: false, maxPerChannel: 0, maxPerServer: 0, maxHeight: 0, maxFps: 0, maxKbps: 0)
 
     enum CodingKeys: String, CodingKey {
-        case who, sound
+        case on, sound
         case adminsExempt = "admins_exempt"
         case maxPerChannel = "max_per_channel"
         case maxPerServer = "max_per_server"
@@ -201,6 +315,9 @@ public struct UserView: Codable, Sendable, Equatable, Identifiable {
     public var deleted: Bool
     public var trust: TrustState
     public var isSelf: Bool
+    /// Whether this person's role is below yours, so that what your role may do to people reaches
+    /// them: banning, muting for everyone, disconnecting, and for the owner and admins giving a role.
+    public var outranked: Bool
     /// Set for a bot, which shows a badge wherever its name does, and never as online or last seen.
     public var bot: BotInfo?
     /// A bot's commands, which typing "/" in a chat it's in offers. Nobody else has any.
@@ -482,13 +599,15 @@ public struct ConversationView: Codable, Sendable, Equatable, Identifiable {
     public var disappearAfter: Int
     /// In a channel with slow mode: how long each person waits between messages, in seconds, or 0.
     public var slowMode: Int
-    /// When slow mode lets you send here again (ms), or 0 if it does now. Always 0 for the channel's admins, whom it doesn't hold back.
+    /// When slow mode lets you send here again (ms), or 0 if it does now. Always 0 for whoever it doesn't hold back.
     public var slowUntil: Double
+    /// What you may do here.
+    public var may: [ConversationPermission]
 
     public var id: String { key }
 }
 
-/// A channel anyone on the server can see and join, or only its admins if it's admin-only. Mirrors `ChannelView`.
+/// A channel everyone on the server whose role sees it can see and join. Mirrors `ChannelView`.
 public struct ChannelView: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var type: ChannelType
@@ -510,9 +629,13 @@ public struct ChannelView: Codable, Sendable, Equatable, Identifiable {
     public var sounds: Bool
     /// For a voice channel: whether people may watch YouTube together there.
     public var watch: Bool
-    /// Whether only the server's admins see it and may be in it. Nobody else is told it's there.
+    /// Whether Member doesn't see it, so that only roles it's for see it and may be in it. Nobody else is told it's there.
     public var adminOnly: Bool
-    /// Slow mode: how long each person waits between messages, in seconds, or 0 for off. It doesn't hold back the channel's admins.
+    /// What it says of each role, by the role's ID.
+    public var permissions: [String: ChannelOverride]
+    /// What you may do there.
+    public var may: [ChannelPermission]
+    /// Slow mode: how long each person waits between messages, in seconds, or 0 for off. It doesn't hold back whoever's role is exempt there.
     public var slowMode: Int
     /// The details couldn't be read or checked, so they aren't shown.
     public var unreadable: Bool
@@ -763,7 +886,7 @@ public struct NewChannel: Codable, Sendable, Equatable {
     public var sounds: Bool?
     /// For a voice channel: whether people may watch YouTube together there, which they may unless this says otherwise.
     public var watch: Bool?
-    /// Whether only the server's admins see it and may be in it, which they don't unless this says so.
+    /// Whether Member doesn't see it, so that only the owner and admins do, which only they may say.
     public var adminOnly: Bool?
     /// Slow mode, in seconds, or nil or 0 for off.
     public var slowMode: Int?
@@ -794,7 +917,8 @@ public struct ChannelChanges: Codable, Sendable, Equatable {
     public var screenLimit: Int?
     public var sounds: Bool?
     public var watch: Bool?
-    /// Made admin-only, everyone who isn't one of the server's admins is taken out of it.
+    /// Made so that Member doesn't see it, which only the owner and admins may say, everyone whose
+    /// role doesn't see it is taken out of it.
     public var adminOnly: Bool?
     /// Slow mode, in seconds, or 0 to turn it off.
     public var slowMode: Int?
@@ -1106,6 +1230,8 @@ public struct SelfInfo: Codable, Sendable, Equatable {
     public var username: String
     public var role: Role
     public var deviceId: String
+    /// What this person may do on the server, which no app works out for itself.
+    public var may: [SelfPermission]
 }
 
 /// `loadMessages()`: one page, newest last.
@@ -1164,6 +1290,8 @@ public enum CoreEvent: Sendable, Equatable {
     case settings(serverId: String, info: ServerInfo)
     /// Where the server's disk stands, for its admins: nil for anyone else, or before it's known.
     case storage(serverId: String, storage: StorageStatus?)
+    /// The server's roles changed, or what they may do, so ask again for them.
+    case roles(serverId: String)
     case emotes(serverId: String)
     /// The soundboard changed.
     case sounds(serverId: String)
@@ -1201,7 +1329,7 @@ extension CoreEvent {
              let .voiceKey(serverId, _), let .voiceEnded(serverId, _, _), let .screenEnded(serverId, _, _), let .call(serverId, _, _), let .calls(serverId), let .message(serverId, _, _, _),
              let .messageRemoved(serverId, _, _), let .messageMoved(serverId, _, _), let .users(serverId),
              let .presence(serverId, _, _, _), let .typing(serverId, _, _), let .read(serverId, _, _, _),
-             let .settings(serverId, _), let .storage(serverId, _), let .emotes(serverId), let .sounds(serverId), let .sound(serverId, _, _, _), let .watch(serverId, _, _), let .preferences(serverId),
+             let .settings(serverId, _), let .storage(serverId, _), let .roles(serverId), let .emotes(serverId), let .sounds(serverId), let .sound(serverId, _, _, _), let .watch(serverId, _, _), let .preferences(serverId),
              let .signedOut(serverId, _), let .signedIn(serverId), let .security(serverId, _, _), let .newDevices(serverId, _), let .notify(serverId, _, _, _, _, _, _),
              let .activity(serverId, _), let .telegram(serverId, _), let .telegramCall(serverId, _), let .telegramCallMedia(serverId, _, _),
              let .backupProgress(serverId, _, _, _, _):
@@ -1251,6 +1379,7 @@ extension CoreEvent: Codable {
         case "read": self = .read(serverId: serverId, groupId: try c.decode(String.self, forKey: .groupId), userId: try c.decode(String.self, forKey: .userId), seq: try c.decode(Int.self, forKey: .seq))
         case "settings": self = .settings(serverId: serverId, info: try c.decode(ServerInfo.self, forKey: .info))
         case "storage": self = .storage(serverId: serverId, storage: try c.decodeIfPresent(StorageStatus.self, forKey: .storage))
+        case "roles": self = .roles(serverId: serverId)
         case "emotes": self = .emotes(serverId: serverId)
         case "sounds": self = .sounds(serverId: serverId)
         case "sound":
@@ -1331,6 +1460,8 @@ extension CoreEvent: Codable {
             try c.encode("settings", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(info, forKey: .info)
         case let .storage(serverId, storage):
             try c.encode("storage", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encodeIfPresent(storage, forKey: .storage)
+        case let .roles(serverId):
+            try c.encode("roles", forKey: .type); try c.encode(serverId, forKey: .serverId)
         case let .emotes(serverId):
             try c.encode("emotes", forKey: .type); try c.encode(serverId, forKey: .serverId)
         case let .sounds(serverId):

@@ -61,13 +61,13 @@ struct SettingsView: View {
                                 SettingsLabel(t("settings.sections.data"), systemImage: "externaldrive.fill", color: Color(hex: 0x5F6775))
                             }
                             .accessibilityIdentifier(A11y.Settings.serverData)
-                            if server.me?.role != .member {
+                            if server.managesServer {
                                 NavigationLink { ServerSettingsView(serverId: server.entry.id) } label: {
                                     SettingsLabel(t("settings.serverSettings"), systemImage: "server.rack", color: Color(hex: 0x5F6775))
                                 }
                                 .accessibilityIdentifier(A11y.Settings.server)
                             } else if BotsSettingsView.shows(server) {
-                                // Someone who isn't an admin has their own bots here, where the server lets them make any.
+                                // Someone who manages nothing else has their own bots here, where their role lets them make any.
                                 NavigationLink { BotsSettingsView(serverId: server.entry.id) } label: {
                                     SettingsLabel(t("serverSettings.sections.bots"), systemImage: "cpu", color: Color(hex: 0x5F6775))
                                 }

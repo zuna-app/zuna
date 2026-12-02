@@ -154,16 +154,10 @@ final class SettingsTests: XCTestCase {
         try zuna.signIn(as: "alice")
         try zuna.waitForChats()
         openSettings(A11y.Settings.server)
+        // Everything the owner's role may do: who may invite is a role's permission, with no switch of its own.
+        XCTAssertTrue(zuna.element(A11y.Settings.invites).waitForExistence(timeout: 10))
+        XCTAssertTrue(zuna.element(A11y.Settings.openSignUps).exists)
         zuna.screenshot("92-server-settings")
-
-        // Members may invite, then not again, as the desktop sees it.
-        let invites = zuna.app.switches[A11y.Settings.memberInvites]
-        XCTAssertTrue(invites.waitForExistence(timeout: 10))
-        invites.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        let carol = try Peer("carol")
-        try waitFor("carol to see member invites allowed") { (try carol.call("getInfo") as? [String: Any])?["allow_member_invites"] as? Bool == true }
-        invites.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        try waitFor("and not") { (try carol.call("getInfo") as? [String: Any])?["allow_member_invites"] as? Bool == false }
 
         // A member banned from the list.
         zuna.app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "members")).firstMatch.tap()
@@ -201,7 +195,7 @@ final class SettingsTests: XCTestCase {
         try zuna.waitForChats()
         openSettings(A11y.Settings.server)
         let emotes = zuna.element(A11y.Settings.emotes)
-        XCTAssertTrue(zuna.element(A11y.Settings.memberInvites).waitForExistence(timeout: 10))
+        XCTAssertTrue(zuna.element(A11y.Settings.invites).waitForExistence(timeout: 10))
         for _ in 0..<5 where !emotes.exists { zuna.app.swipeUp() }
         emotes.tap()
         let refresh = zuna.element(A11y.Settings.refreshEmotes)
@@ -222,14 +216,14 @@ final class SettingsTests: XCTestCase {
         openSettings(A11y.Settings.server)
         // Further down than the screen goes, where the list only has rows once they're scrolled to.
         let link = zuna.element(A11y.Settings.screenRules)
-        XCTAssertTrue(zuna.element(A11y.Settings.memberInvites).waitForExistence(timeout: 10))
+        XCTAssertTrue(zuna.element(A11y.Settings.invites).waitForExistence(timeout: 10))
         for _ in 0..<5 where !link.exists { zuna.app.swipeUp() }
         link.tap()
 
-        // Admins only, without audio, and at most 8 Mbps, as a desktop's core then has it.
-        let admins = zuna.app.buttons["Admins"]
-        XCTAssertTrue(admins.waitForExistence(timeout: 5))
-        admins.tap()
+        // Off, without audio, and at most 8 Mbps, as a desktop's core then has it.
+        let allowed = zuna.app.switches[A11y.Settings.screenAllowed]
+        XCTAssertTrue(allowed.waitForExistence(timeout: 5))
+        allowed.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         zuna.app.switches[A11y.Settings.screenSound].coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         zuna.element(A11y.Settings.screenMaxKbps).tap()
         let rate = zuna.app.buttons["8 Mbps"]
@@ -239,12 +233,12 @@ final class SettingsTests: XCTestCase {
         zuna.element(A11y.Settings.save).tap()
         try waitFor("carol to see the new rules", timeout: 20) {
             let now = try rules()
-            return now["who"] as? String == "admins" && now["sound"] as? Bool == false && now["max_kbps"] as? Int == 8000
+            return now["on"] as? Bool == false && now["sound"] as? Bool == false && now["max_kbps"] as? Int == 8000
         }
 
         // Back as they were, for the other tests.
         try alice.call("updateServerSettings", [["screen_share": before]])
-        try waitFor("the rules to be back") { try rules()["who"] as? String == before["who"] as? String }
+        try waitFor("the rules to be back") { try rules()["on"] as? Bool == before["on"] as? Bool && rules()["sound"] as? Bool == before["sound"] as? Bool }
     }
 
     func testAppLockAsksForFaceIdEachTimeTheAppOpens() throws {

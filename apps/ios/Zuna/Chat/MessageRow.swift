@@ -65,8 +65,8 @@ struct ChatActions {
     /// The names of those who reacted, as a list to read: "You, alice".
     var reactedBy: (_ userIds: [String]) -> String = { _ in "" }
     var openChat: (_ conversationKey: String) -> Void = { _ in }
-    /// You can delete others' messages here: you're an admin of this group, or of the server in a channel.
-    var isGroupAdmin = false
+    /// You can delete others' messages here, as the conversation's `may` says: a group's admins, and in a channel whoever's role may.
+    var moderates = false
     /// Any message can go, for this account at least, as on a linked Telegram account.
     var deletesAny = false
     /// Edits the channel, for a server admin, from its welcome.
@@ -829,7 +829,7 @@ struct MessageMenu: View {
             Button(t("message.action.retry"), systemImage: "arrow.clockwise") { actions.retry(message.id) }
             Button(t("message.action.discard"), systemImage: "trash", role: .destructive) { actions.discard(message.id) }
         }
-        if canAct && (own || (context.isGroup && actions.isGroupAdmin) || actions.deletesAny) {
+        if canAct && (own || (context.isGroup && actions.moderates) || actions.deletesAny) {
             Divider()
             // On Telegram, the chat asks how it may go: for everyone, or for this account alone.
             Button(actions.deletesAny ? t("common.delete") : t("message.action.deleteForEveryone"), systemImage: "trash", role: .destructive) { actions.delete(message) }

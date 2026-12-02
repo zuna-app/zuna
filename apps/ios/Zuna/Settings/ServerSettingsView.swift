@@ -2,8 +2,9 @@ import PhotosUI
 import SwiftUI
 import ZunaModels
 
-/// The server, for its owner and admins, with the desktop's sections:
-/// overview, invites, members, channels, screen sharing, emotes and storage.
+/// The server, for whoever's role may change some of it, with the desktop's sections:
+/// overview, invites, members, channels, screen sharing, emotes and storage, each for
+/// whoever's role may do what it's for.
 struct ServerSettingsView: View {
     let serverId: String
 
@@ -20,100 +21,70 @@ struct ServerSettingsView: View {
         let server = model.servers[serverId]
         List {
             if let server {
-                Section {
-                    HStack(spacing: 14) {
-                        // Made here, as the picker's label isn't on the main actor.
-                        let picture = AvatarView(name: server.entry.name, seed: server.entry.url, source: .serverIcon(server.entry), size: 64, rounded: true)
-                        let uploading = uploadingIcon
-                        PhotosPicker(selection: $icon, matching: .images) {
-                            picture
-                                .overlay {
-                                    if uploading {
-                                        RoundedRectangle(cornerRadius: 64 * 0.28, style: .continuous).fill(.black.opacity(0.45))
-                                        ProgressView().tint(.white)
-                                    }
-                                }
-                                .overlay(alignment: .bottomTrailing) {
-                                    Image(systemName: "photo").font(.caption).foregroundStyle(Theme.text1)
-                                        .frame(width: 24, height: 24).background(Theme.bg4, in: .circle)
-                                }
+                if server.may(.serverManage) {
+                    overview(server)
+                }
+                if server.may(.invitesCreate) || server.may(.invitesManage) || server.may(.serverManage) {
+                    invites(server)
+                }
+                if server.may(.membersBan) || server.may(.rolesManage) {
+                    Section(t("serverSettings.sections.members")) {
+                        NavigationLink(t("serverSettings.members.count", ["count": server.users.values.filter { !$0.deleted && !$0.banned }.count])) { ServerMembersView(serverId: serverId) }
+                    }
+                }
+                if server.may(.channelsManage) {
+                    Section(t("serverSettings.channels.title")) {
+                        NavigationLink(t("serverSettings.channels.count", ["count": server.channels.count])) { ChannelsSettingsView(serverId: serverId) }
+                    }
+                }
+                if server.may(.emotesManage) {
+                    Section(t("serverSettings.sections.emotes")) {
+                        NavigationLink { EmoteSetView(serverId: serverId) } label: {
+                            LabeledContent(server.emotes.setName.isEmpty ? t("serverSettings.emotes.noSet") : server.emotes.setName, value: t("serverSettings.emotes.count", ["count": server.emotes.emotes.count]))
                         }
-                        .accessibilityLabel(t("serverSettings.changePicture"))
-                        TextField(t("serverSettings.overview.name"), text: $name)
-                            .font(.headline)
-                            .onChange(of: name) { if name.count > 64 { name = String(name.prefix(64)) } }
-                            .accessibilityIdentifier(A11y.Settings.serverName)
+                        .accessibilityIdentifier(A11y.Settings.emotes)
                     }
-                    Button(t("serverSettings.saveName")) {
-                        let value = name.trimmingCharacters(in: .whitespaces)
-                        model.run {
-                            try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(name: value))
-                            model.toast(t("common.saved"))
+                }
+                // The rules come with what a member is told about the server.
+                let rules = server.may(.serverManage) && server.info?.screenShare != nil
+                if server.may(.soundsManage) || rules {
+                    Section(t("serverSettings.voice")) {
+                        if server.may(.soundsManage) {
+                            NavigationLink { SoundboardSettingsView(serverId: serverId) } label: {
+                                LabeledContent(t("serverSettings.sections.soundboard"), value: t("serverSettings.sounds", ["count": server.sounds.count]))
+                            }
+                            .accessibilityIdentifier(A11y.Settings.soundboard)
+                        }
+                        if rules {
+                            NavigationLink(t("serverSettings.sections.screen")) { ScreenRulesView(serverId: serverId) }
+                                .accessibilityIdentifier(A11y.Settings.screenRules)
                         }
                     }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || name == server.entry.name)
-                    .accessibilityIdentifier(A11y.Settings.save)
-                    LabeledContent(t("serverSettings.overview.address")) { Text(server.entry.address).font(.system(.footnote, design: .monospaced)).textSelection(.enabled) }
-                    LabeledContent(t("serverSettings.overview.version")) { Text(server.info?.version ?? "").font(.system(.footnote, design: .monospaced)) }
-                } header: {
-                    Text(t("serverSettings.overview.title"))
-                } footer: {
-                    Text(t("serverSettings.overview.lead"))
                 }
-
-                Section {
-                    Button(t("invites.title"), systemImage: "link") { inviting = true }
-                    SavingToggle(t("serverSettings.invites.memberInvites"), value: server.info?.allowMemberInvites ?? false) { value in
-                        try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(allowMemberInvites: value))
-                    }
-                    .accessibilityIdentifier(A11y.Settings.memberInvites)
-                    SavingToggle(t("serverSettings.invites.openSignUps"), value: server.info?.registration == "open") { value in
-                        try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(registration: value ? "open" : "invite"))
-                    }
-                    .accessibilityIdentifier(A11y.Settings.openSignUps)
-                } header: {
-                    Text(t("serverSettings.sections.invites"))
-                } footer: {
-                    Text(t("serverSettings.invitesHint"))
-                }
-
-                Section(t("serverSettings.sections.members")) {
-                    NavigationLink(t("serverSettings.members.count", ["count": server.users.values.filter { !$0.deleted && !$0.banned }.count])) { ServerMembersView(serverId: serverId) }
-                }
-                Section(t("serverSettings.channels.title")) {
-                    NavigationLink(t("serverSettings.channels.count", ["count": server.channels.count])) { ChannelsSettingsView(serverId: serverId) }
-                }
-                Section(t("serverSettings.sections.emotes")) {
-                    NavigationLink { EmoteSetView(serverId: serverId) } label: {
-                        LabeledContent(server.emotes.setName.isEmpty ? t("serverSettings.emotes.noSet") : server.emotes.setName, value: t("serverSettings.emotes.count", ["count": server.emotes.emotes.count]))
-                    }
-                    .accessibilityIdentifier(A11y.Settings.emotes)
-                }
-                Section(t("serverSettings.voice")) {
-                    NavigationLink { SoundboardSettingsView(serverId: serverId) } label: {
-                        LabeledContent(t("serverSettings.sections.soundboard"), value: t("serverSettings.sounds", ["count": server.sounds.count]))
-                    }
-                    .accessibilityIdentifier(A11y.Settings.soundboard)
-                    // The rules come with what a member is told about the server.
-                    if server.info?.screenShare != nil {
-                        NavigationLink(t("serverSettings.sections.screen")) { ScreenRulesView(serverId: serverId) }
-                            .accessibilityIdentifier(A11y.Settings.screenRules)
+                if server.may(.serverManage) {
+                    Section(t("serverSettings.sections.storage")) {
+                        NavigationLink(t("serverSettings.storage.filesAndRetention")) { StorageView(serverId: serverId) }
                     }
                 }
-                Section(t("serverSettings.sections.storage")) {
-                    NavigationLink(t("serverSettings.storage.filesAndRetention")) { StorageView(serverId: serverId) }
-                }
-                Section(t("serverSettings.sections.bots")) {
-                    NavigationLink(t("serverSettings.sections.bots")) { BotsSettingsView(serverId: serverId) }
+                if BotsSettingsView.shows(server) {
+                    Section(t("serverSettings.sections.bots")) {
+                        NavigationLink(t("serverSettings.sections.bots")) { BotsSettingsView(serverId: serverId) }
+                    }
                 }
                 // What admins answer for comes last, as on the desktop.
-                Section {
-                    NavigationLink(t("serverSettings.sections.reports")) { ReportsView(serverId: serverId) }
-                        .accessibilityIdentifier(A11y.Settings.reports)
-                    NavigationLink { BansView(serverId: serverId) } label: {
-                        LabeledContent(t("serverSettings.sections.bans"), value: "\(server.users.values.filter { $0.banned && !$0.deleted }.count)")
+                if server.may(.reportsView) || server.may(.membersBan) {
+                    Section {
+                        if server.may(.reportsView) {
+                            NavigationLink(t("serverSettings.sections.reports")) { ReportsView(serverId: serverId) }
+                                .accessibilityIdentifier(A11y.Settings.reports)
+                        }
+                        if server.may(.membersBan) {
+                            NavigationLink { BansView(serverId: serverId) } label: {
+                                LabeledContent(t("serverSettings.sections.bans"), value: "\(server.users.values.filter { $0.banned && !$0.deleted }.count)")
+                            }
+                            .accessibilityIdentifier(A11y.Settings.bans)
+                        }
                     }
-                    .accessibilityIdentifier(A11y.Settings.bans)
                 }
             }
         }
@@ -140,10 +111,74 @@ struct ServerSettingsView: View {
             }
         }
     }
+
+    /// The server's name and picture, its address and its version.
+    private func overview(_ server: AppModel.ServerState) -> some View {
+        Section {
+            HStack(spacing: 14) {
+                // Made here, as the picker's label isn't on the main actor.
+                let picture = AvatarView(name: server.entry.name, seed: server.entry.url, source: .serverIcon(server.entry), size: 64, rounded: true)
+                let uploading = uploadingIcon
+                PhotosPicker(selection: $icon, matching: .images) {
+                    picture
+                        .overlay {
+                            if uploading {
+                                RoundedRectangle(cornerRadius: 64 * 0.28, style: .continuous).fill(.black.opacity(0.45))
+                                ProgressView().tint(.white)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "photo").font(.caption).foregroundStyle(Theme.text1)
+                                .frame(width: 24, height: 24).background(Theme.bg4, in: .circle)
+                        }
+                }
+                .accessibilityLabel(t("serverSettings.changePicture"))
+                TextField(t("serverSettings.overview.name"), text: $name)
+                    .font(.headline)
+                    .onChange(of: name) { if name.count > 64 { name = String(name.prefix(64)) } }
+                    .accessibilityIdentifier(A11y.Settings.serverName)
+            }
+            Button(t("serverSettings.saveName")) {
+                let value = name.trimmingCharacters(in: .whitespaces)
+                model.run {
+                    try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(name: value))
+                    model.toast(t("common.saved"))
+                }
+            }
+            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || name == server.entry.name)
+            .accessibilityIdentifier(A11y.Settings.save)
+            LabeledContent(t("serverSettings.overview.address")) { Text(server.entry.address).font(.system(.footnote, design: .monospaced)).textSelection(.enabled) }
+            LabeledContent(t("serverSettings.overview.version")) { Text(server.info?.version ?? "").font(.system(.footnote, design: .monospaced)) }
+        } header: {
+            Text(t("serverSettings.overview.title"))
+        } footer: {
+            Text(t("serverSettings.overview.lead"))
+        }
+    }
+
+    /// Invite links, for whoever may make or manage them, and open sign-ups, for whoever may change the server's settings.
+    private func invites(_ server: AppModel.ServerState) -> some View {
+        Section {
+            if server.may(.invitesCreate) || server.may(.invitesManage) {
+                Button(t("invites.title"), systemImage: "link") { inviting = true }
+                    .accessibilityIdentifier(A11y.Settings.invites)
+            }
+            if server.may(.serverManage) {
+                SavingToggle(t("serverSettings.invites.openSignUps"), value: server.info?.registration == "open") { value in
+                    try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(registration: value ? "open" : "invite"))
+                }
+                .accessibilityIdentifier(A11y.Settings.openSignUps)
+            }
+        } header: {
+            Text(t("serverSettings.sections.invites"))
+        } footer: {
+            if server.may(.serverManage) { Text(t("serverSettings.invitesHint")) }
+        }
+    }
 }
 
-/// Everyone on the server, with roles, and banning for admins, as on the desktop. Someone
-/// banned is in Bans.
+/// Everyone on the server, with roles, giving Admin for the owner, and banning for whoever's role
+/// may, as on the desktop. Someone banned is in Bans.
 struct ServerMembersView: View {
     let serverId: String
 
@@ -154,7 +189,6 @@ struct ServerMembersView: View {
 
     var body: some View {
         let server = model.servers[serverId]
-        let selfRole = server?.me?.role
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
         // Nothing can be done about an account that's gone.
         let members = (server?.users.values.map { $0 } ?? []).filter { !$0.deleted && !$0.banned }
@@ -163,9 +197,9 @@ struct ServerMembersView: View {
             .sorted { $0.displayName.lowercased() < $1.displayName.lowercased() }
         List(users) { user in
             Button {
-                // The owner manages admins; admins manage members. Nobody acts on the owner or themselves.
-                let canAct = user.id != server?.me?.userId && user.role != .owner && (selfRole == .owner || user.role == .member)
-                if canAct {
+                // Only from a role above theirs, which nobody's is to the owner or themselves: Admin
+                // is the owner's to give, and banning is for whoever's role may.
+                if user.outranked && (gives(user) || server?.may(.membersBan) == true) {
                     target = user
                 } else if user.id != server?.me?.userId {
                     model.toast(user.role == .owner ? t("serverSettings.members.ownerFixed") : t("serverSettings.members.onlyOwnerAdmins"))
@@ -183,7 +217,7 @@ struct ServerMembersView: View {
                         Text("@\(user.username)").font(.caption).foregroundStyle(Theme.text3)
                     }
                     Spacer()
-                    if user.role != .member {
+                    if user.role.manages {
                         Label(user.role == .owner ? t("serverSettings.members.owner") : t("serverSettings.members.admin"), systemImage: "crown.fill").font(.caption).foregroundStyle(Theme.text2)
                     }
                 }
@@ -199,17 +233,23 @@ struct ServerMembersView: View {
         .navigationTitle(t("serverSettings.sections.members"))
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(target?.displayName ?? "", isPresented: $target.isPresent(), presenting: target) { user in
-            // A bot is never one of the server's admins.
-            if selfRole == .owner, user.bot == nil {
+            if gives(user) {
                 Button(user.role == .admin ? t("serverSettings.members.removeAdmin") : t("serverSettings.members.makeAdmin")) {
                     model.run { try await model.core.session(serverId).setServerRole(user.id, role: user.role == .admin ? .member : .admin) }
                 }
             }
-            Button(t("serverSettings.ban.action"), role: .destructive) { banning = user }
+            if server?.may(.membersBan) == true {
+                Button(t("serverSettings.ban.action"), role: .destructive) { banning = user }
+            }
         }
         .confirmationDialog(ServerMembersView.banWarning(banning), isPresented: $banning.isPresent(), titleVisibility: .visible, presenting: banning) { user in
             Button(t("serverSettings.ban.action"), role: .destructive) { model.run { try await model.core.session(serverId).banUser(user.id) } }
         }
+    }
+
+    /// Whether this person gives or takes someone's Admin, which only the owner does, and never a bot's, which holds no role.
+    private func gives(_ user: UserView) -> Bool {
+        model.servers[serverId]?.me?.role == .owner && user.bot == nil
     }
 
     /// What banning someone does, asked before it's done.
@@ -229,7 +269,6 @@ struct ReportsView: View {
 
     var body: some View {
         let server = model.servers[serverId]
-        let selfRole = server?.me?.role
         List {
             Section {
                 if let reports, reports.isEmpty {
@@ -238,7 +277,8 @@ struct ReportsView: View {
                 ForEach(reports ?? []) { report in
                     let user = server?.users[report.userId]
                     let name = user?.displayName ?? t("chat.unknown")
-                    let canBan = user.map { !$0.banned && !$0.deleted && $0.role != .owner && (selfRole == .owner || $0.role == .member) } ?? false
+                    // Only from a role above theirs, as with the members' list.
+                    let canBan = server?.may(.membersBan) == true && user.map { !$0.banned && !$0.deleted && $0.outranked } ?? false
                     HStack(spacing: 12) {
                         AvatarView(name: name, seed: report.userId, source: user?.avatar.map { .avatar($0, serverId: serverId) } ?? .none, size: 36)
                         VStack(alignment: .leading, spacing: 1) {
@@ -308,7 +348,7 @@ struct BansView: View {
                         if canUnban(ban) {
                             target = ban
                         } else {
-                            model.toast(t("serverSettings.bans.ownerOnly"))
+                            model.toast(t("serverSettings.bans.notAbove"))
                         }
                     } label: {
                         HStack(spacing: 12) {
@@ -355,11 +395,9 @@ struct BansView: View {
         return t("serverSettings.bans.bannedOn", ["date": date])
     }
 
-    /// The owner can unban anyone, and admins only members, as with banning.
+    /// Only from a role above theirs, as with banning.
     private func canUnban(_ ban: BanView) -> Bool {
-        let server = model.servers[serverId]
-        guard let user = server?.users[ban.userId] else { return false }
-        return server?.me?.role == .owner || user.role == .member
+        model.servers[serverId]?.users[ban.userId]?.outranked ?? false
     }
 
     private func unban(_ ban: BanView) {
@@ -519,8 +557,9 @@ struct StorageView: View {
     }
 }
 
-/// What people on the server can share from their screens, for its admins, as the
-/// desktop's ServerScreenSection: who, with audio, how many at once, and the quality limits.
+/// What people on the server can share from their screens, for whoever may change its settings, as
+/// the desktop's ServerScreenSection: whether anyone may, with audio, how many at once, and the quality
+/// limits. Who may share in a voice channel is their role's.
 struct ScreenRulesView: View {
     let serverId: String
 
@@ -539,12 +578,15 @@ struct ScreenRulesView: View {
         let voice = (model.servers[serverId]?.info?.voice ?? 0) > 0
         Form {
             Section {
-                Picker(t("serverSettings.screen.whoCanShare"), selection: $rules.who) {
-                    Text(t("serverSettings.screen.everyone")).tag("everyone")
-                    Text(t("serverSettings.screen.admins")).tag("admins")
-                    Text(t("serverSettings.screen.nobody")).tag("nobody")
-                }
-                .pickerStyle(.segmented)
+                Toggle(t("voice.serverScreen.allow"), isOn: $rules.on)
+                    .tint(model.settings.accent.switchTint)
+                    .accessibilityIdentifier(A11y.Settings.screenAllowed)
+            } header: {
+                Text(t("serverSettings.screen.permissions"))
+            } footer: {
+                Text(t("voice.serverScreen.allowHint"))
+            }
+            Section {
                 Toggle(t("serverSettings.screen.allowAudio"), isOn: $rules.sound)
                     .tint(model.settings.accent.switchTint)
                     .accessibilityIdentifier(A11y.Settings.screenSound)
@@ -554,10 +596,8 @@ struct ScreenRulesView: View {
                 Stepper(value: $rules.maxPerServer, in: 0...1000) {
                     LabeledContent(t("serverSettings.screen.maxPerServer"), value: Self.count(rules.maxPerServer))
                 }
-            } header: {
-                Text(t("serverSettings.screen.permissions"))
             } footer: {
-                Text(t("serverSettings.screen.permissionsHint"))
+                Text(t("serverSettings.screen.rulesHint"))
             }
             Section {
                 limit(t("serverSettings.screen.maxResolution"), $rules.maxHeight, Self.heights, name: VoiceSettingsView.heightName)

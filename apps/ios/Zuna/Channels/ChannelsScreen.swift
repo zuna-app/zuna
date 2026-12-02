@@ -52,7 +52,7 @@ private struct ChannelsScreen: View {
         .toolbar {
             ServerToolbarItem()
             ToolbarItem(placement: .principal) { title }
-            if let server = model.activeServer, server.isAdmin {
+            if let server = model.activeServer, server.may(.channelsManage) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         editing = .new(.text, category: "")
@@ -126,7 +126,7 @@ private struct ChannelsScreen: View {
     private var title: some View {
         Menu {
             Button(t("invites.title"), systemImage: "link") { inviting = true }
-            if model.activeServer?.isAdmin ?? false {
+            if model.activeServer?.may(.channelsManage) ?? false {
                 Button(t("channels.new"), systemImage: "number") { editing = .new(.text, category: "") }
             }
         } label: {

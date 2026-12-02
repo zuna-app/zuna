@@ -159,13 +159,13 @@ final class VoiceTests: XCTestCase {
         try waitFor("alice to see it stopped") { try self.bobsPhone(alice)?["screen"] as? Bool == false }
         try waitFor("his screen off his stage") { !ownScreen.exists }
 
-        // Once the server only lets admins share, he's told why, and nothing goes out.
-        let rules: [String: Any] = ["who": "admins", "sound": true, "admins_exempt": false, "max_per_channel": 0, "max_per_server": 0, "max_height": 0, "max_fps": 0, "max_kbps": 0]
+        // Once the server lets nobody share, he's told why, and nothing goes out.
+        let rules: [String: Any] = ["on": false, "sound": true, "admins_exempt": false, "max_per_channel": 0, "max_per_server": 0, "max_height": 0, "max_fps": 0, "max_kbps": 0]
         try alice.call("updateServerSettings", [["screen_share": rules]])
         share.tap()
-        XCTAssertTrue(zuna.toast(startingWith: "Only admins can share a screen").waitForExistence(timeout: 10))
+        XCTAssertTrue(zuna.toast(startingWith: "Screen sharing is off on this server").waitForExistence(timeout: 10))
         XCTAssertEqual(try bobsPhone(alice)?["screen"] as? Bool, false)
-        try alice.call("updateServerSettings", [["screen_share": rules.merging(["who": "everyone"]) { $1 }]])
+        try alice.call("updateServerSettings", [["screen_share": rules.merging(["on": true]) { $1 }]])
 
         // Someone else, from a long press: how loud they are, and muting them here alone.
         zuna.element(A11y.Voice.person(carolDevice)).press(forDuration: 1.0)

@@ -5,7 +5,7 @@ import ZunaModels
 
 /// Someone in the call, from a long press on them: how loud they and their shared
 /// screen are for this device, muting them for yourself, checking their keys, and
-/// what a server admin can do. The desktop's MemberMenu.
+/// what whoever's role may moderate the voice channel can do. The desktop's MemberMenu.
 struct MemberSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(VoiceModel.self) private var voice
@@ -89,12 +89,12 @@ struct MemberSheet: View {
         }
     }
 
-    /// Owners over anyone else, admins over members, as the server allows.
+    /// Whoever's role may moderate the voice channel, over someone whose role is below theirs, as the server allows.
     private var canModerate: Bool {
         // A call is between the people in it.
         guard member.userId != server.me?.userId, !voice.isCall else { return false }
-        let role = server.me?.role
-        return role == .owner || (role == .admin && server.users[member.userId]?.role == .member)
+        let channel = server.channels.first { $0.id == member.channelId }
+        return channel?.may.contains(.voiceModerate) == true && server.users[member.userId]?.outranked == true
     }
 
     private func moderate(_ action: @escaping (SessionCalls, String) async throws -> Void) {
@@ -301,7 +301,7 @@ struct VoiceSettingsView: View {
 
     /// What a server holds someone's shares to, in words, or nil if it doesn't (screenLimitsText).
     static func limitsText(_ rules: ScreenRules?, role: Role?) -> String? {
-        guard let rules, !(rules.adminsExempt && (role == .owner || role == .admin)) else { return nil }
+        guard let rules, !(rules.adminsExempt && role?.manages == true) else { return nil }
         let limits = [rules.maxHeight > 0 ? heightName(rules.maxHeight) : nil, rules.maxFps > 0 ? t("voice.units.fps", ["value": rules.maxFps]) : nil, rules.maxKbps > 0 ? bitrateName(rules.maxKbps) : nil].compactMap { $0 }
         return limits.isEmpty ? nil : t("voice.screen.serverLimits", ["limits": limits.joined(separator: ", ")])
     }
@@ -372,7 +372,7 @@ struct VoiceSettingsView: View {
         let server = model.activeServerId.flatMap { model.servers[$0] }
         let rules = server?.info?.screenShare
         let role = server?.me?.role
-        let exempt = (rules?.adminsExempt ?? false) && (role == .owner || role == .admin)
+        let exempt = (rules?.adminsExempt ?? false) && role?.manages == true
         let limit = exempt ? 0 : (rules?.maxKbps ?? 0)
         var automatic = voice.settings
         automatic.screenBitrate = nil

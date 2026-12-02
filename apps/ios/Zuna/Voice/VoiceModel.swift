@@ -628,7 +628,7 @@ final class VoiceModel {
             "elsewhere": mark("voice.ended.elsewhere"),
             "disconnected": mark("voice.ended.disconnected"),
             "deleted": mark("voice.ended.deleted"),
-            "removed": mark("voice.ended.adminsOnly"),
+            "removed": mark("voice.ended.notForYourRole"),
             "banned": mark("voice.ended.banned"),
         ]
         app?.toast(t(messages[reason] ?? (wasCall ? mark("voice.call.left") : mark("voice.ended.left"))))
@@ -1056,11 +1056,13 @@ final class VoiceModel {
 
     var canShareScreen: Bool { VoiceRoom.canShareScreen }
 
-    /// Why this device can't share its screen here, if it can't: the server's rules, or the channel's.
+    /// Why this device can't share its screen here, if it can't: the server's rules, the person's role in the
+    /// voice channel, or the channel's own limit. In a call anyone may.
     var shareRefusal: String? {
         guard let serverId, let server = app?.servers[serverId] else { return nil }
-        let limit = isCall ? 0 : server.channels.first { $0.id == channelId }?.screenLimit ?? 0
-        return Voice.screenRefusal(rules: server.info?.screenShare, role: server.me?.role, channelLimit: limit)
+        let channel = isCall ? nil : server.channels.first { $0.id == channelId }
+        let may = isCall || channel?.may.contains(.voiceScreen) == true
+        return Voice.screenRefusal(rules: server.info?.screenShare, may: may, channelLimit: channel?.screenLimit ?? 0)
     }
 
     func toggleScreen() async {

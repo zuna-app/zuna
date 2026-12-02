@@ -87,15 +87,25 @@ final class AppModel {
             unread > 0 || channels.contains { $0.type == .text && ($0.conversation.map { !$0.muted && $0.unread > 0 } ?? false) }
         }
 
-        /// The server has channels to show: some, or none yet for an admin to make.
+        /// The server has channels to show: some, or none yet for someone whose role may make them.
         var showsChannels: Bool {
-            !channels.isEmpty || isAdmin
+            !channels.isEmpty || may(.channelsManage)
         }
 
-        /// An owner or admin of the server, who makes and changes its channels.
-        var isAdmin: Bool {
-            let role = me?.role ?? entry.role
-            return role == .owner || role == .admin
+        /// Whether this person may do something on the server, as its core says: what each role may
+        /// do is the server's word, and the app works none of it out for itself.
+        func may(_ permission: SelfPermission) -> Bool {
+            me?.may.contains(permission) ?? false
+        }
+
+        /// What of the server's own settings a role may be let change, each a part of Server settings.
+        static let settingsPermissions: [SelfPermission] = [
+            .serverManage, .channelsManage, .soundsManage, .emotesManage, .invitesManage, .membersBan, .reportsView, .rolesManage,
+        ]
+
+        /// Whether any of the server's settings are this person's to change, which opens Server settings.
+        var managesServer: Bool {
+            Self.settingsPermissions.contains { may($0) }
         }
 
         /// A conversation by its key, whether it's in the list or is a channel's.
@@ -740,6 +750,10 @@ final class AppModel {
             servers[serverId]?.entry.hasIcon = info.hasIcon
         case let .storage(serverId, storage):
             servers[serverId]?.storage = storage
+        case let .roles(serverId):
+            // What this person may do, whose role is above whose, and what each chat and channel allows.
+            refresh(.users, serverId)
+            refresh(.conversations, serverId)
         case let .emotes(serverId):
             refresh(.emotes, serverId)
         case let .sounds(serverId):

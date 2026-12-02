@@ -210,7 +210,7 @@ extension Voice {
     /// out of them, with the bitrate left to the app within them. As `screenTerms` in packages/core/src/voice.ts.
     public static func screenTerms(_ choices: ScreenChoices, rules: ScreenRules?, role: Role?) -> ScreenTerms {
         let rules = rules ?? .defaults
-        let exempt = rules.adminsExempt && (role == .owner || role == .admin)
+        let exempt = rules.adminsExempt && role?.manages == true
         var held: [ScreenTerms.Limit] = []
         func atMost(_ name: ScreenTerms.Limit, _ wanted: Int, _ limit: Int) -> Int {
             if exempt || limit <= 0 || wanted <= limit { return wanted }
@@ -230,12 +230,14 @@ extension Voice {
         return ScreenTerms(height: height, fps: fps, kbps: kbps, soundKbps: screenSoundKbps, sound: rules.sound, held: held)
     }
 
-    /// Why someone can't share a screen at all right now, as a sentence, or nil if they may try. As `screenRefusal`.
-    public static func screenRefusal(rules: ScreenRules?, role: Role?, channelLimit: Int = 0) -> String? {
+    /// Why someone can't share a screen at all right now, as a sentence, or nil if they may try. `may` is
+    /// whether their role may share there: "voice.screen" in a voice channel's `may`, and always in a call.
+    /// As `screenRefusal`.
+    public static func screenRefusal(rules: ScreenRules?, may: Bool, channelLimit: Int = 0) -> String? {
         let rules = rules ?? .defaults
-        if rules.who == "nobody" { return t("server.screenSharingIsOffOn") }
-        if rules.who == "admins", role != .owner, role != .admin { return t("server.onlyAdminsCanShareA") }
-        if channelLimit < 0 { return t("server.screenSharingIsOffIn") }
+        if !rules.on { return t("voice.screen.offOnServer") }
+        if !may { return t("voice.screen.notForYourRole") }
+        if channelLimit < 0 { return t("voice.screen.offInChannel") }
         return nil
     }
 }

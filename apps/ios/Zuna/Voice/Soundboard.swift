@@ -15,12 +15,12 @@ struct SoundboardSheet: View {
         let server = voice.serverId.flatMap { model.servers[$0] }
         let sounds = server?.sounds ?? []
         let refusal = voice.soundRefusal
-        let isAdmin = server?.me?.role == .owner || server?.me?.role == .admin
+        let manages = server?.may(.soundsManage) ?? false
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if sounds.isEmpty {
-                        Text(isAdmin ? t("voice.soundboard.emptyAdmin") : t("voice.soundboard.emptyMember"))
+                        Text(manages ? t("voice.soundboard.emptyAdmin") : t("voice.soundboard.emptyMember"))
                             .foregroundStyle(Theme.text2)
                     } else {
                         if let refusal {
@@ -65,7 +65,7 @@ struct SoundboardSheet: View {
                     }
                     .padding(14)
                     .background(Theme.bg2, in: .rect(cornerRadius: 14, style: .continuous))
-                    if isAdmin, let serverId = server?.entry.id {
+                    if manages, let serverId = server?.entry.id {
                         NavigationLink {
                             SoundboardSettingsView(serverId: serverId)
                         } label: {

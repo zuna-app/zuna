@@ -458,7 +458,7 @@ enum A11y {
         static let recoveryKey = "settings.recoveryKey"
         static let lockToggle = "settings.lockToggle"
         static let serverName = "settings.serverName"
-        static let memberInvites = "settings.memberInvites"
+        static let invites = "settings.invites"
         static let openSignUps = "settings.openSignUps"
         static let emotes = "settings.emotes"
         static let emoteLink = "settings.emoteLink"
@@ -467,6 +467,7 @@ enum A11y {
         static let maxUpload = "settings.maxUpload"
         static let retention = "settings.retention"
         static let screenRules = "settings.screenRules"
+        static let screenAllowed = "settings.screenRules.allowed"
         static let screenSound = "settings.screenRules.sound"
         static let screenMaxKbps = "settings.screenRules.maxKbps"
         static func device(_ id: String) -> String { "settings.device.\(id)" }

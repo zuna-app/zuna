@@ -77,7 +77,7 @@ final class CoreAPITests: XCTestCase {
         // Nothing listens on port 1, so whatever goes to a server fails there, not in the core's RPC.
         let nowhere = "http://127.0.0.1:1"
         let info = ServerInfo(name: "Nowhere", version: "0", hasIcon: false, claimed: true, registration: "invite", maxUploadMb: 10,
-                              allowMemberInvites: true, retentionDays: 0, emoteSetId: "", emoteSetName: "", userCount: 1)
+                              retentionDays: 0, emoteSetId: "", emoteSetName: "", userCount: 1)
         let invite = InvitePreview(url: nowhere, code: "code", setup: false, server: info)
 
         await reaches("serverInfo") { _ = try await connection.serverInfo(url: nowhere) }
@@ -117,8 +117,7 @@ final class CoreAPITests: XCTestCase {
         let channel = NewChannel(type: .voice, name: "Talk", topic: "t", category: "c", bitrate: 64000, userLimit: 5, screenLimit: 1, sounds: true, watch: true, adminOnly: true, slowMode: 10)
         let changes = ChannelChanges(name: "Talk", topic: "t", category: "c", bitrate: 64000, userLimit: 5, screenLimit: 1, sounds: false, watch: false, adminOnly: false, slowMode: 0)
         let update = VoiceUpdate(muted: true, deafened: false, camera: false, screen: false)
-        let settings = ServerSettingsChanges(name: "Here", registration: "invite", allowMemberInvites: true, maxUploadMb: 20, retentionDays: 30,
-                                             screenShare: .defaults, allowMemberBots: false, maxBots: 2)
+        let settings = ServerSettingsChanges(name: "Here", registration: "invite", maxUploadMb: 20, retentionDays: 30, screenShare: .defaults, maxBots: 2)
 
         // State
         await needsServer("getConnectionState") { _ = try await session.getConnectionState() }
@@ -257,6 +256,16 @@ final class CoreAPITests: XCTestCase {
         await needsServer("dismissReports") { try await session.dismissReports("u") }
         await needsServer("updateServerSettings") { try await session.updateServerSettings(settings) }
 
+        // Roles
+        await needsServer("getRoles") { _ = try await session.getRoles() }
+        await needsServer("createRole") { _ = try await session.createRole(NewRole(name: "Moderators", colour: 3, permissions: [.membersBan, .messagesModerate])) }
+        await needsServer("updateRole") { try await session.updateRole("r", RoleChanges(name: "Mods", permissions: [.reportsView])) }
+        await needsServer("orderRoles") { try await session.orderRoles(["r", "q"]) }
+        await needsServer("deleteRole") { try await session.deleteRole("r") }
+        await needsServer("setChannelPermissions") {
+            try await session.setChannelPermissions("c", ["member": ChannelOverride(refused: [.messagesSend]), "r": ChannelOverride(allowed: [.channelView])])
+        }
+
         // Bots
         await needsServer("getBots") { _ = try await session.getBots() }
         await needsServer("createBot") { _ = try await session.createBot(NewBot(username: "helper", name: "Helper", listed: true, add: .admins, files: false)) }
@@ -282,8 +291,22 @@ final class CoreAPITests: XCTestCase {
         let wrapped = try JSONSerialization.jsonObject(with: CoreConnection.encoder.encode(file)) as? [String: [String: String]]
         XCTAssertEqual(wrapped, ["$file": ["path": "/tmp/a", "type": "image/png"]])
         XCTAssertEqual(try CoreConnection.decoder.decode(WireFile.self, from: CoreConnection.encoder.encode(file)), file)
-        let settings = try JSONSerialization.jsonObject(with: CoreConnection.encoder.encode(ServerSettingsChanges(allowMemberInvites: false, maxUploadMb: 5))) as? [String: Any]
-        XCTAssertEqual(settings?.keys.sorted(), ["allow_member_invites", "max_upload_mb"])
+        let settings = try JSONSerialization.jsonObject(with: CoreConnection.encoder.encode(ServerSettingsChanges(maxUploadMb: 5, screenShare: .defaults))) as? [String: Any]
+        XCTAssertEqual(settings?.keys.sorted(), ["max_upload_mb", "screen_share"])
+        XCTAssertEqual((settings?["screen_share"] as? [String: Any])?["on"] as? Bool, true)
+        // A role's ID and a permission go as the core's text, whatever it is, and a change leaves out what it doesn't change.
+        let role = try JSONSerialization.jsonObject(with: CoreConnection.encoder.encode(RoleChanges(permissions: [.voiceScreen, "something.new"]))) as? [String: Any]
+        XCTAssertEqual(role?.keys.sorted(), ["permissions"])
+        XCTAssertEqual(role?["permissions"] as? [String], ["voice.screen", "something.new"])
+        XCTAssertEqual(String(decoding: try CoreConnection.encoder.encode([Role.admin, "0123456789abcdef0123456789abcdef"]), as: UTF8.self), #"["admin","0123456789abcdef0123456789abcdef"]"#)
+        let roles = try CoreConnection.decoder.decode([RoleView].self, from: Data(#"""
+        [{"id":"owner","builtin":"owner","name":"Owner","colour":0,"position":0,"permissions":["server.manage"],"unreadable":false},
+         {"id":"0123456789abcdef0123456789abcdef","builtin":null,"name":"","colour":4,"position":2,"permissions":[],"unreadable":true}]
+        """#.utf8))
+        XCTAssertEqual(roles.map(\.id), [.owner, "0123456789abcdef0123456789abcdef"])
+        XCTAssertEqual(roles.first?.builtin, .owner)
+        XCTAssertNil(roles.last?.builtin)
+        XCTAssertTrue(roles.last?.unreadable == true)
         let emotes = try CoreConnection.decoder.decode(EmoteSetChange.self, from: Data(#"{"set_id":"s","set_name":"Set","count":3}"#.utf8))
         XCTAssertEqual(emotes, EmoteSetChange(setId: "s", setName: "Set", count: 3))
         let created = try CoreConnection.decoder.decode(CreatedBot.self, from: Data(#"""

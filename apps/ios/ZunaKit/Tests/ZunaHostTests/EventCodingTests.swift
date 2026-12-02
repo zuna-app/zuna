@@ -16,8 +16,8 @@ final class EventCodingTests: XCTestCase {
     }
 
     private var info: ServerInfo {
-        ServerInfo(name: "Chat", version: "1", hasIcon: false, claimed: true, registration: "invite", maxUploadMb: 25, allowMemberInvites: true,
-                   allowMemberBots: false, maxBots: 3, retentionDays: 0, emoteSetId: "s", emoteSetName: "Set", userCount: 4,
+        ServerInfo(name: "Chat", version: "1", hasIcon: false, claimed: true, registration: "invite", maxUploadMb: 25,
+                   maxBots: 3, retentionDays: 0, emoteSetId: "s", emoteSetName: "Set", userCount: 4,
                    communityKey: "k", voice: 1, calls: 1, screenShare: .defaults)
     }
 
@@ -48,6 +48,7 @@ final class EventCodingTests: XCTestCase {
             .settings(serverId: "s", info: info),
             .storage(serverId: "s", storage: StorageStatus(free: 3 << 30, total: 100 << 30, level: "low")),
             .storage(serverId: "s", storage: nil),
+            .roles(serverId: "s"),
             .emotes(serverId: "s"),
             .sounds(serverId: "s"),
             .sound(serverId: "s", channelId: "c", userId: "u", soundId: "o"),
@@ -148,10 +149,12 @@ final class EventCodingTests: XCTestCase {
         {"key":"user:u","kind":"dm","groupId":"g","peerId":"u","title":"Someone","avatar":null,"description":"","lastMessage":null,
          "lastActivityAt":1,"unread":0,"mentioned":false,"unreadMentions":0,"pinned":false,"muted":false,"hidden":false,"markedUnread":false,
          "mentionsOnly":false,"blocked":false,"members":[{"userId":"u","role":"member","joinedAt":1}],"historyVisible":false,"readBy":{},"ownRead":0,
-         "ready":true,"removed":false,"disappearAfter":0,"slowMode":0,"slowUntil":0}
+         "ready":true,"removed":false,"disappearAfter":0,"slowMode":0,"slowUntil":0,"may":["messages.send","messages.files","messages.react","messages.pin"]}
         """#.utf8))
         XCTAssertEqual(conversation.id, "user:u")
         XCTAssertEqual(conversation.members.first?.role, .member)
+        XCTAssertTrue(conversation.may.contains(.messagesPin))
+        XCTAssertFalse(conversation.may.contains(.messagesModerate))
         let device = NewDevice(id: "d", name: "Phone", createdAt: 1, secret: "s")
         XCTAssertEqual(try decoder.decode(NewDevice.self, from: encoder.encode(device)), device)
     }

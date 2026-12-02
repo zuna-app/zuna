@@ -29,7 +29,9 @@ struct InviteSheet: View {
 
     var body: some View {
         let server = model.servers[serverId]
-        let canManage = server?.me?.role != .member || server?.info?.allowMemberInvites == true
+        // Making links is one permission, and seeing and revoking everyone's another: with only the first, the list is one's own.
+        let canCreate = server?.may(.invitesCreate) ?? false
+        let canManage = canCreate || server?.may(.invitesManage) == true
         NavigationStack {
             List {
                 Section {
@@ -40,41 +42,43 @@ struct InviteSheet: View {
                 .listRowBackground(Color.clear)
                 if !canManage {
                     Section {
-                        Label(t("invites.adminsOnly"), systemImage: "link")
+                        Label(t("invites.notForYourRole"), systemImage: "link")
                             .foregroundStyle(Theme.text1)
                     }
                     .listRowBackground(Theme.bg2)
                 } else {
-                    Section {
-                        Picker(t("invites.expiresAfter"), selection: $expiry) {
-                            ForEach(Self.expiries, id: \.self) { Text(Self.expiryName($0)).tag($0) }
-                        }
-                        Picker(t("invites.canBeUsed"), selection: $uses) {
-                            ForEach(Self.useLimits, id: \.self) { Text(Self.usesName($0)).tag($0) }
-                        }
-                        Button {
-                            create()
-                        } label: {
-                            Label(t("invites.create"), systemImage: "link.badge.plus")
-                        }
-                        .disabled(busy)
-                        .accessibilityIdentifier(A11y.Invites.create)
-                    }
-                    .listRowBackground(Theme.bg2)
-                    if let link {
-                        Section(t("invites.newLink")) {
-                            Text(link)
-                                .font(.system(.footnote, design: .monospaced))
-                                .textSelection(.enabled)
-                                .accessibilityIdentifier(A11y.Invites.link)
-                            HStack {
-                                Button(t("common.copy"), systemImage: "doc.on.doc") { copy(link) }
-                                Spacer()
-                                ShareLink(item: link) { Label(t("common.share"), systemImage: "square.and.arrow.up") }
+                    if canCreate {
+                        Section {
+                            Picker(t("invites.expiresAfter"), selection: $expiry) {
+                                ForEach(Self.expiries, id: \.self) { Text(Self.expiryName($0)).tag($0) }
                             }
-                            .buttonStyle(.borderless)
+                            Picker(t("invites.canBeUsed"), selection: $uses) {
+                                ForEach(Self.useLimits, id: \.self) { Text(Self.usesName($0)).tag($0) }
+                            }
+                            Button {
+                                create()
+                            } label: {
+                                Label(t("invites.create"), systemImage: "link.badge.plus")
+                            }
+                            .disabled(busy)
+                            .accessibilityIdentifier(A11y.Invites.create)
                         }
                         .listRowBackground(Theme.bg2)
+                        if let link {
+                            Section(t("invites.newLink")) {
+                                Text(link)
+                                    .font(.system(.footnote, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier(A11y.Invites.link)
+                                HStack {
+                                    Button(t("common.copy"), systemImage: "doc.on.doc") { copy(link) }
+                                    Spacer()
+                                    ShareLink(item: link) { Label(t("common.share"), systemImage: "square.and.arrow.up") }
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .listRowBackground(Theme.bg2)
+                        }
                     }
                     if let invites, !invites.isEmpty {
                         Section(t("invites.active")) {

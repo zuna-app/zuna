@@ -474,14 +474,14 @@ struct Composer: View {
         selection = nil
     }
 
-    /// A message is on its way, so in slow mode the next one waits from now, unless you're an admin.
+    /// A message is on its way, so in slow mode the next one waits from now, unless your role is exempt here.
     private func startSlowWait() {
         if conversation.slowMode > 0 && !exemptFromSlowMode { sentUntil = Date.now.timeIntervalSince1970 * 1000 + Double(conversation.slowMode) * 1000 }
     }
 
-    /// An admin here, whom slow mode doesn't hold back, as the core and the server count them.
+    /// Whether slow mode doesn't hold this person back here, as the core says.
     private var exemptFromSlowMode: Bool {
-        conversation.members.contains { $0.userId == server.me?.userId && $0.role == .admin }
+        conversation.may.contains(.slowExempt)
     }
 
     // MARK: Reply and edit

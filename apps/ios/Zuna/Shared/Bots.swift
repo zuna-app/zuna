@@ -29,7 +29,8 @@ enum Bots {
         guard let bot = user.bot else { return true }
         if bot.ownerId == server.me?.userId { return true }
         guard bot.listed else { return false }
-        return bot.add == .anyone || (bot.add == .admins && server.isAdmin)
+        // "Admins" is the owner and Admin, whatever else anyone's role may do, as the core and the server hold it.
+        return bot.add == .anyone || (bot.add == .admins && (server.me?.role ?? server.entry.role).manages)
     }
 
     /// The bots in a chat: the one a direct message is with, or the ones among a group's or

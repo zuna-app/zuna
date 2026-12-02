@@ -4,7 +4,7 @@ import ZunaModels
 
 /// A server's bots, in its settings: making one, the link its program is set up with, what it
 /// may do, the channels it's given, and taking it away (the web's `BotsSection`). A bot is its
-/// owner's, and a listed one is also the server's admins' to give channels to or delete.
+/// owner's, and a listed one is also the owner's and admins' to give channels to or delete.
 struct BotsSettingsView: View {
     let serverId: String
 
@@ -15,13 +15,13 @@ struct BotsSettingsView: View {
     /// A setup link just made, which is shown this once.
     @State private var link: String?
 
-    /// How many bots one person may have, for an admin to pick from.
+    /// How many bots one person may have, for whoever may change the server's settings to pick from.
     private static let limits = [1, 3, 5, 10, 25]
 
-    /// Whether Bots is there for someone: for admins, for members where the server lets them make
-    /// bots, and for whoever has one.
+    /// Whether Bots is there for someone: for whoever's role may make bots, the owner and admins, who
+    /// manage the listed ones, and whoever has one.
     static func shows(_ server: AppModel.ServerState) -> Bool {
-        if server.isAdmin || server.info?.allowMemberBots == true { return true }
+        if server.may(.botsCreate) || server.may(.rolesManage) { return true }
         guard let selfId = server.me?.userId else { return false }
         return server.users.values.contains { !$0.deleted && $0.bot?.ownerId == selfId }
     }
@@ -29,8 +29,9 @@ struct BotsSettingsView: View {
     var body: some View {
         let server = model.servers[serverId]
         let selfId = server?.me?.userId
-        let isAdmin = server?.isAdmin ?? false
-        let mayMake = isAdmin || server?.info?.allowMemberBots == true
+        // Only the owner and admins make listed bots, and whoever's role may, private ones.
+        let mayList = server?.may(.rolesManage) ?? false
+        let mayMake = server?.may(.botsCreate) ?? false
         let most = server?.info?.maxBots ?? 5
         let mine = (bots ?? []).filter { $0.ownerId == selfId }.count
         let full = mayMake && mine >= most
@@ -43,7 +44,7 @@ struct BotsSettingsView: View {
                     Button(t("serverSettings.bots.new"), systemImage: "plus") { creating = true }
                         .disabled(full)
                 } else {
-                    Label(t("serverSettings.bots.onlyAdmins"), systemImage: "info.circle")
+                    Label(t("bots.notForYourRole"), systemImage: "info.circle")
                         .font(.footnote)
                         .foregroundStyle(Theme.text2)
                 }
@@ -83,11 +84,8 @@ struct BotsSettingsView: View {
                 }
             }
             .listRowBackground(Theme.bg2)
-            if isAdmin {
+            if server?.may(.serverManage) == true {
                 Section {
-                    SavingToggle(t("serverSettings.bots.letMembersCreate"), value: server?.info?.allowMemberBots ?? false) { value in
-                        try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(allowMemberBots: value))
-                    }
                     Picker(t("serverSettings.bots.perPerson"), selection: Binding(get: { most }, set: { value in
                         model.run { try await model.core.session(serverId).updateServerSettings(ServerSettingsChanges(maxBots: value)) }
                     })) {
@@ -95,8 +93,6 @@ struct BotsSettingsView: View {
                             Text("\(value)").tag(value)
                         }
                     }
-                } footer: {
-                    Text(t("serverSettings.bots.letMembersCreateHint"))
                 }
                 .listRowBackground(Theme.bg2)
             }
@@ -108,7 +104,7 @@ struct BotsSettingsView: View {
         // Read again whenever a bot is set up, changed or gone, from here or anywhere else.
         .task(id: known(server)) { await load() }
         .sheet(isPresented: $creating) {
-            NewBotSheet(serverId: serverId, canList: isAdmin) { made in
+            NewBotSheet(serverId: serverId, canList: mayList) { made in
                 link = made
                 Task { await load() }
             }
@@ -173,7 +169,7 @@ struct BotAddPicker: View {
 /// may send files.
 struct NewBotSheet: View {
     let serverId: String
-    /// Only a server's admins make listed bots.
+    /// Only the owner and admins make listed bots.
     let canList: Bool
     /// Hands back the link the bot's program is set up with.
     let made: (String) -> Void
@@ -285,7 +281,8 @@ struct BotDetailView: View {
     var body: some View {
         let server = model.servers[serverId]
         let user = server?.users[botId]
-        let isAdmin = server?.isAdmin ?? false
+        // The owner and admins manage listed bots: listing them, and the channels they're given.
+        let mayList = server?.may(.rolesManage) ?? false
         let warning = Self.deleteWarning(user?.displayName ?? bot?.username, setUp: bot?.setUp == true)
         List {
             if let command = link {
@@ -305,10 +302,10 @@ struct BotDetailView: View {
                     .listRowBackground(Theme.bg2)
                 } else if own {
                     profile(bot, user)
-                    rules(bot, isAdmin: isAdmin)
+                    rules(bot, mayList: mayList)
                 }
-                // A listed bot joins the channels a server admin gives it, and no others.
-                if bot.setUp, bot.listed, isAdmin {
+                // A listed bot joins the channels the owner or an admin gives it, and no others.
+                if bot.setUp, bot.listed, mayList {
                     channels(bot, server)
                 }
                 Section {
@@ -389,9 +386,9 @@ struct BotDetailView: View {
         .listRowBackground(Theme.bg2)
     }
 
-    private func rules(_ bot: BotView, isAdmin: Bool) -> some View {
-        // Only a server's admins list a bot. Anyone may take their own off the list.
-        let mayList = isAdmin || bot.listed
+    private func rules(_ bot: BotView, mayList: Bool) -> some View {
+        // Only the owner and admins list a bot. Anyone may take their own off the list.
+        let mayList = mayList || bot.listed
         return Section {
             if mayList {
                 SavingToggle(t("serverSettings.bots.listForEveryone"), value: bot.listed) { value in
@@ -412,7 +409,7 @@ struct BotDetailView: View {
 
     @ViewBuilder
     private func channels(_ bot: BotView, _ server: AppModel.ServerState?) -> some View {
-        // A bot is never one of the server's admins, so admin-only channels aren't for it.
+        // A bot holds no role, so it's given only channels Member sees.
         let text = (server?.channels ?? []).filter { $0.type == .text && !$0.unreadable && !$0.adminOnly }
         if !text.isEmpty {
             Section {

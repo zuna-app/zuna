@@ -79,7 +79,7 @@ struct ChatScreen: View {
         return HStack(spacing: 0) {
             chat(server, conversation, list: list, listId: listId, peer: peer, isSaved: isSaved, channel: channel)
             if roomForMembers, !memberListHidden {
-                ChannelMemberList(server: server, adminsOnly: channel?.adminOnly ?? false, bots: Bots.inChat(conversation, server)) { sheet = .verify(userId: $0) }
+                ChannelMemberList(server: server, only: channel?.adminOnly == true ? Set(conversation.members.map(\.userId)) : nil, bots: Bots.inChat(conversation, server)) { sheet = .verify(userId: $0) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -464,7 +464,7 @@ struct ChatScreen: View {
                 ids.map { $0 == server.me?.userId ? t("common.you") : server.users[$0]?.displayName ?? t("common.someone") }.joined(separator: ", ")
             },
             openChat: { model.openChat($0) },
-            isGroupAdmin: conversation.members.first { $0.userId == server.me?.userId }?.role == .admin,
+            moderates: conversation.may.contains(.messagesModerate),
             deletesAny: server.entry.isTelegram,
             editChannel: server.channel(conversation.key).flatMap { editChannel(server, $0) },
             readOnly: server.entry.isArchive
@@ -514,9 +514,10 @@ struct ChatScreen: View {
         // In the chat's order, whatever order they were picked in, without any deleted meanwhile.
         let picked = list.items.filter { ids.contains($0.id) && $0.deletedAt == nil }
         let selfId = server.me?.userId
-        let isAdmin = conversation.members.first { $0.userId == selfId }?.role == .admin
+        // Someone else's goes only where this person moderates: a group's admins, or whoever's role may in a channel.
+        let moderates = conversation.may.contains(.messagesModerate)
         // Telegram lets anything go for this account alone, and decides what goes for everyone.
-        let canDelete = !picked.isEmpty && (server.entry.isTelegram || picked.allSatisfy { $0.senderId == selfId || (conversation.kind != .dm && isAdmin) })
+        let canDelete = !picked.isEmpty && (server.entry.isTelegram || picked.allSatisfy { $0.senderId == selfId || (conversation.kind != .dm && moderates) })
         return HStack(spacing: 4) {
             Button(t("common.cancel")) { selection = nil }
                 .padding(.horizontal, 8)
@@ -602,9 +603,9 @@ struct ChatScreen: View {
         selection = nil
     }
 
-    /// Editing the channel from its welcome, for a server admin.
+    /// Editing the channel from its welcome, for whoever's role may.
     private func editChannel(_ server: AppModel.ServerState, _ channel: ChannelView) -> (() -> Void)? {
-        server.isAdmin ? { sheet = .editChannel(channel.id) } : nil
+        server.may(.channelsManage) ? { sheet = .editChannel(channel.id) } : nil
     }
 
     /// On Telegram, asks once which reactions a message takes, for its menu and the picker.

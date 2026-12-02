@@ -297,14 +297,19 @@ public struct SessionCalls: Sendable {
         let rows: LossyList<VoiceMember> = try await call("getVoiceMembers")
         return rows.items
     }
-    /// Makes a channel, for a server admin, and returns its ID. Everyone else's apps join it by themselves.
+    /// Makes a channel, for someone whose role may, and returns its ID. Everyone else's apps whose role sees it join it by themselves.
     public func createChannel(_ channel: NewChannel) async throws -> String { try await call("createChannel", [channel]) }
-    /// Changes what a channel says about itself, for a server admin.
+    /// Changes what a channel says about itself, for someone whose role may.
     public func updateChannel(_ id: String, _ changes: ChannelChanges) async throws { try await run("updateChannel", [id, changes]) }
-    /// Puts the channels in this order, for a server admin.
+    /// Puts the channels in this order, for someone whose role may.
     public func reorderChannels(_ ids: [String]) async throws { try await run("reorderChannels", [ids]) }
-    /// Deletes a channel for everyone, for a server admin.
+    /// Deletes a channel for everyone, for someone whose role may.
     public func deleteChannel(_ id: String) async throws { try await run("deleteChannel", [id]) }
+    /// Says what a channel allows and refuses each role there, by the role's ID, beyond the role's own
+    /// permissions, for the owner or an admin. A role left out is as its own permissions have it there.
+    public func setChannelPermissions(_ channelId: String, _ permissions: [String: ChannelOverride]) async throws {
+        try await run("setChannelPermissions", [channelId, permissions])
+    }
 
     // MARK: Voice channels
 
@@ -412,6 +417,7 @@ public struct SessionCalls: Sendable {
 
     public func updateServerIcon(_ image: WireFile) async throws { try await run("updateServerIcon", [image]) }
     public func setEmoteSet(_ link: String) async throws -> EmoteSetChange { try await call("setEmoteSet", [link]) }
+    /// Gives someone a role, for the owner or an admin, from a role above theirs. Only the owner gives or takes Admin.
     public func setServerRole(_ userId: String, role: Role) async throws { try await run("setServerRole", [userId, role]) }
     public func banUser(_ userId: String) async throws { try await run("banUser", [userId]) }
     public func unbanUser(_ userId: String) async throws { try await run("unbanUser", [userId]) }
@@ -426,9 +432,25 @@ public struct SessionCalls: Sendable {
     /// Changes only the fields that are set.
     public func updateServerSettings(_ changes: ServerSettingsChanges) async throws { try await run("updateServerSettings", [changes]) }
 
+    // MARK: Roles
+
+    /// The server's roles in their order, the highest first, with what each may do.
+    public func getRoles() async throws -> [RoleView] {
+        let rows: LossyList<RoleView> = try await call("getRoles")
+        return rows.items
+    }
+    /// Makes a role of the server's own, for the owner or an admin, just above Member, and returns its ID.
+    public func createRole(_ role: NewRole) async throws -> Role { try await call("createRole", [role]) }
+    /// Changes only the fields that are set, for the owner or an admin. Member has no name or colour of its own, and the owner's and Admin can't be changed.
+    public func updateRole(_ id: Role, _ changes: RoleChanges) async throws { try await run("updateRole", [id, changes]) }
+    /// Puts the server's own roles in this order, the first highest, for the owner or an admin.
+    public func orderRoles(_ ids: [Role]) async throws { try await run("orderRoles", [ids]) }
+    /// Deletes one of the server's own roles, for the owner or an admin. Whoever held it becomes a member.
+    public func deleteRole(_ id: Role) async throws { try await run("deleteRole", [id]) }
+
     // MARK: Bots
 
-    /// The bots this person may manage: their own, and for a server admin the listed ones.
+    /// The bots this person may manage: their own, and for the owner and admins the listed ones.
     public func getBots() async throws -> [BotView] { try await call("getBots") }
     /// Makes a bot, and the link its program is set up with, which works once, for an hour, and is only given here.
     public func createBot(_ bot: NewBot) async throws -> CreatedBot { try await call("createBot", [bot]) }
@@ -447,7 +469,7 @@ public struct SessionCalls: Sendable {
     }
     /// Deletes a bot for good, taking it out of all its chats.
     public func deleteBot(_ botId: String) async throws { try await run("deleteBot", [botId]) }
-    /// The channels a listed bot is given, by a server admin: the only ones it joins.
+    /// The channels a listed bot is given, by the owner or an admin: the only ones it joins.
     public func setBotChannels(_ botId: String, channelIds: [String]) async throws { try await run("setBotChannels", [botId, channelIds]) }
 
     // MARK: Files
@@ -478,32 +500,53 @@ public struct WatchChange: Codable, Sendable, Equatable {
 public struct ServerSettingsChanges: Codable, Sendable, Equatable {
     public var name: String?
     public var registration: String?
-    public var allowMemberInvites: Bool?
     public var maxUploadMb: Int?
     public var retentionDays: Int?
     public var screenShare: ScreenRules?
-    public var allowMemberBots: Bool?
     public var maxBots: Int?
 
-    public init(name: String? = nil, registration: String? = nil, allowMemberInvites: Bool? = nil, maxUploadMb: Int? = nil, retentionDays: Int? = nil, screenShare: ScreenRules? = nil, allowMemberBots: Bool? = nil, maxBots: Int? = nil) {
+    public init(name: String? = nil, registration: String? = nil, maxUploadMb: Int? = nil, retentionDays: Int? = nil, screenShare: ScreenRules? = nil, maxBots: Int? = nil) {
         self.name = name
         self.registration = registration
-        self.allowMemberInvites = allowMemberInvites
         self.maxUploadMb = maxUploadMb
         self.retentionDays = retentionDays
         self.screenShare = screenShare
-        self.allowMemberBots = allowMemberBots
         self.maxBots = maxBots
     }
 
     enum CodingKeys: String, CodingKey {
         case name, registration
-        case allowMemberInvites = "allow_member_invites"
         case maxUploadMb = "max_upload_mb"
         case retentionDays = "retention_days"
         case screenShare = "screen_share"
-        case allowMemberBots = "allow_member_bots"
         case maxBots = "max_bots"
+    }
+}
+
+/// A role of the server's own to make, for `createRole`: its name, its colour, and what it may do.
+public struct NewRole: Codable, Sendable, Equatable {
+    public var name: String
+    /// One of the fixed palette's colours, by number, or nil or 0 for none.
+    public var colour: Int?
+    public var permissions: [Permission]
+
+    public init(name: String, colour: Int? = nil, permissions: [Permission]) {
+        self.name = name
+        self.colour = colour
+        self.permissions = permissions
+    }
+}
+
+/// What changes about a role, for `updateRole`; nil fields stay as they are.
+public struct RoleChanges: Codable, Sendable, Equatable {
+    public var name: String?
+    public var colour: Int?
+    public var permissions: [Permission]?
+
+    public init(name: String? = nil, colour: Int? = nil, permissions: [Permission]? = nil) {
+        self.name = name
+        self.colour = colour
+        self.permissions = permissions
     }
 }
 

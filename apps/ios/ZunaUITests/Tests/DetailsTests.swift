@@ -155,11 +155,11 @@ final class DetailsTests: XCTestCase {
     }
 
     func testCreatesAndRevokesInviteLinksTheDesktopCanUse() throws {
-        // A member, on a server where only admins invite, is told so.
+        // A member, on a server where Member may not invite, is told so.
         try start()
         zuna.element(A11y.Shell.title).tap()
         zuna.app.buttons["Invite people"].tap()
-        XCTAssertTrue(zuna.app.staticTexts["Only admins can create invites on this server. Ask an admin for a link."].waitForExistence(timeout: 10))
+        XCTAssertTrue(zuna.app.staticTexts["Your role doesn't let you make invite links."].waitForExistence(timeout: 10))
         XCTAssertFalse(zuna.element(A11y.Invites.create).exists)
 
         // The owner, on a new phone, creates a link.

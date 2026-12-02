@@ -162,7 +162,7 @@ struct ChatListView: View {
                         Image(systemName: "square.and.pencil")
                     }
                     .accessibilityLabel(t("telegram.joinByLink.menu"))
-                } else {
+                } else if model.activeServer?.may(.groupsCreate) ?? false {
                     Button {
                         sheet = .newGroup
                     } label: {
@@ -572,8 +572,11 @@ struct ChatListView: View {
                     .accessibilityIdentifier(A11y.ChatList.removeArchive)
             } else {
                 Button(t("invites.title"), systemImage: "link") { sheet = .invite }
-                Button(t("groups.new.title"), systemImage: "person.2") { sheet = .newGroup }
-                if sidebar, model.activeServer?.isAdmin ?? false {
+                // Telegram says for itself who may make a group.
+                if let server = model.activeServer, server.entry.isTelegram || server.may(.groupsCreate) {
+                    Button(t("groups.new.title"), systemImage: "person.2") { sheet = .newGroup }
+                }
+                if sidebar, model.activeServer?.may(.channelsManage) ?? false {
                     Button(t("conversations.newChannel"), systemImage: "number") { sheet = .channel(.new(.text, category: "")) }
                 }
                 if sidebar, !model.hasServerList {

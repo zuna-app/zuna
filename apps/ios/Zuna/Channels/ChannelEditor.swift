@@ -1,9 +1,10 @@
 import SwiftUI
 import ZunaModels
 
-/// Making a channel, or changing one, for a server admin, as the desktop's
+/// Making a channel, or changing one, for whoever's role may, as the desktop's
 /// ChannelDialog: its slow mode, and for a voice channel also its sound, how many
-/// fit, and how many can share a screen there.
+/// fit, and how many can share a screen there. Whether Member sees it is the owner's
+/// and admins' alone to say, as it's a role's permission there.
 struct ChannelEditor: View {
     enum Target: Identifiable, Hashable {
         case new(ChannelType, category: String)
@@ -44,6 +45,9 @@ struct ChannelEditor: View {
     @State private var removed = false
 
     private var server: AppModel.ServerState? { model.servers[serverId] }
+
+    /// Whether this person says which roles see a channel: the owner and admins.
+    private var setsWhoSees: Bool { server?.may(.rolesManage) ?? false }
 
     private var channel: ChannelView? {
         guard case let .edit(id) = target else { return nil }
@@ -146,11 +150,13 @@ struct ChannelEditor: View {
                 } footer: {
                     Text(t("channels.editor.headingHint"))
                 }
-                Section {
-                    Toggle(t("channels.adminsOnly"), isOn: $adminOnly)
-                        .accessibilityIdentifier(A11y.Channels.editorAdminOnly)
-                } footer: {
-                    Text(adminOnly && channel?.adminOnly == false ? t("channels.editor.adminOnlyNow") : t("channels.form.adminOnlyHint"))
+                if setsWhoSees {
+                    Section {
+                        Toggle(t("channels.adminsOnly"), isOn: $adminOnly)
+                            .accessibilityIdentifier(A11y.Channels.editorAdminOnly)
+                    } footer: {
+                        Text(adminOnly && channel?.adminOnly == false ? t("channels.editor.adminOnlyNow") : t("channels.form.adminOnlyHint"))
+                    }
                 }
                 Section {
                     Toggle(t("channels.form.slowMode"), isOn: $slowOn)
@@ -279,7 +285,7 @@ struct ChannelEditor: View {
             screenLimit: voice ? screenLimit : nil,
             sounds: voice ? sounds : nil,
             watch: voice ? watch : nil,
-            adminOnly: adminOnly,
+            adminOnly: setsWhoSees ? adminOnly : nil,
             slowMode: slowOn ? slowMode : nil
         )
         let channel = channel
@@ -289,7 +295,7 @@ struct ChannelEditor: View {
             defer { busy = false }
             do {
                 if let channel {
-                    try await session.updateChannel(channel.id, ChannelChanges(name: made.name, topic: made.topic, category: made.category, bitrate: made.bitrate, userLimit: made.userLimit, screenLimit: made.screenLimit, sounds: made.sounds, watch: made.watch, adminOnly: adminOnly, slowMode: slowOn ? slowMode : 0))
+                    try await session.updateChannel(channel.id, ChannelChanges(name: made.name, topic: made.topic, category: made.category, bitrate: made.bitrate, userLimit: made.userLimit, screenLimit: made.screenLimit, sounds: made.sounds, watch: made.watch, adminOnly: made.adminOnly, slowMode: slowOn ? slowMode : 0))
                     dismiss()
                 } else {
                     let id = try await session.createChannel(made)
