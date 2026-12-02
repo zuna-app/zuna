@@ -183,6 +183,7 @@ export class TestServer {
    * `tokenScale` is how many times over someone is issued a period's tokens, for a run that signs one person in on a new device again and again.
    * `recorded` puts it behind a door that writes down where each connection came from (`recorder`), as ZUNA_TEST_SOCKS puts every server.
    * `byName` has it reached as localhost rather than by its address.
+   * `disk` is a file saying how much of its disk is free and how big it is, in bytes, which it measures every 100 ms in place of its own.
    */
   constructor(
     private readonly options: {
@@ -194,6 +195,7 @@ export class TestServer {
       tokenScale?: number;
       recorded?: boolean;
       byName?: boolean;
+      disk?: string;
     } = {},
   ) {}
 
@@ -259,6 +261,10 @@ export class TestServer {
     const env = { ...process.env };
     if (this.options.presenceLinger) env.ZUNA_TEST_PRESENCE_LINGER = `${this.options.presenceLinger}ms`;
     if (this.options.tokenScale) env.ZUNA_TEST_TOKEN_SCALE = String(this.options.tokenScale);
+    if (this.options.disk) {
+      env.ZUNA_TEST_DISK = this.options.disk;
+      env.ZUNA_TEST_STORAGE_INTERVAL = "100ms";
+    }
     this.process = spawn(binary, args, {
       stdio: ["ignore", "pipe", "pipe"],
       env,

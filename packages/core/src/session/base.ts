@@ -23,7 +23,7 @@ import { mediaTag } from "../search";
 import { Socket, type SocketFrame } from "../socket";
 import type { SignedRoster } from "../roster";
 import type { WatchState } from "../watch";
-import type { ConnectionState, CoreEvent, EmoteSet, LinkPreview, MediaKind, MessageBody, Preferences, PushSettings, ServerInfo, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
+import type { ConnectionState, CoreEvent, EmoteSet, LinkPreview, MediaKind, MessageBody, Preferences, PushSettings, ServerInfo, StorageStatus, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
 import type { IdentityState, CachedUser, GroupMeta, CachedGroup, CachedChannel, CachedSound, Mutex, TreeMember } from "./shared";
 import type { LogStanding } from "./directory";
 import type { Standing } from "./chains";
@@ -84,6 +84,8 @@ export abstract class SessionBase {
   protected socket: Socket;
   protected connection: ConnectionState = "connecting";
   protected info: ServerInfo | null = null;
+  /** Where the server's disk stands, which only its admins are told (`syncStorage`). */
+  protected storage: StorageStatus | null = null;
   protected emoteSet: EmoteSet = { set_id: "", set_name: "", emotes: [] };
   protected searchKey: Uint8Array;
   /** The keyed name of each kind in the local index of what messages hold. */

@@ -46,6 +46,8 @@ pub struct ServerState {
     pub typing: HashMap<String, HashMap<String, f64>>,
     /// Devices that signed in to this account after this one, which the person has to answer for.
     pub new_devices: Vec<NewDevice>,
+    /// Where the server's disk stands, which only its admins are told.
+    pub storage: Option<StorageStatus>,
 }
 
 impl ServerState {
@@ -1080,7 +1082,7 @@ pub struct MediaClock;
 async fn load_server(core: &Core, entry: ServerEntry) -> ServerState {
     let id = entry.id.clone();
     let get = |method: &'static str| core.call(Some(&id), method, vec![]);
-    let (conversations, users, emotes, prefs, me, connection, info, channels, voice, calls, sounds, new_devices) = futures::join!(
+    let (conversations, users, emotes, prefs, me, connection, info, channels, voice, calls, sounds, new_devices, storage) = futures::join!(
         get("getConversations"),
         get("getUsers"),
         get("getEmotes"),
@@ -1093,6 +1095,7 @@ async fn load_server(core: &Core, entry: ServerEntry) -> ServerState {
         get("getCalls"),
         get("getSounds"),
         get("getNewDevices"),
+        get("getStorage"),
     );
     let mut server = ServerState {
         entry,
@@ -1116,6 +1119,7 @@ async fn load_server(core: &Core, entry: ServerEntry) -> ServerState {
         active_key: None,
         typing: HashMap::new(),
         new_devices: new_devices.map(from_value).unwrap_or_default(),
+        storage: storage.ok().filter(|value| !value.is_null()).map(from_value),
     };
     server.set_users(users.map(from_value).unwrap_or_default());
     server

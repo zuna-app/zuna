@@ -31,6 +31,24 @@ pub struct ServerInfo {
     pub screen_share: Option<ScreenRules>,
 }
 
+/// How much of the disk a server's data is on is free, which only its admins are told. It's
+/// "low" while there's still room but not much, and "full" once nobody can send files.
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]
+#[serde(default)]
+pub struct StorageStatus {
+    /// Bytes.
+    pub free: f64,
+    pub total: f64,
+    pub level: String,
+}
+
+impl StorageStatus {
+    /// Whether the server's admins should be shown it: the disk is running out or full.
+    pub fn needs_attention(&self) -> bool {
+        self.level == "low" || self.level == "full"
+    }
+}
+
 /// What a server's admins say about sharing a screen. Who may share, with sound, and how
 /// many at once hold whatever an app does. The rest is about media the server can't see,
 /// so apps keep to it themselves.

@@ -122,6 +122,10 @@ export class ArchiveSession {
   getNewDevices(): never[] {
     return [];
   }
+  /** A backup's server's disk is nothing to this device. */
+  getStorage(): null {
+    return null;
+  }
 
   unreadMentions(_groupId: string, _after: number): { id: string; seq: number }[] {
     return [];

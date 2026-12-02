@@ -81,6 +81,24 @@ public struct ServerInfo: Codable, Sendable, Hashable {
     }
 }
 
+/// How much of the disk a server's data is on is free, which only its admins are told. Mirrors `StorageStatus`.
+public struct StorageStatus: Codable, Sendable, Hashable {
+    /// Bytes.
+    public var free: Int
+    public var total: Int
+    /// "ok", "low" while there's still room but not much, or "full" once nobody can send files.
+    public var level: String
+
+    public init(free: Int, total: Int, level: String) {
+        self.free = free
+        self.total = total
+        self.level = level
+    }
+
+    /// Whether the server's admins should be shown it: the disk is running out or full.
+    public var needsAttention: Bool { level == "low" || level == "full" }
+}
+
 /// What a server's admins say about sharing a screen. Mirrors `ScreenRules`.
 public struct ScreenRules: Codable, Sendable, Hashable {
     public var who: String
@@ -1144,6 +1162,8 @@ public enum CoreEvent: Sendable, Equatable {
     case typing(serverId: String, groupId: String, userId: String)
     case read(serverId: String, groupId: String, userId: String, seq: Int)
     case settings(serverId: String, info: ServerInfo)
+    /// Where the server's disk stands, for its admins: nil for anyone else, or before it's known.
+    case storage(serverId: String, storage: StorageStatus?)
     case emotes(serverId: String)
     /// The soundboard changed.
     case sounds(serverId: String)
@@ -1181,7 +1201,7 @@ extension CoreEvent {
              let .voiceKey(serverId, _), let .voiceEnded(serverId, _, _), let .screenEnded(serverId, _, _), let .call(serverId, _, _), let .calls(serverId), let .message(serverId, _, _, _),
              let .messageRemoved(serverId, _, _), let .messageMoved(serverId, _, _), let .users(serverId),
              let .presence(serverId, _, _, _), let .typing(serverId, _, _), let .read(serverId, _, _, _),
-             let .settings(serverId, _), let .emotes(serverId), let .sounds(serverId), let .sound(serverId, _, _, _), let .watch(serverId, _, _), let .preferences(serverId),
+             let .settings(serverId, _), let .storage(serverId, _), let .emotes(serverId), let .sounds(serverId), let .sound(serverId, _, _, _), let .watch(serverId, _, _), let .preferences(serverId),
              let .signedOut(serverId, _), let .signedIn(serverId), let .security(serverId, _, _), let .newDevices(serverId, _), let .notify(serverId, _, _, _, _, _, _),
              let .activity(serverId, _), let .telegram(serverId, _), let .telegramCall(serverId, _), let .telegramCallMedia(serverId, _, _),
              let .backupProgress(serverId, _, _, _, _):
@@ -1198,7 +1218,7 @@ extension CoreEvent: Codable {
     private enum Keys: String, CodingKey {
         case type, serverId, state, message, isNew, groupId, id, fromGroupId, userId, online, lastSeenAt, seq, info, reason, title, body, conversationKey, elsewhere, messageId, inUse
         case channelId, deviceId, member, call, soundId, devices, watch, link, replaces, callId, media
-        case job, stage, done, total
+        case job, stage, done, total, storage
     }
 
     public init(from decoder: Decoder) throws {
@@ -1230,6 +1250,7 @@ extension CoreEvent: Codable {
         case "typing": self = .typing(serverId: serverId, groupId: try c.decode(String.self, forKey: .groupId), userId: try c.decode(String.self, forKey: .userId))
         case "read": self = .read(serverId: serverId, groupId: try c.decode(String.self, forKey: .groupId), userId: try c.decode(String.self, forKey: .userId), seq: try c.decode(Int.self, forKey: .seq))
         case "settings": self = .settings(serverId: serverId, info: try c.decode(ServerInfo.self, forKey: .info))
+        case "storage": self = .storage(serverId: serverId, storage: try c.decodeIfPresent(StorageStatus.self, forKey: .storage))
         case "emotes": self = .emotes(serverId: serverId)
         case "sounds": self = .sounds(serverId: serverId)
         case "sound":
@@ -1308,6 +1329,8 @@ extension CoreEvent: Codable {
             try c.encode("read", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(groupId, forKey: .groupId); try c.encode(userId, forKey: .userId); try c.encode(seq, forKey: .seq)
         case let .settings(serverId, info):
             try c.encode("settings", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(info, forKey: .info)
+        case let .storage(serverId, storage):
+            try c.encode("storage", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encodeIfPresent(storage, forKey: .storage)
         case let .emotes(serverId):
             try c.encode("emotes", forKey: .type); try c.encode(serverId, forKey: .serverId)
         case let .sounds(serverId):

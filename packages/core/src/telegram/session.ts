@@ -1408,6 +1408,10 @@ export class TelegramSession {
   getNewDevices(): [] {
     return [];
   }
+  /** Telegram's disk is nobody's here to look after. */
+  getStorage(): null {
+    return null;
+  }
 
   // --- Calls ---
   // One at a time, with one person, by voice or with the camera (docs/TELEGRAM_CALLS_PLAN.md).

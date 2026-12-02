@@ -355,6 +355,12 @@ impl AppState {
                 }
             }
             "security" => self.toast(text("message"), ToastKind::Security, cx),
+            "storage" => {
+                let storage = event.get("storage").filter(|value| !value.is_null()).map(from_ref::<StorageStatus>);
+                if let Some(server) = self.servers.get_mut(&server_id) {
+                    server.storage = storage;
+                }
+            }
             "new_devices" => {
                 if let Some(server) = self.servers.get_mut(&server_id) {
                     server.new_devices = from_ref(event.get("devices").unwrap_or(&Value::Null));

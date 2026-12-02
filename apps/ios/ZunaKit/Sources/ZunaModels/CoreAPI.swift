@@ -113,6 +113,8 @@ public struct SessionCalls: Sendable {
     public func getEmotes() async throws -> EmoteSet { try await call("getEmotes") }
     public func getDevices() async throws -> [DeviceView] { try await call("getDevices") }
     public func getNewDevices() async throws -> [NewDevice] { try await call("getNewDevices") }
+    /// Where the server's disk stands, which only its admins are told, or nil for anyone else.
+    public func getStorage() async throws -> StorageStatus? { try await call("getStorage") }
 
     // MARK: Linking the Telegram account, on its session alone (`TelegramSession`)
 

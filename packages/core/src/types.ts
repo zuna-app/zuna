@@ -31,6 +31,17 @@ export interface ServerInfo {
 }
 
 /**
+ * How much of the disk a server's data is on is free, which only its admins are told. It's
+ * "low" while there's still room but not much, and "full" once nobody can send files.
+ */
+export interface StorageStatus {
+  /** Bytes. */
+  free: number;
+  total: number;
+  level: "ok" | "low" | "full";
+}
+
+/**
  * What a server's admins say about sharing a screen. Who may share, with sound, and how
  * many at once hold whatever an app does. The limits are about media the server can't see,
  * so apps keep to them themselves.
@@ -907,6 +918,8 @@ export type CoreEvent =
   | { type: "activity"; serverId: string; elsewhere: boolean }
   | { type: "read"; serverId: string; groupId: string; userId: string; seq: number }
   | { type: "settings"; serverId: string; info: ServerInfo }
+  /** Where the server's disk stands, for its admins: null for anyone else, or before it's known. */
+  | { type: "storage"; serverId: string; storage: StorageStatus | null }
   | { type: "emotes"; serverId: string }
   /** The soundboard changed. */
   | { type: "sounds"; serverId: string }

@@ -11,7 +11,7 @@ import type { PinnedHead } from "../transparency";
 import { openSoundDetails, sealSoundDetails } from "../soundboard";
 import { prepareSound, readWav } from "../sounds";
 import { parseEmoteRef, parsePlay, parseSoundDetails } from "../validate";
-import type { AvatarRef, BanView, BotAdd, BotView, Emote, EmoteRef, EmoteSet, Invite, MessageBody, MessageSignal, SoundView } from "../types";
+import type { AvatarRef, BanView, BotAdd, BotView, Emote, EmoteRef, EmoteSet, Invite, MessageBody, MessageSignal, SoundView, StorageStatus } from "../types";
 import { BOT_SETUPS, PLAY_FRESH_MS, type BotSetups, type CachedSound } from "./shared";
 import { SessionChannels } from "./channels";
 
@@ -239,6 +239,30 @@ export abstract class SessionServer extends SessionChannels {
     return this.account.serverUrl;
   }
 
+  /** Where the server's disk stands, which only its admins are told, or null for anyone else. */
+  getStorage(): StorageStatus | null {
+    return this.storage;
+  }
+
+  /** Asks where the disk stands while this person is one of the server's admins, and forgets it once they aren't. */
+  protected async syncStorage(): Promise<void> {
+    const role = this.getSelf().role;
+    this.setStorage(role === "owner" || role === "admin" ? storageFrom(await this.api.storage()) : null);
+  }
+
+  /** What the server says as the disk runs out, fills or has room again, which it tells its admins alone. */
+  protected onStorageFrame(data: unknown): void {
+    const role = this.getSelf().role;
+    if (role === "owner" || role === "admin") this.setStorage(storageFrom(data));
+  }
+
+  protected setStorage(storage: StorageStatus | null): void {
+    const before = this.storage;
+    if (before === storage || (before && storage && before.free === storage.free && before.total === storage.total && before.level === storage.level)) return;
+    this.storage = storage;
+    this.emit({ type: "storage", serverId: this.serverId, storage });
+  }
+
   // --- Bots ---
 
   protected botView(bot: ApiBot): BotView {
@@ -435,4 +459,13 @@ export abstract class SessionServer extends SessionChannels {
       await this.updateProfile(text, avatar ? await this.downloadFile(avatar) : avatar);
     }
   }
+}
+
+/** Where the disk stands, as the server put it, or null when that makes no sense. */
+function storageFrom(data: unknown): StorageStatus | null {
+  const value = data as Partial<StorageStatus> | null;
+  if (!value || (value.level !== "ok" && value.level !== "low" && value.level !== "full")) return null;
+  const { free, total } = value;
+  if (typeof free !== "number" || typeof total !== "number" || !(free >= 0) || !(total >= 0) || !Number.isFinite(free) || !Number.isFinite(total)) return null;
+  return { free, total, level: value.level };
 }

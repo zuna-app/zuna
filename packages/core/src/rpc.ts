@@ -64,7 +64,7 @@ const CLIENT_METHODS: Record<MethodName<ZunaClient>, true> = {
 // what reads (docs/BACKUPS_PLAN.md, "Reading one").
 const ARCHIVE_METHODS: Record<MethodName<ArchiveSession>, true> = {
   downloadChunk: true, downloadFile: true, emotesIn: true, getCalls: true, getChannels: true, getConnectionState: true, getConversations: true,
-  getEmotes: true, getInfo: true, getNewDevices: true, getPreferences: true, getSelf: true, getSounds: true, getUsers: true, getVoiceMembers: true,
+  getEmotes: true, getInfo: true, getNewDevices: true, getPreferences: true, getSelf: true, getSounds: true, getStorage: true, getUsers: true, getVoiceMembers: true,
   loadAround: true, loadMedia: true, loadMessages: true, loadNewer: true, loadPins: true, mediaCounts: true, messageById: true, search: true,
   searchCoverage: true, serverUrl: true, unreadMentions: true,
 };
@@ -75,7 +75,7 @@ const TELEGRAM_METHODS: Record<MethodName<TelegramSession>, true> = {
   createGroup: true, createInvite: true, deleteChoices: true, deleteMessage: true, deleteMessages: true, downloadFile: true, editMessage: true,
   emotesIn: true, enterCode: true, enterPassword: true, flushOutbox: true, forwardMessages: true, getCalls: true, getChannels: true, getConnectionState: true,
   getConversations: true, getDraft: true, getEmotes: true, getInfo: true, getLink: true, getNewDevices: true, getPreferences: true, getSelf: true, getSounds: true,
-  getStickerSets: true, getStickers: true, getUsers: true, getVoiceMembers: true, isActiveElsewhere: true, joinByLink: true, leaveGroup: true, linkWithPhone: true,
+  getStickerSets: true, getStorage: true, getStickers: true, getUsers: true, getVoiceMembers: true, isActiveElsewhere: true, joinByLink: true, leaveGroup: true, linkWithPhone: true,
   linkWithQr: true, loadAround: true, loadMedia: true, loadMessages: true, loadNewer: true, loadPins: true, markChatRead: true, markListened: true,
   markMentionSeen: true, markRead: true, mediaCounts: true, messageById: true, mute: true, nudge: true, pressButton: true, reactionsFor: true, removeMember: true, resendCode: true,
   resume: true, saveDraft: true, search: true, sendMessage: true, sendNow: true, sendSticker: true, sendTyping: true, sendWithAttachments: true, serverUrl: true, setActive: true,
@@ -87,7 +87,7 @@ const SESSION_METHODS: Record<MethodName<ServerSession>, true> = {
   createBot: true, deleteBot: true, getBots: true, newBotLink: true, setBotChannels: true, updateBot: true, updateBotProfile: true,
   declineCall: true, deleteMessage: true, deleteMessages: true, deleteSound: true, discardMessage: true, downloadChunk: true, downloadFile: true, editMessage: true, emoteUrl: true, emotesIn: true,
   flushOutbox: true, forgetConversation: true, forwardMessage: true, forwardable: true, getCalls: true, getChannels: true, getConnectionState: true, getConversations: true,
-  exportServerData: true, getDevices: true, getEmotes: true, getInfo: true, getNewDevices: true, getPreferences: true, getBans: true, getReports: true, getSelf: true, getSounds: true, getUsers: true, getVoiceMembers: true, hearsChat: true, holdsKeys: true, invites: true,
+  exportServerData: true, getDevices: true, getEmotes: true, getInfo: true, getNewDevices: true, getPreferences: true, getBans: true, getReports: true, getSelf: true, getSounds: true, getStorage: true, getUsers: true, getVoiceMembers: true, hearsChat: true, holdsKeys: true, invites: true,
   isActiveElsewhere: true, leaveGroup: true, linkForInvite: true, loadAround: true, loadMedia: true, loadMessages: true, loadNewer: true, loadPins: true, markChatRead: true, markRead: true,
   markMentionSeen: true, markVerified: true, mediaCounts: true, messageById: true, mute: true, nudge: true, playSound: true, prepareCall: true, prepareNewDevice: true, pressButton: true, previewText: true, refreshEmotes: true,
   regenerateRecoveryKey: true, removeMember: true, reorderChannels: true, reportUser: true, resume: true, retryMessage: true, ringCall: true, revokeDevice: true, revokeInvite: true, rotate: true,

@@ -251,11 +251,17 @@ export abstract class SessionLifecycle extends SessionServer {
     await eachLimited(behind, SYNC_CONCURRENCY, (id) => this.syncGroup(id));
     // Channels, calls and the soundboard don't wait on one another. None of them is any
     // reason to miss messages, and emotes are cosmetic.
-    const optional = await Promise.allSettled([this.syncChannels(), this.syncCalls(), this.syncSounds(), emotes.then((error) => (error ? Promise.reject(error) : undefined))]);
+    const optional = await Promise.allSettled([
+      this.syncChannels(),
+      this.syncCalls(),
+      this.syncSounds(),
+      emotes.then((error) => (error ? Promise.reject(error) : undefined)),
+      this.syncStorage(),
+    ]);
     optional.forEach((result, index) => {
       if (result.status === "fulfilled") return;
       if (result.reason instanceof ApiError && result.reason.status === 401) throw result.reason;
-      console.warn(`[zuna] catching up on ${["channels", "calls", "the soundboard", "emotes"][index]}`, result.reason);
+      console.warn(`[zuna] catching up on ${["channels", "calls", "the soundboard", "emotes", "the disk"][index]}`, result.reason);
     });
     // After joining, since a grant is only good for epochs before this device came in. Key
     // packages, for being added to groups, are another matter, so they go alongside.
@@ -366,7 +372,10 @@ export abstract class SessionLifecycle extends SessionServer {
       case "user": {
         const user = data as ApiUser;
         const before = this.keysOf(user.id);
+        const roleBefore = this.getSelf().role;
         this.applyUser(user);
+        // Only admins are told where the disk stands, so someone made one asks, and someone who's no longer one forgets.
+        if (user.id === this.account.userId && this.getSelf().role !== roleBefore) void this.syncStorage().catch((error) => console.warn("[zuna] the disk", error));
         void this.checkBotProofs()
           .then(() => this.saveTrust())
           .catch(() => undefined);
@@ -391,6 +400,9 @@ export abstract class SessionLifecycle extends SessionServer {
         this.info = data as ServerInfo;
         this.setKv("info", this.info);
         this.emit({ type: "settings", serverId: this.serverId, info: this.info });
+        break;
+      case "storage":
+        this.onStorageFrame(data);
         break;
       case "emotes":
         void this.refreshEmotes().catch((error) => console.warn("[zuna] emotes", error));

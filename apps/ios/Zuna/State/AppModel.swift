@@ -32,6 +32,8 @@ final class AppModel {
         var prefs: Preferences
         /// Devices that signed in to this account after this one, which the person has to answer for.
         var newDevices: [NewDevice] = []
+        /// Where the server's disk stands, which only its admins are told.
+        var storage: StorageStatus?
 
         init(entry: ServerEntry, info: ServerInfo?, connection: ConnectionState, me: SelfInfo?, conversations: [ConversationView], channels: [ChannelView], voice: [VoiceMember], calls: [CallView] = [], users: [String: UserView], emotes: EmoteSet, sounds: [SoundView] = [], prefs: Preferences) {
             self.entry = entry
@@ -434,6 +436,7 @@ final class AppModel {
             async let connection = session.getConnectionState()
             async let info = session.getInfo()
             async let newDevices = session.getNewDevices()
+            async let storage = session.getStorage()
             var server = ServerState(
                 entry: entry,
                 info: try await info,
@@ -449,6 +452,7 @@ final class AppModel {
                 prefs: try await prefs
             )
             server.newDevices = try await newDevices
+            server.storage = try await storage
             return server
         } catch {
             toast(t("servers.couldntLoadOne", ["server": entry.name, "error": ErrorText.describe(error)]), .error)
@@ -734,6 +738,8 @@ final class AppModel {
             servers[serverId]?.info = info
             servers[serverId]?.entry.name = info.name
             servers[serverId]?.entry.hasIcon = info.hasIcon
+        case let .storage(serverId, storage):
+            servers[serverId]?.storage = storage
         case let .emotes(serverId):
             refresh(.emotes, serverId)
         case let .sounds(serverId):

@@ -135,6 +135,7 @@ impl World {
         server.insert("getCalls".into(), json!([{ "groupId": DM, "startedBy": BOB, "startedAt": NOW - 30_000.0, "ringing": [ME], "declined": [] }]));
         server.insert("getSounds".into(), json!([{ "id": "s1", "name": "Boom", "emoji": "💥", "durationMs": 1200 }]));
         server.insert("getNewDevices".into(), json!([]));
+        server.insert("getStorage".into(), Value::Null);
         server.insert("loadMessages".into(), json!({ "messages": messages(DM), "hasMore": false }));
         server.insert("loadPins".into(), json!([message("m13", DM, 13.0, ME, "Pinned", json!({ "pinnedAt": NOW }))]));
         server.insert("loadMedia".into(), json!({ "messages": [messages(DM)[3].clone(), messages(DM)[4].clone()], "hasMore": false }));
@@ -180,6 +181,7 @@ impl World {
         }
         self.archive.insert("getConnectionState".into(), json!("offline"));
         self.archive.insert("getInfo".into(), Value::Null);
+        self.archive.insert("getStorage".into(), Value::Null);
         self.archive.insert("getPreferences".into(), json!({ "pinned": [], "hidden": [], "muted": [], "sendReadReceipts": false }));
         self.archive.insert("getEmotes".into(), json!({ "set_id": "", "set_name": "", "emotes": [] }));
         for method in ["getVoiceMembers", "getCalls", "getSounds", "getNewDevices", "unreadMentions"] {

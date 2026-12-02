@@ -46,6 +46,8 @@ final class EventCodingTests: XCTestCase {
             .typing(serverId: "s", groupId: "g", userId: "u"),
             .read(serverId: "s", groupId: "g", userId: "u", seq: 12),
             .settings(serverId: "s", info: info),
+            .storage(serverId: "s", storage: StorageStatus(free: 3 << 30, total: 100 << 30, level: "low")),
+            .storage(serverId: "s", storage: nil),
             .emotes(serverId: "s"),
             .sounds(serverId: "s"),
             .sound(serverId: "s", channelId: "c", userId: "u", soundId: "o"),

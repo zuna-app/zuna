@@ -3,7 +3,7 @@ import { t, translate } from "./i18n";
 
 import * as wasm from "@zuna/crypto";
 import { concat, fromBase64, toBase64, utf8 } from "./encoding";
-import type { Emote, Invite, ReportReason, ServerInfo } from "./types";
+import type { Emote, Invite, ReportReason, ServerInfo, StorageStatus } from "./types";
 
 /**
  * A request's path, with whatever goes in it kept to one part of the path, whatever
@@ -1046,6 +1046,7 @@ export class Api {
   ban = (userId: string) => this.request("POST", at`/api/admin/users/${userId}/ban`, {});
   unban = (userId: string) => this.request("POST", at`/api/admin/users/${userId}/unban`, {});
   bans = () => this.request<{ bans: ApiBan[] }>("GET", "/api/admin/bans");
+  storage = () => this.request<StorageStatus>("GET", "/api/admin/storage");
 }
 
 export interface LoginResponse {
