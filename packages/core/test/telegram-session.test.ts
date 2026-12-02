@@ -248,7 +248,7 @@ describe("linking, the rest of the way", () => {
     const session = new TelegramSession(engine, { onEvent: () => undefined, linking: false, onLinked: () => undefined, onGone: () => undefined });
     session.start();
     await until(() => warn.mock.calls.some((call) => String(call[0]).includes("account couldn't be read")), "the warning");
-    expect(session.getSelf()).toEqual({ userId: "", username: "", role: "member", deviceId: "" });
+    expect(session.getSelf()).toEqual({ userId: "", username: "", role: "member", deviceId: "", may: [] });
     expect(engine.requests("loadChats")).toEqual([]);
   });
 
@@ -289,7 +289,7 @@ describe("what the session says of itself", () => {
     expect(session.serverUrl()).toBe("");
     expect(session.getEmotes()).toEqual({ set_id: "", set_name: "", emotes: [] });
     expect(session.emotesIn()).toEqual({});
-    expect(session.getSelf()).toEqual({ userId: String(SELF), username: "ada", role: "member", deviceId: "" });
+    expect(session.getSelf()).toEqual({ userId: String(SELF), username: "ada", role: "member", deviceId: "", may: [] });
     expect(session.getConnectionState()).toBe("online");
     session.suspend();
     session.resume();

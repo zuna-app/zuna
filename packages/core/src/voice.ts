@@ -11,6 +11,8 @@
 // This file has no dependencies, since the interface uses it directly.
 
 import type { Role, ScreenRules } from "./types";
+import { t } from "./i18n";
+import { manages } from "./permissions";
 
 /** The MLS exporter's label for a room's media key. */
 export const VOICE_LABEL = "zuna/voice/v1";
@@ -137,7 +139,7 @@ export class VoiceKeySlots {
 
 /** What a server's rules come to before its admins have said anything. */
 export const DEFAULT_SCREEN_RULES: ScreenRules = {
-  who: "everyone",
+  on: true,
   sound: true,
   admins_exempt: false,
   max_per_channel: 0,
@@ -176,16 +178,19 @@ export interface ScreenTerms {
   held: ("height" | "fps" | "kbps")[];
 }
 
-/** Why someone can't share a screen at all right now, or null if they may try. */
-export function screenRefusal(rules: ScreenRules = DEFAULT_SCREEN_RULES, role: Role | undefined, channelLimit = 0): string | null {
-  if (rules.who === "nobody") return "Screen sharing is off on this server";
-  if (rules.who === "admins" && role !== "owner" && role !== "admin") return "Only admins can share a screen on this server";
-  if (channelLimit < 0) return "Screen sharing is disabled in this voice channel";
+/**
+ * Why someone can't share a screen at all right now, or null if they may try: `may` is whether their
+ * role may share there, "voice.screen" in the channel's `may`, and always in a call.
+ */
+export function screenRefusal(rules: ScreenRules = DEFAULT_SCREEN_RULES, may: boolean, channelLimit = 0): string | null {
+  if (!rules.on) return t("voice.screen.offOnServer");
+  if (!may) return t("voice.screen.notForYourRole");
+  if (channelLimit < 0) return t("voice.screen.offInChannel");
   return null;
 }
 
 export function screenTerms(choices: ScreenChoices, rules: ScreenRules = DEFAULT_SCREEN_RULES, role: Role | undefined): ScreenTerms {
-  const exempt = rules.admins_exempt && (role === "owner" || role === "admin");
+  const exempt = rules.admins_exempt && manages(role);
   const held: ScreenTerms["held"] = [];
   const atMost = (name: ScreenTerms["held"][number], wanted: number, limit: number): number => {
     if (exempt || limit <= 0 || wanted <= limit) return wanted;

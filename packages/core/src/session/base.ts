@@ -3,7 +3,7 @@
 // ServerSession is one class, written in parts that each extend the one before:
 // SessionBase, SessionLocal (local.ts), SessionVault (vault.ts), SessionChains (chains.ts),
 // SessionDirectory (directory.ts), SessionRotation (rotation.ts), SessionGroups (groups.ts), SessionJoining (joining.ts),
-// SessionChanges (changes.ts), SessionIngest (ingest.ts), SessionConversations
+// SessionChanges (changes.ts), SessionRoles (roles.ts), SessionIngest (ingest.ts), SessionConversations
 // (conversations.ts), SessionSending (sending.ts), SessionManagement (management.ts),
 // SessionChannels (channels.ts), SessionServer (server.ts), SessionLifecycle (lifecycle.ts),
 // and then ServerSession itself, in ../session.ts. A part calls those before it directly, and
@@ -11,7 +11,7 @@
 // against each one.
 
 import * as wasm from "@zuna/crypto";
-import { Api, type ApiCall, type ApiChannel, type ApiDevice, type ApiGroup, type ApiMessage, type ApiSound, type ApiUser, type ApiVoiceState } from "../api";
+import { Api, type ApiCall, type ApiChannel, type ApiDevice, type ApiGroup, type ApiMessage, type ApiRole, type ApiSound, type ApiUser, type ApiVoiceState } from "../api";
 import type { AccountState } from "../account";
 import type { Link } from "../generations";
 import { toBase64, utf8 } from "../encoding";
@@ -23,8 +23,8 @@ import { mediaTag } from "../search";
 import { Socket, type SocketFrame } from "../socket";
 import type { SignedRoster } from "../roster";
 import type { WatchState } from "../watch";
-import type { ConnectionState, CoreEvent, EmoteSet, LinkPreview, MediaKind, MessageBody, Preferences, PushSettings, ServerInfo, StorageStatus, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
-import type { IdentityState, CachedUser, GroupMeta, CachedGroup, CachedChannel, CachedSound, Mutex, TreeMember } from "./shared";
+import type { ConnectionState, ConversationPermission, CoreEvent, EmoteSet, LinkPreview, MediaKind, MessageBody, Permission, Preferences, SelfPermission, PushSettings, ServerInfo, StorageStatus, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
+import type { IdentityState, CachedUser, GroupMeta, CachedGroup, CachedChannel, CachedRole, CachedSound, Mutex, TreeMember } from "./shared";
 import type { LogStanding } from "./directory";
 import type { Standing } from "./chains";
 
@@ -190,6 +190,11 @@ export abstract class SessionBase {
   /** Whether the server has said which generation this account is at, since this session began. */
   protected accountKnown = false;
   protected channels = new Map<string, CachedChannel>();
+  /** The server's own roles, with their names and colours if they open and the owner's or an admin's device signed them. */
+  protected roles = new Map<string, CachedRole>();
+  /** Every role's ID in its place, the highest first, and what each may do, as the server says. */
+  protected roleOrder: string[] = ["owner", "admin", "member"];
+  protected rolePermissions = new Map<string, Permission[]>();
   /** Channels' and sounds' details this device signs again, by what the server listed, so it does each once. */
   protected signingAgain = new Set<string>();
   /** Channels' and sounds' details whose signer this device looked up again, as they may be an admin now. */
@@ -372,6 +377,12 @@ export abstract class SessionBase {
   protected abstract noticeVoiceEpoch(): void;
   protected abstract forgetCall(groupId: string): void;
   protected abstract applySounds(list: ApiSound[], save?: boolean): void;
+  protected abstract applyRoles(list: ApiRole[], save?: boolean): void;
+  protected abstract syncRoles(): Promise<void>;
+  protected abstract sees(userId: string, channelId: string): boolean;
+  protected abstract outranks(userId: string): boolean;
+  protected abstract selfMay(): SelfPermission[];
+  protected abstract conversationMay(group: CachedGroup): ConversationPermission[];
   protected abstract takeSignal(message: ApiMessage, body: MessageBody, from: string): void;
   abstract leaveGroup(groupId: string): Promise<void>;
 }

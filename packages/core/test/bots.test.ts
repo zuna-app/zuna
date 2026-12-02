@@ -249,9 +249,10 @@ describe("a bot's standing", () => {
   });
 
   it("goes with its owner when they're banned", async () => {
-    await alice.session.updateServerSettings({ allow_member_bots: true });
+    const member = alice.session.getRoles().find((role) => role.id === "member")!;
+    await alice.session.updateRole("member", { permissions: [...member.permissions, "bots.create"] });
     const erin = await person("erin");
-    await waitFor(() => erin.session.getInfo()?.allow_member_bots === true, "erin to hear members may make bots");
+    await waitFor(() => erin.session.getSelf().may.includes("bots.create"), "erin to hear members may make bots");
     const erins = await runBot(erin, "erins");
     const waiting = await erin.session.createBot({ username: "erins-waiting" });
     await alice.session.banUser(erin.userId);

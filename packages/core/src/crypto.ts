@@ -89,7 +89,7 @@ export const newLastingKey = (): SigningKeyPair => lastingKeyFromSeed(wasm.rando
 export const newDeviceKey = (): SigningKeyPair => wasm.signingKeygen() as SigningKeyPair;
 
 /** What a long-term key protects. Each gets a key of its own, so no two kinds of data are ever under one key. */
-export type KeyPurpose = "vault-core" | "vault-item" | "read" | "profile" | "channel" | "sound" | "author";
+export type KeyPurpose = "vault-core" | "vault-item" | "read" | "profile" | "channel" | "sound" | "role" | "author";
 
 const SUBKEY_LABELS: Record<KeyPurpose, Uint8Array> = {
   "vault-core": utf8("zuna/subkey/v1|vault-core"),
@@ -98,6 +98,7 @@ const SUBKEY_LABELS: Record<KeyPurpose, Uint8Array> = {
   profile: utf8("zuna/subkey/v1|profile"),
   channel: utf8("zuna/subkey/v1|channel"),
   sound: utf8("zuna/subkey/v1|sound"),
+  role: utf8("zuna/subkey/v1|role"),
   author: utf8("zuna/subkey/v1|author"),
 };
 const subkeyCache = new WeakMap<Uint8Array, Partial<Record<KeyPurpose, Uint8Array>>>();
@@ -395,7 +396,7 @@ function unpad(data: Uint8Array): Uint8Array {
   return data.subarray(4, 4 + length);
 }
 
-export type ContentKind = "message" | "reaction" | "meta" | "read" | "typing" | "deletion" | "pin" | "channel" | "sound" | "play" | "watch";
+export type ContentKind = "message" | "reaction" | "meta" | "read" | "typing" | "deletion" | "pin" | "channel" | "sound" | "role" | "play" | "watch";
 
 const contentAad = (kind: ContentKind, groupId: string, itemId: string, epoch: number) =>
   concat(label(`zuna/${kind}/v1|${groupId}|${itemId}|`), u64Bytes(epoch));
@@ -621,7 +622,7 @@ export function openHistoryGrant(hpkeSecret: Uint8Array, groupId: string, recipi
 // --- Group details ---
 
 /** What signed details are of: a group, a channel or a sound. Each has a label of its own, so one can't be taken for another. */
-export type DetailsKind = "group" | "channel" | "sound";
+export type DetailsKind = "group" | "channel" | "sound" | "role";
 
 const detailsSignatureInput = (kind: DetailsKind, id: string, version: number, signer: Signer, details: string) =>
   concat(label(`zuna/${kind}-details-sig/v1|${id}|${version}|${signer.userId}|${signer.deviceId}|`), wasm.sha256(utf8(details)));

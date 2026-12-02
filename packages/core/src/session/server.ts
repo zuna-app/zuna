@@ -2,20 +2,140 @@ import { t } from "../i18n";
 // ServerSession, in part (see base.ts): what everyone on the server shares: the soundboard, the emotes, and its administration.
 
 import * as wasm from "@zuna/crypto";
-import type { ApiBot, ApiMessage, ApiSound, FileShare } from "../api";
+import type { ApiBot, ApiMessage, ApiRole, ApiSound, FileShare } from "../api";
 import { botProofInput, botSetupLink, inviteLink, ownerKeyHash } from "../account";
 import { checkEnvelope, frameSigned, lastingKeyFromSeed, randomId, readSigned, sealEnvelope } from "../crypto";
 import { equalBytes, fromBase64, toBase64, toBase64Url } from "../encoding";
 import { decodeFrameData } from "../socket";
 import type { PinnedHead } from "../transparency";
 import { openSoundDetails, sealSoundDetails } from "../soundboard";
+import { openRoleDetails, sealRoleDetails } from "../roles";
+import { builtinRole, manages, parsePermissions, PERMISSIONS } from "../permissions";
 import { prepareSound, readWav } from "../sounds";
-import { parseEmoteRef, parsePlay, parseSoundDetails } from "../validate";
-import type { AvatarRef, BanView, BotAdd, BotView, Emote, EmoteRef, EmoteSet, Invite, MessageBody, MessageSignal, SoundView, StorageStatus } from "../types";
-import { BOT_SETUPS, PLAY_FRESH_MS, type BotSetups, type CachedSound } from "./shared";
+import { parseEmoteRef, parsePlay, parseRoleDetails, parseSoundDetails, type RoleDetails } from "../validate";
+import type { AvatarRef, BanView, BotAdd, BotView, ChannelOverride, Emote, EmoteRef, EmoteSet, Invite, MessageBody, MessageSignal, Permission, Role, RoleView, SoundView, StorageStatus } from "../types";
+import { BOT_SETUPS, PLAY_FRESH_MS, type BotSetups, type CachedRole, type CachedSound } from "./shared";
 import { SessionChannels } from "./channels";
 
 export abstract class SessionServer extends SessionChannels {
+  // --- Roles ---
+
+  /**
+   * Takes on the roles the server lists, in its order, believing only the names and colours of its
+   * own that a device of its owner or an admin signed. The built-in ones keep their places whatever
+   * it says: the owner, Admin, the server's own, then Member.
+   */
+  protected applyRoles(list: ApiRole[], save = true): void {
+    const own = list.filter((role) => !builtinRole(role.id));
+    this.roleOrder = ["owner", "admin", ...own.map((role) => role.id), "member"];
+    this.rolePermissions = new Map(list.map((role) => [role.id, parsePermissions(role.permissions) ?? []]));
+    const versions = this.getKv<Record<string, number>>("role_versions") ?? {};
+    const taken = this.getKv<Record<string, string>>("role_taken") ?? {};
+    const reread = () => this.applyRoles(this.listedRoles());
+    const sealed = own.map((role) => ({ ...role, details: role.details ?? "" }));
+    const next: Map<string, CachedRole> = this.takeSignedDetails("role", sealed, this.roles, versions, taken, openRoleDetails, parseRoleDetails, reread);
+    this.roles = next;
+    if (!save) return;
+    this.setKv("roles", list);
+    this.setKv("role_versions", versions);
+    this.setKv("role_taken", taken);
+    // What everyone may do, and whose role is above whose, may all have changed with them.
+    this.emit({ type: "roles", serverId: this.serverId });
+    this.emit({ type: "users", serverId: this.serverId });
+    if (this.channelsOn) {
+      this.applyChannels([...this.channels.values()].map((channel) => channel.api));
+      void this.joinChannels();
+    }
+    this.emitConversations();
+    this.signSharedAgain("role", next.values(), (id) => this.roles.get(id), reread, (id) => this.updateRole(id, {}));
+  }
+
+  /** The roles as the server last listed them, in its order. */
+  protected listedRoles(): ApiRole[] {
+    return this.roleOrder.map((id) => ({ id, details: this.roles.get(id)?.api.details, permissions: this.rolePermissions.get(id) ?? [] }));
+  }
+
+  protected async syncRoles(): Promise<void> {
+    this.applyRoles(await this.api.roles());
+  }
+
+  /** The server's roles in their order, with what each may do. One of its own whose name couldn't be read or checked is shown without it. */
+  getRoles(): RoleView[] {
+    return this.roleOrder.map((id, position) => {
+      const builtin = builtinRole(id);
+      const details = this.roles.get(id)?.details ?? null;
+      return {
+        id,
+        builtin,
+        name: builtin === "owner" ? t("roles.owner") : builtin === "admin" ? t("roles.admin") : builtin === "member" ? t("roles.member") : (details?.name ?? ""),
+        colour: details?.colour ?? 0,
+        position,
+        permissions: [...this.mayOfRole(id)],
+        unreadable: !builtin && !details,
+      };
+    });
+  }
+
+  /** What a role may do on the whole server and as it stands in channels: everything for the owner and Admin. */
+  private mayOfRole(role: Role): Permission[] {
+    return manages(role) ? [...PERMISSIONS] : (this.rolePermissions.get(role) ?? []);
+  }
+
+  /** Makes a role of the server's own, for the owner or an admin. It goes under the server's own, just above Member. */
+  async createRole(input: { name: string; colour?: number; permissions: Permission[] }): Promise<string> {
+    const details = parseRoleDetails({ name: input.name, colour: input.colour ?? 0 });
+    if (!details) throw new Error(t("errors.aRoleNeedsAName"));
+    const permissions = parsePermissions(input.permissions);
+    if (!permissions) throw new Error(t("errors.thatRoleIsntValid"));
+    const id = randomId();
+    await this.api.createRole(id, this.sealRole(id, details, 1), permissions);
+    await this.syncRoles();
+    return id;
+  }
+
+  /** Changes a role's name, colour or what it may do, for the owner or an admin. Member has no name or colour of its own, and the owner's and Admin can't be changed. */
+  async updateRole(id: Role, changes: { name?: string; colour?: number; permissions?: Permission[] }): Promise<void> {
+    if (manages(id)) throw new Error(t("errors.thatRoleCantBeChanged"));
+    const { permissions, ...text } = changes;
+    const parsed = permissions === undefined ? undefined : parsePermissions(permissions);
+    if (parsed === null) throw new Error(t("errors.thatRoleIsntValid"));
+    let sealed: Uint8Array | undefined;
+    if (id !== "member" && (text.name !== undefined || text.colour !== undefined || permissions === undefined)) {
+      const role = this.roles.get(id);
+      if (!role) throw new Error(t("errors.thatRoleIsntValid"));
+      const details = parseRoleDetails({ ...role.details, ...text });
+      if (!details) throw new Error(t("errors.aRoleNeedsAName"));
+      sealed = this.sealRole(id, details, role.version + 1);
+    }
+    await this.api.updateRole(id, { details: sealed, permissions: parsed ?? undefined });
+    await this.syncRoles();
+  }
+
+  private sealRole(id: Role, details: RoleDetails, version: number): Uint8Array {
+    return sealRoleDetails(this.account.core.communityKey, id, details, version, this.signer, this.account.deviceSecret);
+  }
+
+  /** Puts the server's own roles in this order, the first highest, for the owner or an admin. */
+  async orderRoles(ids: Role[]): Promise<void> {
+    await this.api.orderRoles(ids.filter((id) => !builtinRole(id)));
+    await this.syncRoles();
+  }
+
+  /** Deletes one of the server's own roles, for the owner or an admin. Whoever held it becomes a member. */
+  async deleteRole(id: Role): Promise<void> {
+    await this.api.deleteRole(id);
+    await this.syncRoles();
+  }
+
+  /**
+   * Says what a channel allows and refuses each role there, beyond the role's own permissions, for
+   * the owner or an admin. A role left out is as its own permissions have it there.
+   */
+  async setChannelPermissions(channelId: string, permissions: Record<Role, ChannelOverride>): Promise<void> {
+    await this.api.setChannelPermissions(channelId, permissions);
+    if (this.channelsOn) this.applyChannels((await this.api.channels()).channels);
+  }
+
   // --- Soundboard ---
 
   /** Takes on what the server lists, believing only the details a device that may sign them signed. */
@@ -24,7 +144,7 @@ export abstract class SessionServer extends SessionChannels {
     // Before this device kept what it took, it took what it held.
     const taken = this.getKv<Record<string, string>>("sound_taken") ?? Object.fromEntries((this.getKv<ApiSound[]>("sounds") ?? []).map((sound) => [sound.id, sound.details]));
     const reread = () => this.applySounds([...this.sounds.values()].map((sound) => sound.api));
-    const next: Map<string, CachedSound> = this.takeSignedDetails(list, this.sounds, versions, taken, openSoundDetails, parseSoundDetails, reread);
+    const next: Map<string, CachedSound> = this.takeSignedDetails("sound", list, this.sounds, versions, taken, openSoundDetails, parseSoundDetails, reread);
     this.sounds = next;
     if (!save) return;
     this.setKv("sounds", list);
@@ -34,8 +154,9 @@ export abstract class SessionServer extends SessionChannels {
     this.signSharedAgain("sound", next.values(), (id) => this.sounds.get(id), reread, (id) => this.updateSound(id, {}));
   }
 
-  /** Someone's devices or standing changed, so whoever signed each channel's and sound's details is judged again. */
+  /** Someone's devices, role or standing changed, so whoever signed each role's, channel's and sound's details is judged again. */
   protected judgeSharedSigners(): void {
+    this.applyRoles(this.listedRoles(), false);
     if (this.channelsOn) this.applyChannels([...this.channels.values()].map((channel) => channel.api));
     if (this.channelsOn || this.callsOn) this.applySounds([...this.sounds.values()].map((sound) => sound.api));
   }
@@ -217,7 +338,8 @@ export abstract class SessionServer extends SessionChannels {
     return this.api.setEmoteSet(set);
   }
 
-  setServerRole(userId: string, role: "admin" | "member"): Promise<unknown> {
+  /** Gives someone a role, for the owner or an admin, from a role above theirs. Only the owner gives or takes Admin. */
+  setServerRole(userId: string, role: Role): Promise<unknown> {
     return this.api.setRole(userId, role);
   }
 

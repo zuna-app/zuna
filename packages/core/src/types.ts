@@ -1,7 +1,87 @@
 // Shapes shared between the client core and the UI.
 
-export type Role = "owner" | "admin" | "member";
+/** A role's ID: one of the built-in roles', or one a server's admins made. */
+export type Role = string;
+/** The roles every server has: its owner, Admin, which may do everything, and Member, which everyone else holds. */
+export type BuiltinRole = "owner" | "admin" | "member";
 export type GroupRole = "admin" | "member";
+
+/** What a role may do on the whole server (docs/PERMISSIONS_PLAN.md). */
+export type ServerPermission =
+  | "server.manage"
+  | "channels.manage"
+  | "sounds.manage"
+  | "emotes.manage"
+  | "invites.create"
+  | "invites.manage"
+  | "members.ban"
+  | "reports.view"
+  | "groups.create"
+  | "bots.create";
+
+/** What a role may do in a channel, which a channel can allow or refuse it there. */
+export type ChannelPermission =
+  | "channel.view"
+  | "messages.send"
+  | "messages.files"
+  | "messages.react"
+  | "messages.pin"
+  | "messages.moderate"
+  | "slow.exempt"
+  | "voice.join"
+  | "voice.speak"
+  | "voice.camera"
+  | "voice.screen"
+  | "voice.sounds"
+  | "voice.watch"
+  | "voice.moderate";
+
+export type Permission = ServerPermission | ChannelPermission;
+
+/**
+ * What this person may do on a server: their role's permissions, and "roles.manage" for its owner
+ * and admins, who alone manage roles, give them, set channels' permissions and manage listed bots.
+ */
+export type SelfPermission = ServerPermission | "roles.manage";
+
+/**
+ * What this person may do in a conversation. In a channel it's what their role may there. In a
+ * group, its admins may do everything, and "group.manage" is theirs alone: removing people, making
+ * admins, disappearing messages and deleting it. In a direct message, everyone writes, sends files,
+ * reacts and pins.
+ */
+export type ConversationPermission =
+  | "messages.send"
+  | "messages.files"
+  | "messages.react"
+  | "messages.pin"
+  | "messages.moderate"
+  | "slow.exempt"
+  | "group.add"
+  | "group.details"
+  | "group.manage";
+
+/** One of a server's roles, as anyone on it sees it. */
+export interface RoleView {
+  id: Role;
+  /** Which built-in role it is, or null for one of the server's own. */
+  builtin: BuiltinRole | null;
+  /** What it's called: the built-in roles' in the person's language, or empty if what the server gave couldn't be read or checked. */
+  name: string;
+  /** One of the fixed palette's colours, by number, or 0 for none. */
+  colour: number;
+  /** Its place, 0 the highest: the owner, Admin, the server's own as its admins put them, then Member. */
+  position: number;
+  permissions: Permission[];
+  /** The name and colour couldn't be read or checked, so they aren't shown. */
+  unreadable: boolean;
+}
+
+/** What a channel says of a role there: what it allows and refuses beyond the role's own permissions. */
+export interface ChannelOverride {
+  allowed: ChannelPermission[];
+  refused: ChannelPermission[];
+}
 export type GroupKind = "dm" | "group" | "channel";
 export type ChannelType = "text" | "voice";
 
@@ -12,9 +92,6 @@ export interface ServerInfo {
   claimed: boolean;
   registration: "invite" | "open";
   max_upload_mb: number;
-  allow_member_invites: boolean;
-  /** Whether everyone may make private bots. The server's admins always may, and only they make listed ones. */
-  allow_member_bots: boolean;
   /** How many bots one person may have. */
   max_bots: number;
   retention_days: number;
@@ -42,12 +119,13 @@ export interface StorageStatus {
 }
 
 /**
- * What a server's admins say about sharing a screen. Who may share, with sound, and how
- * many at once hold whatever an app does. The limits are about media the server can't see,
- * so apps keep to them themselves.
+ * What a server's admins say about sharing a screen. Whether anyone may share, with sound, and
+ * how many at once hold whatever an app does, and who may in a voice channel is their role's
+ * "voice.screen" there. The limits are about media the server can't see, so apps keep to them
+ * themselves.
  */
 export interface ScreenRules {
-  who: "everyone" | "admins" | "nobody";
+  on: boolean;
   sound: boolean;
   /** Server admins aren't held to the limits, though sharing being off still goes for them. */
   admins_exempt: boolean;
@@ -159,6 +237,11 @@ export interface UserView {
   deleted: boolean;
   trust: TrustState;
   isSelf: boolean;
+  /**
+   * Whether this person's role is below yours, so that what your role may do to people reaches
+   * them: banning, muting for everyone, disconnecting, and for the owner and admins giving a role.
+   */
+  outranked: boolean;
   /** Set for a bot, which shows a badge wherever its name does, and never as online or last seen. */
   bot: BotInfo | null;
   /** A bot's commands, which typing "/" in a chat it's in offers. Nobody else has any. */
@@ -454,8 +537,10 @@ export interface ConversationView {
   disappearAfter: number;
   /** In a channel with slow mode: how long each person waits between messages, in seconds, or 0. */
   slowMode: number;
-  /** When slow mode lets you send here again (ms), or 0 if it does now. Always 0 for the channel's admins, whom it doesn't hold back. */
+  /** When slow mode lets you send here again (ms), or 0 if it does now. Always 0 for whoever it doesn't hold back. */
   slowUntil: number;
+  /** What you may do here. */
+  may: ConversationPermission[];
 }
 
 /**
@@ -483,9 +568,13 @@ export interface ChannelView {
   sounds: boolean;
   /** For a voice channel: whether people may watch YouTube together there. */
   watch: boolean;
-  /** Whether only the server's admins see it and may be in it. Nobody else is told it's there. */
+  /** Whether Member doesn't see it, so that only roles it's for see it and may be in it. Nobody else is told it's there. */
   adminOnly: boolean;
-  /** Slow mode: how long each person waits between messages, in seconds, or 0 for off. It doesn't hold back the channel's admins. */
+  /** What it says of each role, by role. */
+  permissions: Record<Role, ChannelOverride>;
+  /** What you may do there. */
+  may: ChannelPermission[];
+  /** Slow mode: how long each person waits between messages, in seconds, or 0 for off. It doesn't hold back whoever's role is exempt there. */
   slowMode: number;
   /** The details couldn't be read or checked, so they aren't shown. */
   unreadable: boolean;
@@ -920,6 +1009,8 @@ export type CoreEvent =
   | { type: "settings"; serverId: string; info: ServerInfo }
   /** Where the server's disk stands, for its admins: null for anyone else, or before it's known. */
   | { type: "storage"; serverId: string; storage: StorageStatus | null }
+  /** The server's roles changed, or what they may do, so ask again for them. */
+  | { type: "roles"; serverId: string }
   | { type: "emotes"; serverId: string }
   /** The soundboard changed. */
   | { type: "sounds"; serverId: string }

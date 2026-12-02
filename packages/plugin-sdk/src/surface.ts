@@ -187,6 +187,12 @@ export const SESSION: Record<MethodName<ServerSession>, Rule> = {
   unbanUser: "never",
   getBans: "never",
   getStorage: "never",
+  getRoles: "never",
+  createRole: "never",
+  updateRole: "never",
+  orderRoles: "never",
+  deleteRole: "never",
+  setChannelPermissions: "never",
   getReports: "never",
   reportUser: "never",
   dismissReports: "never",
@@ -239,6 +245,7 @@ export const EVENTS: Record<CoreEvent["type"], Rule> = {
   voice_key: "never",
   activity: "never",
   storage: "never",
+  roles: "never",
   preferences: "never",
   security: "never",
   new_devices: "never",
@@ -262,7 +269,7 @@ export const TELEGRAM: Record<MethodName<TelegramSession>, "never"> = {
   createGroup: "never", createInvite: "never", deleteChoices: "never", deleteMessage: "never", deleteMessages: "never", downloadFile: "never",
   editMessage: "never", emotesIn: "never", enterCode: "never", enterPassword: "never", flushOutbox: "never", forwardMessages: "never", getCalls: "never",
   getChannels: "never", getConnectionState: "never", getConversations: "never", getDraft: "never", getEmotes: "never", getInfo: "never", getLink: "never",
-  getNewDevices: "never", getPreferences: "never", getSelf: "never", getSounds: "never", getStickerSets: "never", getStickers: "never", getStorage: "never", getUsers: "never",
+  getNewDevices: "never", getPreferences: "never", getRoles: "never", getSelf: "never", getSounds: "never", getStickerSets: "never", getStickers: "never", getStorage: "never", getUsers: "never",
   getVoiceMembers: "never", isActiveElsewhere: "never", joinByLink: "never", leaveGroup: "never", linkWithPhone: "never", linkWithQr: "never", loadAround: "never",
   loadMedia: "never", loadMessages: "never", loadNewer: "never", loadPins: "never", markChatRead: "never", markListened: "never", markMentionSeen: "never",
   markRead: "never", mediaCounts: "never", messageById: "never", mute: "never", nudge: "never", pressButton: "never", reactionsFor: "never", removeMember: "never", resendCode: "never",
@@ -278,7 +285,7 @@ export const TELEGRAM: Record<MethodName<TelegramSession>, "never"> = {
  */
 export const ARCHIVE: Record<MethodName<ArchiveSession>, "never"> = {
   downloadChunk: "never", downloadFile: "never", emotesIn: "never", getCalls: "never", getChannels: "never", getConnectionState: "never", getConversations: "never",
-  getEmotes: "never", getInfo: "never", getNewDevices: "never", getPreferences: "never", getSelf: "never", getSounds: "never", getStorage: "never", getUsers: "never", getVoiceMembers: "never",
+  getEmotes: "never", getInfo: "never", getNewDevices: "never", getPreferences: "never", getRoles: "never", getSelf: "never", getSounds: "never", getStorage: "never", getUsers: "never", getVoiceMembers: "never",
   loadAround: "never", loadMedia: "never", loadMessages: "never", loadNewer: "never", loadPins: "never", mediaCounts: "never", messageById: "never", search: "never",
   searchCoverage: "never", serverUrl: "never", unreadMentions: "never",
 };

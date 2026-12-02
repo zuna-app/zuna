@@ -48,7 +48,8 @@ export class ApiError extends Error {
 export interface ApiUser {
   id: string;
   username: string;
-  role: "owner" | "admin" | "member";
+  /** A role's ID. */
+  role: string;
   identity_key: string;
   key_generation: number;
   hpke_key: string;
@@ -345,8 +346,8 @@ export interface ApiChannel {
   sounds: boolean;
   /** Whether people may watch YouTube together there. */
   watch: boolean;
-  /** Whether only the server's admins see it and may be in it. */
-  admin_only: boolean;
+  /** What it says of each role, by role: what it allows and refuses there, by name. */
+  permissions?: Record<string, { allowed: string[]; refused: string[] }>;
   /** Slow mode: how long each person waits between messages, in seconds, or 0. */
   slow_mode: number;
   details: string;
@@ -756,7 +757,7 @@ export class Api {
   // Accounts
   prelogin = (username: string) => this.request<ApiKdf>("POST", "/api/auth/prelogin", { username });
   register = (body: Record<string, unknown>) =>
-    this.request<{ user_id: string; token: string; role: "owner" | "admin" | "member" }>("POST", "/api/auth/register", body);
+    this.request<{ user_id: string; token: string; role: string }>("POST", "/api/auth/register", body);
   login = (username: string, authKey: Uint8Array) =>
     this.request<LoginResponse>("POST", "/api/auth/login", { username, auth_key: authKey });
   recover = (username: string, recoveryAuthKey: Uint8Array) =>
@@ -1042,17 +1043,37 @@ export class Api {
   updateIcon = (image: Uint8Array | Blob) => this.request("PUT", "/api/admin/icon", undefined, image);
   setEmoteSet = (set: string) =>
     this.request<{ set_id: string; set_name: string; count: number }>("PUT", "/api/admin/emote-set", { set });
-  setRole = (userId: string, role: "admin" | "member") => this.request("PUT", at`/api/admin/users/${userId}/role`, { role });
+  setRole = (userId: string, role: string) => this.request("PUT", at`/api/admin/users/${userId}/role`, { role });
   ban = (userId: string) => this.request("POST", at`/api/admin/users/${userId}/ban`, {});
   unban = (userId: string) => this.request("POST", at`/api/admin/users/${userId}/unban`, {});
   bans = () => this.request<{ bans: ApiBan[] }>("GET", "/api/admin/bans");
   storage = () => this.request<StorageStatus>("GET", "/api/admin/storage");
+
+  // Roles, which everyone sees, and the owner and admins alone manage
+  roles = async () => (await this.request<{ roles: ApiRole[] }>("GET", "/api/roles")).roles;
+  createRole = (id: string, details: Uint8Array, permissions: string[]) => this.request("POST", "/api/roles", { id, details: toBase64(details), permissions });
+  updateRole = (id: string, changes: { details?: Uint8Array; permissions?: string[] }) =>
+    this.request("PATCH", at`/api/roles/${id}`, { details: changes.details ? toBase64(changes.details) : undefined, permissions: changes.permissions });
+  orderRoles = (ids: string[]) => this.request("PUT", "/api/roles/order", { ids });
+  deleteRole = (id: string) => this.request("DELETE", at`/api/roles/${id}`);
+  setChannelPermissions = (id: string, permissions: Record<string, { allowed: string[]; refused: string[] }>) =>
+    this.request("PUT", at`/api/channels/${id}/permissions`, { permissions });
+  /** The rules log after a place, but what's about channels this person doesn't see, and where to go on from. */
+  rules = (after: number) => this.request<{ entries: unknown[]; head: number }>("GET", `/api/rules?after=${after}`);
+  channelRules = (id: string) => this.request<{ entries: unknown[] }>("GET", at`/api/channels/${id}/rules`);
+}
+
+/** One of a server's roles, as it lists them, in their order: its own's name and colour sealed. */
+export interface ApiRole {
+  id: string;
+  details?: string;
+  permissions: string[];
 }
 
 export interface LoginResponse {
   user_id: string;
   username: string;
-  role: "owner" | "admin" | "member";
+  role: string;
   token: string;
   vault_core: string;
   generation: number;

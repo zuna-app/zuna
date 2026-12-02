@@ -8,6 +8,7 @@ import { fromBase64, toBase64 } from "../encoding";
 import type { TdObject } from "./engine";
 import { toMarkup, type TdEntity } from "./markup";
 import { t } from "../i18n";
+import { EVERYONE_IN_A_CHAT } from "../permissions";
 
 // --- Checks ---
 
@@ -393,6 +394,8 @@ export function userView(user: TdObject, selfId: number | null, now = Date.now()
     deleted: kindOf(user.type) === "userTypeDeleted",
     trust: "unverified",
     isSelf: id === selfId,
+    // Who may do what in a chat is Telegram's to say, and to hold.
+    outranked: false,
     bot: bot ? { ownerId: "", listed: true, add: "owner" } : null,
     commands: [],
     firstName: str(user.first_name, MAX_NAME).trim() || undefined,
@@ -415,6 +418,7 @@ export function chatSenderView(chatId: number, title: string): UserView {
     deleted: false,
     trust: "unverified",
     isSelf: false,
+    outranked: false,
     bot: null,
     commands: [],
   };
@@ -526,6 +530,8 @@ export function conversationView(chat: TdObject, context: ChatContext): Conversa
     disappearAfter: int(chat.message_auto_delete_time, 0, 2 ** 31, 0),
     slowMode: 0,
     slowUntil: 0,
+    // Telegram holds its own rules: the app offers everything, and a refusal comes back from it.
+    may: [...EVERYONE_IN_A_CHAT],
   };
 }
 

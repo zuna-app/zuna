@@ -706,9 +706,12 @@ export abstract class SessionChanges extends SessionJoining {
 
   protected async removeStaleLeaves(groupId: string): Promise<void> {
     if ((await this.staleLeaves(groupId)).length === 0) return;
-    // What's known about the roster may be behind, so ask before removing anyone, and about an admin-only
-    // channel too, which may have been opened to everyone since.
-    if (this.channels.get(groupId)?.api.admin_only) this.applyChannels((await this.api.channels()).channels);
+    // What's known about the roster may be behind, so ask before removing anyone, and about a channel's
+    // roles too, which may let more people see it since.
+    if (this.channels.has(groupId)) {
+      this.applyChannels((await this.api.channels()).channels);
+      await this.syncRoles();
+    }
     this.applyGroup(await this.api.group(groupId));
     if ((await this.staleLeaves(groupId)).length === 0) return;
     await this.commitWithRetry(groupId, async () => ({

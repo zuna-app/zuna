@@ -420,6 +420,25 @@ export interface SoundDetails {
   file: { fileId: string; key: string; prefix: string; chunks: number };
 }
 
+/** A role's name and colour, which only the server's members can read. */
+export interface RoleDetails {
+  name: string;
+  /** One of the fixed palette's colours, by number, or 0 for none. */
+  colour: number;
+}
+
+/** How many colours a role can be, numbered from 1, each drawn readable in every app's theme. */
+export const ROLE_COLOURS = 12;
+const MAX_ROLE_NAME = 32;
+
+export function parseRoleDetails(value: unknown): RoleDetails | null {
+  if (!isObject(value) || !isString(value.name, MAX_ROLE_NAME * 4)) return null;
+  const name = plainName(value.name).trim();
+  const colour = absent(value.colour) ? 0 : value.colour;
+  if (!name || [...name].length > MAX_ROLE_NAME || typeof colour !== "number" || !Number.isInteger(colour) || colour < 0 || colour > ROLE_COLOURS) return null;
+  return { name, colour };
+}
+
 const MAX_SOUND_NAME = 32;
 const MAX_SOUND_EMOJI = 32;
 const MAX_SOUND_MS = 5_000;

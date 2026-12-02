@@ -11,12 +11,14 @@ import type {
   ConnectionState,
   ConversationView,
   CoreEvent,
-  GroupMemberView,
   EmoteSet,
+  GroupMemberView,
   MessageBody,
   MessageView,
   Preferences,
+  RoleView,
   SearchResult,
+  SelfPermission,
   ServerInfo,
   TelegramCallView,
   TelegramLink,
@@ -1301,8 +1303,6 @@ export class TelegramSession {
       claimed: true,
       registration: "invite",
       max_upload_mb: 0,
-      allow_member_invites: false,
-      allow_member_bots: false,
       max_bots: 0,
       retention_days: 0,
       emote_set_id: "",
@@ -1311,9 +1311,14 @@ export class TelegramSession {
     };
   }
 
-  getSelf(): { userId: string; username: string; role: "member"; deviceId: string } {
+  getSelf(): { userId: string; username: string; role: "member"; deviceId: string; may: SelfPermission[] } {
     const me = this.selfId ? this.users.get(this.selfId) : undefined;
-    return { userId: this.selfId ? String(this.selfId) : "", username: me ? str((me.usernames as TdObject | undefined)?.editable_username, 64) : "", role: "member", deviceId: "" };
+    return { userId: this.selfId ? String(this.selfId) : "", username: me ? str((me.usernames as TdObject | undefined)?.editable_username, 64) : "", role: "member", deviceId: "", may: [] };
+  }
+
+  /** Telegram has no roles of Zuna's. */
+  getRoles(): RoleView[] {
+    return [];
   }
 
   serverUrl(): string {

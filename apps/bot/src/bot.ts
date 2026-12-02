@@ -524,10 +524,19 @@ export class Bot {
     return this.message(edited);
   }
 
+  /** Whether someone is a chat's administrator: a group's roster's admins, and in a channel the server's owner and admins. */
+  private isAdministrator(chat: Chat, userId: string): boolean {
+    if (chat.kind === "channel") {
+      const role = this.userList().get(userId)?.role;
+      return role === "owner" || role === "admin";
+    }
+    return chat.members.find((member) => member.userId === userId)?.role === "admin";
+  }
+
   private member(chat: Chat, userId: string): Json {
     const found = chat.kind === "dm" ? null : chat.members.find((member) => member.userId === userId);
     const listed = chat.kind === "dm" ? userId === chat.peerId || userId === this.session.getSelf().userId : !!found;
-    const admin = found?.role === "admin";
+    const admin = !!found && this.isAdministrator(chat, userId);
     if (!listed) return { user: this.user(userId), status: "left" };
     if (!admin) return { user: this.user(userId), status: "member" };
     return { user: this.user(userId), status: "administrator", can_be_edited: false, is_anonymous: false, can_manage_chat: true, can_delete_messages: true, can_restrict_members: true, can_invite_users: true, can_pin_messages: true, can_change_info: true, can_promote_members: true, can_manage_video_chats: false, can_post_stories: false, can_edit_stories: false, can_delete_stories: false };
@@ -628,7 +637,7 @@ export class Bot {
       }
       case "getchatadministrators": {
         const chat = this.chatFor(params);
-        return chat.members.filter((member) => member.role === "admin").map((member) => this.member(chat, member.userId));
+        return chat.members.filter((member) => this.isAdministrator(chat, member.userId)).map((member) => this.member(chat, member.userId));
       }
       case "getchatmembercount":
       case "getchatmemberscount": {

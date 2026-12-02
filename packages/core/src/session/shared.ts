@@ -2,12 +2,12 @@ import { mark, t } from "../i18n";
 // What every part of ServerSession shares: its timings and limits, the shapes of what it
 // keeps, and helpers that need nothing of it.
 
-import { ApiError, decode, type ApiChannel, type ApiLink, type ApiMessage, type ApiReactionChange, type ApiSound, type TokenSize } from "../api";
+import { ApiError, decode, type ApiChannel, type ApiLink, type ApiMessage, type ApiReactionChange, type ApiRole, type ApiSound, type TokenSize } from "../api";
 import { coreToJson, type Signer } from "../crypto";
 import { planToJson, type SignedLink } from "../generations";
 import { utf8 } from "../encoding";
 import { manifestParts, type TrustManifest } from "../manifest";
-import { MAX_TEXT_LENGTH, parseMessageBody, parseReaction, parseSystemEvent, type ChannelDetails, type GroupDetails, type SoundDetails } from "../validate";
+import { MAX_TEXT_LENGTH, parseMessageBody, parseReaction, parseSystemEvent, type ChannelDetails, type GroupDetails, type RoleDetails, type SoundDetails } from "../validate";
 import type { BotInfo, EmoteRef, GroupMemberView, MessageBody, MessageStatus, Profile, ReactionView, Role, SystemEvent, TrustState } from "../types";
 
 export const CHUNK_SIZE = 1 << 20;
@@ -270,8 +270,13 @@ export interface CachedShared<A, D> {
   signer: Signer | null;
 }
 
+/** What everyone on a server shares, each signed by a device whose person may: a channel's details, a sound's, a role's. */
+export type SharedKind = "channel" | "sound" | "role";
+
 export type CachedChannel = CachedShared<ApiChannel, ChannelDetails>;
 export type CachedSound = CachedShared<ApiSound, SoundDetails>;
+/** One of the server's own roles, with its name and colour if they open and the owner's or an admin's device signed them. */
+export type CachedRole = CachedShared<ApiRole & { details: string }, RoleDetails>;
 
 /** One leaf of a group's MLS tree, and whether it really is the device it says. */
 export interface TreeMember {

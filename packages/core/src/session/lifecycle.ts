@@ -249,6 +249,11 @@ export abstract class SessionLifecycle extends SessionServer {
       }
     }
     await eachLimited(behind, SYNC_CONCURRENCY, (id) => this.syncGroup(id));
+    // Roles first, as what everyone may do in a channel, and who may sign what everyone shares, is by them.
+    await this.syncRoles().catch((error) => {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      console.warn("[zuna] catching up on roles", error);
+    });
     // Channels, calls and the soundboard don't wait on one another. None of them is any
     // reason to miss messages, and emotes are cosmetic.
     const optional = await Promise.allSettled([
@@ -374,8 +379,12 @@ export abstract class SessionLifecycle extends SessionServer {
         const before = this.keysOf(user.id);
         const roleBefore = this.getSelf().role;
         this.applyUser(user);
-        // Only admins are told where the disk stands, so someone made one asks, and someone who's no longer one forgets.
-        if (user.id === this.account.userId && this.getSelf().role !== roleBefore) void this.syncStorage().catch((error) => console.warn("[zuna] the disk", error));
+        if (user.id === this.account.userId && this.getSelf().role !== roleBefore) {
+          // Only admins are told where the disk stands, so someone made one asks, and someone who's no longer one forgets.
+          void this.syncStorage().catch((error) => console.warn("[zuna] the disk", error));
+          // What they may do in each channel is by their role.
+          this.emit({ type: "channels", serverId: this.serverId });
+        }
         void this.checkBotProofs()
           .then(() => this.saveTrust())
           .catch(() => undefined);
@@ -409,6 +418,9 @@ export abstract class SessionLifecycle extends SessionServer {
         break;
       case "sounds":
         void this.syncSounds().catch((error) => console.warn("[zuna] soundboard", error));
+        break;
+      case "roles":
+        void this.syncRoles().catch((error) => console.warn("[zuna] roles", error));
         break;
       case "sound":
         this.onSoundFrame(data);

@@ -31,7 +31,7 @@ import {
   readStoredBody,
   expiryOf,
 } from "./shared";
-import { SessionChanges } from "./changes";
+import { SessionRoles } from "./roles";
 
 /** A message kept out of every chat (`withhold`), as it came, with whom it named if anyone. */
 interface Withheld {
@@ -54,7 +54,7 @@ interface Arrived {
   laterEdit: MessageRow | null;
 }
 
-export abstract class SessionIngest extends SessionChanges {
+export abstract class SessionIngest extends SessionRoles {
   // --- Ingesting messages ---
 
   protected messageRow(groupId: string, id: string): MessageRow | undefined {
@@ -146,7 +146,7 @@ export abstract class SessionIngest extends SessionChanges {
    */
   protected clearJunkReactions(groupId: string, messageId: string, ids: string[]): void {
     const group = this.groups.get(groupId);
-    if (ids.length === 0 || !group || group.kind === "dm" || group.removedAt || !this.isGroupAdmin(group, this.account.userId)) return;
+    if (ids.length === 0 || !group || group.kind === "dm" || group.removedAt || !this.moderates(group, this.account.userId)) return;
     for (const id of ids) {
       const ref = `${groupId}/${messageId}/${id}`;
       if (this.clearedReactions.has(ref)) continue;
@@ -277,13 +277,13 @@ export abstract class SessionIngest extends SessionChanges {
    * than the channel allows, less a margin for the network, by the server's times, which every
    * app sees alike. An honest app never sends one, as it holds its own person, so only a changed
    * app's extra messages are hidden, and tokens bound how many there can be. One whose author's
-   * last this device doesn't hold shows: nobody is judged on what isn't there. Admins aren't held to it.
+   * last this device doesn't hold shows: nobody is judged on what isn't there. Whoever's role is exempt there isn't held to it.
    */
   protected cameTooSoon(message: ApiMessage, author: string): boolean {
     const group = this.groups.get(message.group_id);
     if (group?.kind !== "channel") return false;
     const slowMode = slowModeOf(this.channels.get(group.id)?.api);
-    if (slowMode === 0 || group.members.some((member) => member.userId === author && member.role === "admin")) return false;
+    if (slowMode === 0 || this.slowExempt(group, author)) return false;
     const before = this.db.get<{ created_at: number }>(
       "SELECT created_at FROM messages WHERE group_id = ? AND sender_user = ? AND seq IS NOT NULL AND seq < ? AND status = 'sent' ORDER BY seq DESC LIMIT 1",
       [group.id, author, message.seq],
@@ -766,8 +766,9 @@ export abstract class SessionIngest extends SessionChanges {
   }
 
   /**
-   * Whether a deletion is what its author, or in a group one of its admins, asked
-   * for: their device signed it, under an epoch from before that device left.
+   * Whether a deletion is what its author, or in a group one of its admins, or in a channel
+   * whoever's role may moderate there, asked for: their device signed it, under an epoch from
+   * before that device left.
    * Its author is whoever signed the copy this device holds.
    */
   protected deletionProven(message: ApiMessage, existing: MessageRow): boolean {
@@ -775,7 +776,7 @@ export abstract class SessionIngest extends SessionChanges {
     if (!signed) return false;
     if (existing.sender_user && signed.by === existing.sender_user) return true;
     const group = this.groups.get(message.group_id);
-    return !!group && group.kind !== "dm" && this.isGroupAdmin(group, signed.by);
+    return !!group && this.moderates(group, signed.by);
   }
 
   /** A copy kept after a deletion nobody proved goes once that's long enough ago, and so does what nobody signed. */

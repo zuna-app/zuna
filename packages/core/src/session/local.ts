@@ -1,14 +1,14 @@
 // ServerSession, in part (see base.ts): sealing what's kept on this device, the locks MLS work runs under, and what's known of each user.
 
 import * as wasm from "@zuna/crypto";
-import { decode, type Api, type ApiChannel, type ApiSound, type ApiUser } from "../api";
+import { decode, type Api, type ApiChannel, type ApiRole, type ApiSound, type ApiUser } from "../api";
 import { openProfile, openProfileAtGeneration, parseCertificate, type Signer } from "../crypto";
 import { equalBytes, fromBase64, fromUtf8, toBase64, utf8 } from "../encoding";
 import type { TrustManifest } from "../manifest";
 import { parseProfile } from "../validate";
 import { presenceTiming } from "../presence";
 import type { Link } from "../generations";
-import type { EmoteSet, Preferences, Profile, PushSettings, Role, ServerInfo, TrustState, UserView } from "../types";
+import type { EmoteSet, Preferences, Profile, PushSettings, Role, SelfPermission, ServerInfo, TrustState, UserView } from "../types";
 import { DB_LABEL, ROTATION_INTENT, type CachedDevice, type RotationIntent, type CachedUser, type CachedGroup, emptyProfile, deletedProfile } from "./shared";
 import { SessionBase } from "./base";
 import { t } from "../i18n";
@@ -120,6 +120,8 @@ export abstract class SessionLocal extends SessionBase {
     this.emoteSet = this.getKv<EmoteSet>("emotes") ?? this.emoteSet;
     const names = this.getKv<Record<string, string>>("device_names") ?? {};
     for (const [id, name] of Object.entries(names)) this.deviceNames.set(id, name);
+    // Roles first, as who may sign a channel's or a sound's details is by them.
+    this.applyRoles(this.getKv<ApiRole[]>("roles") ?? [], false);
     if (this.channelsOn) this.applyChannels(this.getKv<ApiChannel[]>("channels") ?? [], false);
     if (this.channelsOn || this.callsOn) this.applySounds(this.getKv<ApiSound[]>("sounds") ?? [], false);
   }
@@ -511,6 +513,7 @@ export abstract class SessionLocal extends SessionBase {
       deleted: user.deleted,
       trust: user.trust,
       isSelf: user.id === this.account.userId,
+      outranked: this.outranks(user.id),
       bot: user.bot ?? null,
       commands: user.bot ? (user.profile.commands ?? []) : [],
     };
@@ -520,12 +523,14 @@ export abstract class SessionLocal extends SessionBase {
     return [...this.users.values()].map((user) => this.toUserView(user));
   }
 
-  getSelf(): { userId: string; username: string; role: Role; deviceId: string } {
+  /** Who this person is here, and what they may do on the server, which no app works out for itself. */
+  getSelf(): { userId: string; username: string; role: Role; deviceId: string; may: SelfPermission[] } {
     return {
       userId: this.account.userId,
       username: this.account.username,
       role: this.users.get(this.account.userId)?.role ?? this.account.role,
       deviceId: this.account.deviceId,
+      may: this.selfMay(),
     };
   }
 

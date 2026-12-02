@@ -7,11 +7,12 @@ import { readFounding } from "../roster";
 import { checkEnvelope, frameSigned, randomId, readSigned, sealEnvelope, sealHistoryGrant, type SignedGroupDetails, type Signer } from "../crypto";
 import { equalBytes, toBase64, u64Bytes, utf8 } from "../encoding";
 import { VOICE_LABEL, voiceIdentity } from "../voice";
+import { manages } from "../permissions";
 import { parseChannelDetails, parseWatch } from "../validate";
 import { decodeFrameData } from "../socket";
 import { readYouTubeLink, sameWatch, WATCH_RATES, watchBeats, watchPosition, type WatchSignal, type WatchState, type WatchVideo } from "../watch";
 import type { CallView, ChannelType, ChannelView, ScreenAccess, VoiceAccess, VoiceMember, VoiceUpdate, WatchView } from "../types";
-import { GRANT_JITTER_MS, HISTORY_ASK_AGAIN_MS, SIGN_AGAIN_JITTER_MS, voiceTiming, WATCH_ANSWERERS, WATCH_ANSWER_STEP_MS, WATCH_CORRECT_EVERY_MS, WATCH_DETAILS_WAIT_MS, WATCH_FRESH_MS, type CachedChannel, type CachedShared, slowModeOf } from "./shared";
+import { GRANT_JITTER_MS, HISTORY_ASK_AGAIN_MS, SIGN_AGAIN_JITTER_MS, voiceTiming, WATCH_ANSWERERS, WATCH_ANSWER_STEP_MS, WATCH_CORRECT_EVERY_MS, WATCH_DETAILS_WAIT_MS, WATCH_FRESH_MS, type CachedChannel, type CachedShared, type SharedKind, slowModeOf } from "./shared";
 import { SessionManagement } from "./management";
 
 export abstract class SessionChannels extends SessionManagement {
@@ -23,15 +24,18 @@ export abstract class SessionChannels extends SessionManagement {
   }
 
   /**
-   * Whether a device may sign what everyone on the server shares, a channel's details or a sound's:
-   * one that still stands, of one of the server's admins. A removed one, which whoever has it holds
-   * the community key on, signs nothing new. Who's an admin is the server's word, as it is everywhere
-   * on a server, so a server that wanted to could make someone one, which everyone would see.
+   * Whether a device may sign what everyone on the server shares: one that still stands, of someone
+   * whose role may manage channels for a channel's details, sounds for a sound's, and of the owner
+   * or an admin for a role's. A removed one, which whoever has it holds the community key on, signs
+   * nothing new. Who holds which role, and what it may do, is the server's word, as it is everywhere
+   * on a server, so a server that wanted to could give someone one, which everyone would see.
    */
-  protected maySignShared(signer: Signer): boolean {
+  protected maySignShared(signer: Signer, kind: SharedKind): boolean {
     const user = this.users.get(signer.userId);
     const device = user?.devices.get(signer.deviceId);
-    return !!user && !!device && !device.revoked && !user.banned && !user.deleted && !user.bot && (user.role === "owner" || user.role === "admin");
+    if (!user || !device || device.revoked || user.banned || user.deleted || user.bot) return false;
+    if (kind === "role") return manages(user.role);
+    return this.mayIn(user.id).has(kind === "channel" ? "channels.manage" : "sounds.manage");
   }
 
   /**
@@ -40,9 +44,10 @@ export abstract class SessionChannels extends SessionManagement {
    * held. Details this device took once (`taken`, the sealed copy) stand, as what was checked then,
    * though whoever signed them may have been removed since. `versions` and `taken` are moved on to
    * what's taken. `learned` runs once a device not known yet that signed some turns out to be
-   * someone's, or someone who signed some turns out to be an admin after all, to read them again.
+   * someone's, or someone who signed some turns out to be allowed after all, to read them again.
    */
   protected takeSignedDetails<A extends { id: string; details: string }, D>(
+    kind: SharedKind,
     list: A[],
     held: Map<string, CachedShared<A, D>>,
     versions: Record<string, number>,
@@ -66,18 +71,18 @@ export abstract class SessionChannels extends SessionManagement {
           const parsed = parse(signed.details);
           if (device && parsed && signed.signedBy(device.signatureKey)) {
             signer = signed.signer;
-            if (took || this.maySignShared(signed.signer)) {
+            if (took || this.maySignShared(signed.signer, kind)) {
               details = parsed;
               version = signed.version;
               taken[api.id] = api.details;
             } else {
-              // Looked up again, once, as they may be an admin now, which this device hadn't heard.
+              // Looked up again, once, as their role may allow it now, which this device hadn't heard.
               const asked = `${api.id}/${signed.version}/${signed.signer.userId}/${signed.signer.deviceId}`;
               if (!this.signersAsked.has(asked)) {
                 this.signersAsked.add(asked);
                 void this.ensureUser(signed.signer.userId, true)
                   .then(() => {
-                    if (this.maySignShared(signed.signer)) learned();
+                    if (this.maySignShared(signed.signer, kind)) learned();
                   })
                   .catch(() => undefined);
               }
@@ -107,15 +112,15 @@ export abstract class SessionChannels extends SessionManagement {
    * it at once, which only moves the version on.
    */
   protected signSharedAgain<A extends { id: string; details: string }, D>(
-    kind: "channel" | "sound",
+    kind: SharedKind,
     entries: Iterable<CachedShared<A, D>>,
     current: (id: string) => CachedShared<A, D> | undefined,
     reread: () => void,
     sign: (id: string) => Promise<void>,
   ): void {
-    if (this.stopped || !this.maySignShared(this.signer)) return;
+    if (this.stopped || !this.maySignShared(this.signer, kind)) return;
     for (const { api, details, signer } of entries) {
-      if (details === null || !signer || this.maySignShared(signer)) continue;
+      if (details === null || !signer || this.maySignShared(signer, kind)) continue;
       const asked = `${kind}/${api.id}/${api.details}`;
       if (this.signingAgain.has(asked)) continue;
       this.signingAgain.add(asked);
@@ -124,7 +129,7 @@ export abstract class SessionChannels extends SessionManagement {
           await this.ensureUser(signer.userId, true);
           reread();
           const now = current(api.id);
-          if (this.stopped || now?.details == null || now.api.details !== api.details || !now.signer || this.maySignShared(now.signer)) return;
+          if (this.stopped || now?.details == null || now.api.details !== api.details || !now.signer || this.maySignShared(now.signer, kind)) return;
           await sign(api.id);
         })().catch((error) => {
           this.signingAgain.delete(asked);
@@ -140,7 +145,7 @@ export abstract class SessionChannels extends SessionManagement {
     // Before this device kept what it took, it took what it held.
     const taken = this.getKv<Record<string, string>>("channel_taken") ?? Object.fromEntries((this.getKv<ApiChannel[]>("channels") ?? []).map((channel) => [channel.id, channel.details]));
     const reread = () => this.applyChannels([...this.channels.values()].map((channel) => channel.api));
-    const next: Map<string, CachedChannel> = this.takeSignedDetails(list, this.channels, versions, taken, openChannelDetails, parseChannelDetails, () => {
+    const next: Map<string, CachedChannel> = this.takeSignedDetails("channel", list, this.channels, versions, taken, openChannelDetails, parseChannelDetails, () => {
       reread();
       void this.joinChannels();
     });
@@ -322,7 +327,9 @@ export abstract class SessionChannels extends SessionManagement {
           screenLimit: api.screen_limit,
           sounds: api.sounds,
           watch: api.watch !== false,
-          adminOnly: api.admin_only === true,
+          adminOnly: this.overrideFor(api.id, "member")?.refused.includes("channel.view") === true,
+          permissions: this.overridesOf(api.id),
+          may: this.channelMay(api.id),
           slowMode: slowModeOf(api),
           unreadable: !details,
           conversation: group && !group.removedAt ? this.conversationOf(group, now) : null,
@@ -330,7 +337,7 @@ export abstract class SessionChannels extends SessionManagement {
       });
   }
 
-  /** Makes a channel, for a server admin. Everyone else's apps join it by themselves, or only the other admins' if it's admin-only. */
+  /** Makes a channel, for someone whose role may. Everyone else's apps whose role sees it join it by themselves. */
   async createChannel(input: { type: ChannelType; name: string; topic?: string; category?: string; bitrate?: number; userLimit?: number; screenLimit?: number; sounds?: boolean; watch?: boolean; adminOnly?: boolean; slowMode?: number }): Promise<string> {
     const id = randomId();
     const details = parseChannelDetails(input);
@@ -361,8 +368,9 @@ export abstract class SessionChannels extends SessionManagement {
   }
 
   /**
-   * Changes what a channel says about itself, for a server admin. Made admin-only, everyone who
-   * isn't one of the server's admins is taken out of it, and their apps forget it was there.
+   * Changes what a channel says about itself, for someone whose role may. Made so that Member doesn't
+   * see it, which only the owner and admins may, everyone whose role doesn't is taken out of it, and
+   * their apps forget it was there.
    */
   async updateChannel(id: string, changes: { name?: string; topic?: string; category?: string; bitrate?: number; userLimit?: number; screenLimit?: number; sounds?: boolean; watch?: boolean; adminOnly?: boolean; slowMode?: number }): Promise<void> {
     const channel = this.channels.get(id);
@@ -381,7 +389,6 @@ export abstract class SessionChannels extends SessionManagement {
         screen_limit: screenLimit ?? channel.api.screen_limit,
         sounds: sounds ?? channel.api.sounds,
         watch: watch ?? channel.api.watch,
-        admin_only: adminOnly ?? channel.api.admin_only,
         slow_mode: slowMode ?? channel.api.slow_mode,
       },
       details,

@@ -23,7 +23,9 @@ import type {
   Preferences,
   ReplyPreview,
   Role,
+  RoleView,
   SearchResult,
+  SelfPermission,
   ServerInfo,
   UserView,
 } from "../types";
@@ -80,8 +82,13 @@ export class ArchiveSession {
 
   // --- What the apps read of every server, as an archive has it ---
 
-  getSelf(): { userId: string; username: string; role: Role; deviceId: string } {
-    return { userId: this.meta.account.userId, username: this.meta.account.username, role: "member", deviceId: "" };
+  getSelf(): { userId: string; username: string; role: Role; deviceId: string; may: SelfPermission[] } {
+    return { userId: this.meta.account.userId, username: this.meta.account.username, role: "member", deviceId: "", may: [] };
+  }
+
+  /** A server's roles come from its server, which an archive never asks. */
+  getRoles(): RoleView[] {
+    return [];
   }
 
   /** An archive is never connected, and never connects. */
@@ -152,6 +159,8 @@ export class ArchiveSession {
       deleted: user.deleted,
       trust: "unverified",
       isSelf: user.id === self,
+      // A backup is read, never acted on.
+      outranked: false,
       bot: user.bot,
       commands: [],
     }));
@@ -182,6 +191,8 @@ export class ArchiveSession {
         sounds: false,
         watch: false,
         adminOnly: false,
+        permissions: {},
+        may: [],
         slowMode: 0,
         unreadable: false,
         conversation: this.conversationOf(group),
@@ -228,6 +239,7 @@ export class ArchiveSession {
       disappearAfter: 0,
       slowMode: 0,
       slowUntil: 0,
+      may: [],
     };
   }
 

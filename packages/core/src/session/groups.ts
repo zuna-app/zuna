@@ -369,9 +369,9 @@ export abstract class SessionGroups extends SessionRotation {
       const held = listed.filter((member) => this.holdsCommunityKey(api.id, member.user_id, member.proof));
       if (held.length !== listed.length) this.warnOnce(`channel-roster/${api.id}/${listed.length - held.length}`, t("security.theServerListedSomeoneIn"));
       listed = held;
-      // An admin-only channel is for the server's admins alone, whom the server names in its roster as for any
-      // channel. Anyone else there, such as someone who just stopped being one, is taken out of its tree.
-      if (this.channels.get(api.id)?.api.admin_only) listed = listed.filter((member) => member.role === "admin");
+      // A channel is for those whose role sees it, by the server's word, as its roster is. Anyone else there,
+      // such as someone whose role just stopped seeing it, is taken out of its tree.
+      listed = listed.filter((member) => this.sees(member.user_id, api.id));
     }
     const group: CachedGroup = {
       id: api.id,
@@ -420,10 +420,13 @@ export abstract class SessionGroups extends SessionRotation {
     return { userId: this.account.userId, deviceId: this.account.deviceId };
   }
 
-  /** A group's admins are whoever its roster names, which MLS holds. A channel's are the server's. */
+  /**
+   * A group's admins are whoever its roster names, which MLS holds, and both people in a direct
+   * message are its admins. Nobody is a channel's: what someone may do there is their role's.
+   */
   protected isGroupAdmin(group: CachedGroup, userId: string): boolean {
     if (group.kind === "group") return !!this.rosterOf(group)?.roster.admins.includes(userId);
-    return group.members.find((member) => member.userId === userId)?.role === "admin";
+    return group.kind === "dm" && group.members.find((member) => member.userId === userId)?.role === "admin";
   }
 
   protected rosterOf(group: CachedGroup): SignedRoster | null {

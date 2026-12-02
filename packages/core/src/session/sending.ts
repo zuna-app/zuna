@@ -244,7 +244,7 @@ export abstract class SessionSending extends SessionConversations {
   protected slowModeHolds(groupKey: string, now: number): number {
     const group = this.groupForKey(groupKey);
     const slowMode = group?.kind === "channel" ? slowModeOf(this.channels.get(group.id)?.api) : 0;
-    if (!group || slowMode === 0 || group.members.some((member) => member.userId === this.account.userId && member.role === "admin")) return 0;
+    if (!group || slowMode === 0 || this.slowExempt(group, this.account.userId)) return 0;
     const own = this.db.get<{ sent: number | null }>("SELECT MAX(created_at) AS sent FROM messages WHERE group_id = ? AND sender_user = ? AND seq IS NOT NULL", [group.id, this.account.userId]);
     const sent = Math.max((own?.sent ?? 0) - this.api.serverAhead, this.getKv<EarlierMessage>(`sent/${group.id}`)?.at ?? 0);
     const until = sent + slowMode * 1000;

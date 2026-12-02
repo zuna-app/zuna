@@ -5,6 +5,7 @@ import { toBase64 } from "../encoding";
 import type { SqlValue } from "../db";
 import { MEDIA_KINDS } from "../media";
 import { queryTokens } from "../search";
+import { EVERYONE_IN_A_CHAT } from "../permissions";
 import type {
   AvatarRef,
   ConversationView,
@@ -162,6 +163,7 @@ export abstract class SessionConversations extends SessionIngest {
         disappearAfter: 0,
         slowMode: 0,
         slowUntil: 0,
+        may: [...EVERYONE_IN_A_CHAT],
       });
     }
     return out.sort(
@@ -235,6 +237,7 @@ export abstract class SessionConversations extends SessionIngest {
       disappearAfter: this.disappearAfter(group),
       slowMode: group.kind === "channel" ? slowModeOf(this.channels.get(group.id)?.api) : 0,
       slowUntil: this.slowUntil(group, now),
+      may: this.conversationMay(group),
     };
   }
 
@@ -245,7 +248,7 @@ export abstract class SessionConversations extends SessionIngest {
    */
   protected slowUntil(group: CachedGroup, now: number): number {
     const slowMode = group.kind === "channel" ? slowModeOf(this.channels.get(group.id)?.api) : 0;
-    if (slowMode === 0 || group.members.some((member) => member.userId === this.account.userId && member.role === "admin")) return 0;
+    if (slowMode === 0 || this.slowExempt(group, this.account.userId)) return 0;
     const own = this.db.get<{ sent: number | null; going: number | null }>(
       `SELECT MAX(CASE WHEN seq IS NOT NULL THEN created_at END) AS sent, MAX(CASE WHEN seq IS NULL AND status = 'sending' THEN created_at END) AS going
        FROM messages WHERE group_id = ? AND sender_user = ?`,

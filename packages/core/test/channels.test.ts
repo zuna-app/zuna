@@ -425,12 +425,11 @@ describe("what a screen share uses", () => {
   });
 
   it("says why someone can't share at all", () => {
-    expect(screenRefusal(undefined, "member")).toBeNull();
-    expect(screenRefusal({ ...DEFAULT_SCREEN_RULES, who: "nobody", admins_exempt: true }, "owner")).toContain("off on this server");
-    expect(screenRefusal({ ...DEFAULT_SCREEN_RULES, who: "admins" }, "member")).toContain("Only admins");
-    expect(screenRefusal({ ...DEFAULT_SCREEN_RULES, who: "admins" }, "admin")).toBeNull();
-    expect(screenRefusal(undefined, "owner", -1)).toContain("disabled in this voice channel");
-    expect(screenRefusal(undefined, "member", 2)).toBeNull();
+    expect(screenRefusal(undefined, true)).toBeNull();
+    expect(screenRefusal({ ...DEFAULT_SCREEN_RULES, on: false, admins_exempt: true }, true)).toContain("off on this server");
+    expect(screenRefusal(undefined, false)).toContain("Your role");
+    expect(screenRefusal(undefined, true, -1)).toContain("disabled in this voice channel");
+    expect(screenRefusal(undefined, true, 2)).toBeNull();
   });
 });
 
@@ -543,16 +542,22 @@ describe("voice channels", () => {
     expect(await bob.session.voiceScreenAccess(id, withSound)).toEqual({ sound: true });
     await bob.session.voiceScreenStop(id);
 
-    const rules = { ...DEFAULT_SCREEN_RULES, who: "admins" as const, max_fps: 30, max_height: 1080 };
+    // Member losing voice.screen, only roles that may share do.
+    const rules = { ...DEFAULT_SCREEN_RULES, max_fps: 30, max_height: 1080 };
     await alice.session.updateServerSettings({ screen_share: rules });
-    await waitFor(() => bob.session.getInfo()?.screen_share?.who === "admins", "bob to hear the rules");
+    await waitFor(() => bob.session.getInfo()?.screen_share?.max_fps === 30, "bob to hear the rules");
     expect(bob.session.getInfo()?.screen_share).toMatchObject({ max_fps: 30, max_height: 1080 });
-    await expect(bob.session.voiceScreenAccess(id, withSound)).rejects.toThrow("Only admins");
-    expect(screenRefusal(bob.session.getInfo()?.screen_share, "member")).toContain("Only admins");
-    expect(screenRefusal(alice.session.getInfo()?.screen_share, "owner")).toBeNull();
+    const member = alice.session.getRoles().find((role) => role.id === "member")!;
+    await alice.session.updateRole("member", { permissions: member.permissions.filter((name) => name !== "voice.screen") });
+    const sharing = (app: TestApp) => app.session.getChannels().find((item) => item.id === id)?.may.includes("voice.screen");
+    await waitFor(() => sharing(bob) === false, "bob to hear he may not share");
+    await expect(bob.session.voiceScreenAccess(id, withSound)).rejects.toThrow("Your role");
+    expect(screenRefusal(bob.session.getInfo()?.screen_share, !!sharing(bob))).toContain("Your role");
+    expect(screenRefusal(alice.session.getInfo()?.screen_share, !!sharing(alice))).toBeNull();
 
+    await alice.session.updateRole("member", { permissions: member.permissions });
     await alice.session.updateServerSettings({ screen_share: DEFAULT_SCREEN_RULES });
-    await waitFor(() => bob.session.getInfo()?.screen_share?.who === "everyone", "bob to hear they're allowed");
+    await waitFor(() => sharing(bob) === true && bob.session.getInfo()?.screen_share?.max_fps === 0, "bob to hear they're allowed");
 
     // A channel can turn it off, and everyone hears.
     await alice.session.updateChannel(id, { screenLimit: -1 });
