@@ -239,6 +239,9 @@ export abstract class SessionServer extends SessionChannels {
   async playSound(channelId: string, soundId: string): Promise<void> {
     if (!this.sounds.get(soundId)?.details) throw new Error(t("errors.thatSoundIsntOnThe"));
     if (this.activeVoice?.channelId !== channelId || !this.hasMlsGroup(channelId)) throw new Error(t("errors.joinVoiceToPlay"));
+    // In a voice channel, the soundboard is for whoever's role may play it, and speak, as a sound is heard as their voice is; anyone in a call may.
+    const may = this.isCall(channelId) ? null : this.mayIn(this.account.userId, channelId);
+    if (may && (!may.has("voice.sounds") || !may.has("voice.speak"))) throw new Error(t("errors.yourRoleCantPlaySounds"));
     await this.cleanBeforeSignal(channelId);
     const epoch = this.rememberCurrentEpochKey(channelId);
     const key = this.epochKey(channelId, epoch);

@@ -674,7 +674,7 @@ export interface VoiceAccess {
   url: string;
   token: string;
   identity: string;
-  /** An admin has muted this person, so the microphone won't be let through. */
+  /** An admin has muted this person, or in a voice channel their role may not speak there, so the microphone won't be let through. */
   serverMuted: boolean;
 }
 

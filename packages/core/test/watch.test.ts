@@ -291,6 +291,51 @@ describe("watching together", () => {
     await waitFor(() => bob.session.getChannels().find((item) => item.id === channelId)?.watch === true, "bob to see it's on");
   });
 
+  it("is started and controlled only by whoever's role may, and what came as asking says nothing else", async () => {
+    await waitFor(() => inRoom(alice, 2) && inRoom(bob, 2), "both to be in the room");
+    await alice.session.watchStart(channelId, `https://youtu.be/${VIDEO}`);
+    await waitFor(() => watching(bob)?.video.id === VIDEO, "bob to see the video");
+    await alice.session.setChannelPermissions(channelId, { member: { allowed: [], refused: ["voice.watch"] } });
+    await waitFor(() => bob.session.getChannels().find((item) => item.id === channelId)?.may.includes("voice.watch") === false, "bob to hear he may not");
+    // His own app refuses him, and he still sees what's on.
+    await expect(bob.session.watchControl(channelId, { playing: false })).rejects.toThrow(/role/);
+    expect(watching(bob)?.video.id).toBe(VIDEO);
+
+    // A changed app's change: the server would refuse it, and one let through as asking, or as bob's, counts for nothing.
+    const session = internals(alice);
+    const held = session.watch!.state;
+    const epoch = session.rememberCurrentEpochKey(channelId);
+    const key = session.epochKey(channelId, epoch);
+    const { deviceId, deviceSecret } = internals(bob).account;
+    const value: WatchSignal = { kind: "state", state: { ...held, rev: held.rev + 100, playing: false, position: 1, user: bob.userId, device: deviceId }, sent: session.serverNow(), nonce: randomId() };
+    const data = toBase64(frameSigned(epoch, sealEnvelope(key, deviceSecret, "watch", channelId, bob.userId, epoch, value, { userId: bob.userId, deviceId })));
+    const frame = { channel_id: channelId, user_id: bob.userId, device_id: deviceId, data };
+    session.onWatchFrame(frame);
+    // And one from alice, who may, let through as asking, says nothing to bob.
+    const own = internals(alice).account;
+    const asked: WatchSignal = { kind: "state", state: { ...held, rev: held.rev + 100, playing: false, position: 2 }, sent: session.serverNow(), nonce: randomId() };
+    const askedData = toBase64(frameSigned(epoch, sealEnvelope(key, own.deviceSecret, "watch", channelId, alice.userId, epoch, asked, { userId: alice.userId, deviceId: own.deviceId })));
+    const bobs = internals(bob);
+    const bobHeld = bobs.watch!.state;
+    (bobs as unknown as { onWatchFrame(data: unknown): void }).onWatchFrame({ channel_id: channelId, user_id: alice.userId, device_id: own.deviceId, data: askedData, ask: true });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(session.watch!.state).toEqual(held);
+    expect(bobs.watch!.state).toEqual(bobHeld);
+
+    await alice.session.setChannelPermissions(channelId, {});
+    await waitFor(() => !!bob.session.getChannels().find((item) => item.id === channelId)?.may.includes("voice.watch"), "bob to hear he may again");
+    await alice.session.watchStop(channelId);
+
+    // Nor does anyone come into the room whose role may not join it: their app doesn't ask, and the server says no.
+    await alice.session.setChannelPermissions(channelId, { member: { allowed: [], refused: ["voice.join"] } });
+    await waitFor(() => bob.session.getChannels().find((item) => item.id === channelId)?.may.includes("voice.join") === false, "bob to hear he may not join");
+    await waitFor(() => inRoom(alice, 1), "bob to be taken out of the room");
+    await expect(bob.session.voiceAccess(channelId)).rejects.toThrow(/role/);
+    await expect((bob.session as unknown as { api: { voiceToken(id: string): Promise<unknown> } }).api.voiceToken(channelId)).rejects.toThrow(/role/);
+    await alice.session.setChannelPermissions(channelId, {});
+    await waitFor(() => !!bob.session.getChannels().find((item) => item.id === channelId)?.may.includes("voice.join"), "bob to hear he may join again");
+  });
+
   it("works in a call too", async () => {
     alice.session.setVoiceState(null, null);
     bob.session.setVoiceState(null, null);

@@ -180,6 +180,14 @@ describe("the soundboard", () => {
     bob.session.setVoiceState(channelId, voice);
   });
 
+  it("is played only by whoever's role may", async () => {
+    await alice.session.setChannelPermissions(channelId, { member: { allowed: [], refused: ["voice.sounds"] } });
+    await waitFor(() => bob.session.getChannels().find((item) => item.id === channelId)?.may.includes("voice.sounds") === false, "bob to hear he may not");
+    await expect(bob.session.playSound(channelId, soundId)).rejects.toThrow(/role/);
+    await alice.session.setChannelPermissions(channelId, {});
+    await waitFor(() => !!bob.session.getChannels().find((item) => item.id === channelId)?.may.includes("voice.sounds"), "bob to hear he may again");
+  });
+
   it("can be turned off in a channel", async () => {
     expect(bob.session.getChannels().find((item) => item.id === channelId)?.sounds).toBe(true);
     await alice.session.updateChannel(channelId, { sounds: false });

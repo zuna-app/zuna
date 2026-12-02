@@ -909,7 +909,8 @@ export class Api {
   voiceMute = (id: string, userId: string, muted: boolean) => this.request("PUT", at`/api/channels/${id}/voice/users/${userId}/mute`, { muted });
   playSound = (id: string, data: Uint8Array) => this.request("POST", at`/api/channels/${id}/voice/sound`, { data });
   /** A signal about what a voice channel watches together, to everyone else in it, or to one device. */
-  watch = (id: string, data: Uint8Array, to?: string) => this.request("POST", at`/api/channels/${id}/voice/watch`, { data, to });
+  /** `ask` marks asking what's on, which anyone in the room may, and which those it reaches take nothing else from. */
+  watch = (id: string, data: Uint8Array, to?: string, ask?: boolean) => this.request("POST", at`/api/channels/${id}/voice/watch`, { data, to, ask });
 
   // Calls in direct messages and groups
   calls = () => this.request<{ calls: ApiCall[]; voice: ApiVoiceState[] }>("GET", "/api/calls");
@@ -920,7 +921,7 @@ export class Api {
   ringCall = (groupId: string, users: string[]) => this.request("POST", at`/api/groups/${groupId}/call/ring`, { users });
   declineCall = (groupId: string) => this.request("POST", at`/api/groups/${groupId}/call/decline`, {});
   playCallSound = (groupId: string, data: Uint8Array) => this.request("POST", at`/api/groups/${groupId}/call/sound`, { data });
-  callWatch = (groupId: string, data: Uint8Array, to?: string) => this.request("POST", at`/api/groups/${groupId}/call/watch`, { data, to });
+  callWatch = (groupId: string, data: Uint8Array, to?: string, ask?: boolean) => this.request("POST", at`/api/groups/${groupId}/call/watch`, { data, to, ask });
 
   // Messages
   messages = async (groupId: string, options: { before?: number; after?: number; around?: number; limit?: number }) => {

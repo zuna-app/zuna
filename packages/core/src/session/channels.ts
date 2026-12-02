@@ -494,10 +494,14 @@ export abstract class SessionChannels extends SessionManagement {
    * else: its media is under keys only members have.
    */
   async voiceAccess(channelId: string): Promise<VoiceAccess> {
+    // In a voice channel, only whoever's role may join it comes in.
+    if (!this.isCall(channelId) && !this.mayIn(this.account.userId, channelId).has("voice.join")) throw new Error(t("errors.yourRoleCantJoinVoice"));
     await this.readyForVoice(channelId);
     const access = this.isCall(channelId) ? await this.api.callToken(channelId) : await this.api.voiceToken(channelId);
     if (access.identity !== voiceIdentity(this.account.userId, this.account.deviceId)) throw new Error(t("errors.invalidVoiceChannelResponse"));
-    return { url: access.url, token: access.token, identity: access.identity, serverMuted: access.server_muted };
+    // Someone whose role may not speak there is muted as an admin's mute leaves them: the media server takes no microphone.
+    const mute = access.server_muted || (!this.isCall(channelId) && !this.mayIn(this.account.userId, channelId).has("voice.speak"));
+    return { url: access.url, token: access.token, identity: access.identity, serverMuted: mute };
   }
 
   /**
@@ -721,6 +725,8 @@ export abstract class SessionChannels extends SessionManagement {
     const call = this.isCall(channelId);
     if (this.activeVoice?.channelId !== channelId || !this.hasMlsGroup(channelId)) throw new Error(call ? t("errors.joinCallToWatch") : t("errors.joinVoiceToWatch"));
     if (!call && this.channels.get(channelId)?.api.watch === false) throw new Error(t("errors.watchingTogetherIsOffIn"));
+    // Starting and controlling what's on is for whoever's role may, in a voice channel; anyone in a call may.
+    if (!call && !this.mayIn(this.account.userId, channelId).has("voice.watch")) throw new Error(t("errors.yourRoleCantWatch"));
   }
 
   /**
@@ -833,7 +839,8 @@ export abstract class SessionChannels extends SessionManagement {
     const key = this.epochKey(channelId, epoch);
     if (!key) throw new Error(t("errors.thisDeviceIsntReadyTo"));
     const sealed = frameSigned(epoch, sealEnvelope(key, this.account.deviceSecret, "watch", channelId, this.account.userId, epoch, signal, this.signer));
-    await (this.isCall(channelId) ? this.api.callWatch(channelId, sealed, to) : this.api.watch(channelId, sealed, to));
+    const ask = signal.kind === "ask";
+    await (this.isCall(channelId) ? this.api.callWatch(channelId, sealed, to, ask) : this.api.watch(channelId, sealed, to, ask));
   }
 
   /** Asks the others in the room what's on, as this device comes in or its connection comes back. */
@@ -849,7 +856,7 @@ export abstract class SessionChannels extends SessionManagement {
    * It counts only if it opens under the room's key, was signed by the device the server says sent
    * it, which the log of keys names, and is new: the server handing it on again changes nothing.
    */
-  protected onWatchFrame(data: { channel_id: string; user_id: string; device_id: string; data: string }, again = false): void {
+  protected onWatchFrame(data: { channel_id: string; user_id: string; device_id: string; data: string; ask?: boolean }, again = false): void {
     if (this.activeVoice?.channelId !== data.channel_id || data.device_id === this.account.deviceId) return;
     const channelId = data.channel_id;
     if (!this.isCall(channelId) && this.channels.get(channelId)?.api.watch === false) return;
@@ -881,6 +888,10 @@ export abstract class SessionChannels extends SessionManagement {
       if (Date.now() - seen > WATCH_FRESH_MS) this.watchSeen.delete(nonce);
     }
     if (Math.abs(now - signal.sent) > WATCH_FRESH_MS || this.watchSeen.has(signal.nonce)) return;
+    // What the server let through as asking is only that, and a state in a voice channel only from whoever's
+    // role may start and control what's on there, as the server says, whose word who holds which role is.
+    if (data.ask && signal.kind !== "ask") return;
+    if (signal.kind === "state" && !this.isCall(channelId) && !this.mayIn(data.user_id, channelId).has("voice.watch")) return;
     this.watchSeen.set(signal.nonce, Date.now());
     if (signal.kind === "ask") this.answerWatch(channelId, data.device_id, signal.have);
     else this.takeWatch(channelId, signal.state, data.device_id);
@@ -916,8 +927,12 @@ export abstract class SessionChannels extends SessionManagement {
   protected answerWatch(channelId: string, asker: string, have: { session: string; rev: number } | undefined): void {
     const held = this.heldWatch(channelId);
     if (!held || (have && have.rev >= held.rev)) return;
+    // Only someone who may say what's on answers, as the others' word on it isn't taken.
+    const call = this.isCall(channelId);
+    const may = (userId: string) => call || this.mayIn(userId, channelId).has("voice.watch");
+    if (!may(this.account.userId)) return;
     const others = [...this.voiceStates.values()]
-      .filter((state) => state.channel_id === channelId && state.device_id !== asker)
+      .filter((state) => state.channel_id === channelId && state.device_id !== asker && may(state.user_id))
       .sort((a, b) => a.since - b.since || a.device_id.localeCompare(b.device_id));
     const rank = others.findIndex((state) => state.device_id === this.account.deviceId);
     if (rank < 0 || rank >= WATCH_ANSWERERS) return;
