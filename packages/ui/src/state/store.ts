@@ -12,6 +12,9 @@ import type {
   MessageView,
   NewDevice,
   Preferences,
+  Role,
+  RoleView,
+  SelfPermission,
   ServerEntry,
   ServerInfo,
   SoundView,
@@ -31,8 +34,10 @@ import { applyLanguage, t } from "@/lib/i18n";
 export interface ServerSelf {
   userId: string;
   username: string;
-  role: "owner" | "admin" | "member";
+  role: Role;
   deviceId: string;
+  /** What this person may do on the server, as its core says. */
+  may: SelfPermission[];
 }
 
 export interface ServerState {
@@ -60,6 +65,8 @@ export interface ServerState {
   newDevices: NewDevice[];
   /** Where the server's disk stands, which only its admins are told. */
   storage: StorageStatus | null;
+  /** The server's roles in their order, the highest first. */
+  roles: RoleView[];
 }
 
 export interface MessageList {
@@ -208,7 +215,7 @@ function closedList(list: MessageList | undefined): MessageList | null | undefin
 
 /** Everything the interface keeps about a server, read from its session. Boot and adding a server both start from it. */
 async function fetchServerState(session: RemoteSession, entry: ServerEntry): Promise<ServerState> {
-  const [conversations, users, emotes, prefs, self, connection, info, channels, voice, calls, sounds, newDevices, storage] = await Promise.all([
+  const [conversations, users, emotes, prefs, self, connection, info, channels, voice, calls, sounds, newDevices, storage, roles] = await Promise.all([
     session.getConversations(),
     session.getUsers(),
     session.getEmotes(),
@@ -222,6 +229,7 @@ async function fetchServerState(session: RemoteSession, entry: ServerEntry): Pro
     session.getSounds(),
     session.getNewDevices(),
     session.getStorage(),
+    session.getRoles(),
   ]);
   return {
     entry,
@@ -241,6 +249,7 @@ async function fetchServerState(session: RemoteSession, entry: ServerEntry): Pro
     typing: {},
     newDevices,
     storage,
+    roles,
   };
 }
 

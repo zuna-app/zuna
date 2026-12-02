@@ -8,7 +8,7 @@ import { muteEntries } from "@/lib/mute";
 import { activeServerNow, activeServerOf, useActiveField, useApp } from "@/state/store";
 import { useShallow } from "zustand/react/shallow";
 import { selfIsSpeaking, useVoice } from "@/voice/store";
-import { isServerAdmin } from "@/lib/roles";
+import { mayOn } from "@/lib/roles";
 import { countBadge } from "@/lib/format";
 
 const COLLAPSED_KEY = "zuna-collapsed-categories";
@@ -161,7 +161,8 @@ function ChannelRow({ channel, onMenu, canEdit }: { channel: ChannelView; onMenu
 /** The server's channels, at the top of the list, under headings that fold away. */
 export function ChannelSections({ query }: { query: string }) {
   const hasServer = useApp((state) => !!activeServerOf(state));
-  const role = useActiveField((server) => server.self?.role, undefined);
+  // Making, editing, ordering and deleting channels is for whoever's role may.
+  const isAdmin = useActiveField((server) => mayOn(server, "channels.manage"), false);
   const channels = useActiveField((server) => server.channels, NO_CHANNELS);
   // The voice channels this account is in, which a folded heading keeps showing.
   const mine = useActiveField((server) => Object.values(server.voice).filter((member) => member.userId === server.self?.userId).map((member) => member.channelId).join(" "), "");
@@ -177,7 +178,6 @@ export function ChannelSections({ query }: { query: string }) {
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const dragged = useRef(false);
 
-  const isAdmin = isServerAdmin(role);
   const needle = query.trim().toLowerCase();
   const ordered = useMemo(() => {
     if (!dragOrder) return channels;

@@ -11,7 +11,7 @@ import { mark, t, tx, type MessageKey } from "@/lib/i18n";
 import { prepareAvatar } from "@/lib/media";
 import { useActiveServer, useApp } from "@/state/store";
 import { SettingRow } from "@/features/overlays/Settings";
-import { isServerAdmin } from "@/lib/roles";
+import { mayOn } from "@/lib/roles";
 
 const ADD_LABELS: Record<BotAdd, MessageKey> = {
   owner: mark("bots.add.owner"),
@@ -124,8 +124,9 @@ function BotSettings({ bot, onChanged, onLink, onClose }: { bot: BotView; onChan
   const fileInput = useRef<HTMLInputElement>(null);
   if (!server) return null;
   const own = bot.ownerId === server.self?.userId;
-  const isAdmin = isServerAdmin(server.self?.role);
-  // A bot is never one of the server's admins, so admin-only channels aren't for it.
+  // Listed bots, and which channels they're in, are the owner's and admins' alone.
+  const isAdmin = mayOn(server, "roles.manage");
+  // A bot has no role, and is given only channels Member sees.
   const textChannels = server.channels.filter((channel) => channel.type === "text" && !channel.unreadable && !channel.adminOnly);
   const change = (changes: Parameters<ReturnType<typeof session>["updateBot"]>[1]) => void run(async () => {
     await session().updateBot(bot.id, changes);
@@ -279,8 +280,9 @@ export function BotsSection() {
   useEffect(load, [load, known]);
   if (!server) return null;
   const selfId = server.self?.userId;
-  const isAdmin = isServerAdmin(server.self?.role);
-  const mayMake = isAdmin || !!server.info?.allow_member_bots;
+  // Listed bots are the owner's and admins' to make, and private ones whoever's role may make bots.
+  const isAdmin = mayOn(server, "roles.manage");
+  const mayMake = isAdmin || mayOn(server, "bots.create");
   const mine = (bots ?? []).filter((bot) => bot.ownerId === selfId).length;
   const most = server.info?.max_bots ?? 5;
 
@@ -310,7 +312,7 @@ export function BotsSection() {
       ) : (
         <div className="notice">
           <Bot size={15} />
-          <span>{t("bots.adminsOnly")}</span>
+          <span>{t("bots.notForYourRole")}</span>
         </div>
       )}
       {bots === null ? (
@@ -342,12 +344,9 @@ export function BotsSection() {
           })}
         </div>
       )}
-      {isAdmin && (
+      {mayOn(server, "server.manage") && (
         <>
           <div className="settings-divider" />
-          <SettingRow title={t("bots.memberBots")} hint={t("bots.memberBotsHint")}>
-            <Switch on={server.info?.allow_member_bots ?? false} onChange={(value) => void run(() => session().updateServerSettings({ allow_member_bots: value }))} label={t("bots.memberBots")} />
-          </SettingRow>
           <SettingRow title={t("bots.perPerson")}>
             <select className="select" style={{ width: 90 }} value={most} onChange={(event) => void run(() => session().updateServerSettings({ max_bots: Number(event.target.value) }))} aria-label={t("bots.perPerson")}>
               {[...new Set([1, 3, 5, 10, 25, most])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value}</option>)}

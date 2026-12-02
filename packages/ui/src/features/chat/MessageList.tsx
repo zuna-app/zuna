@@ -6,6 +6,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Spinner } from "@/components/ui";
 import { countBadge, formatDate, formatDaySeparator, formatTime, sameDay } from "@/lib/format";
 import { motionReduced } from "@/lib/motion";
+import { mayIn } from "@/lib/roles";
 import { activeServerNow, isUnread, useActiveField, useApp } from "@/state/store";
 import { MessageItem } from "./MessageItem";
 import { readUpToOf } from "./MessageDetails";
@@ -189,7 +190,8 @@ export function MessageList({
   const items = list?.items ?? [];
   const isGroup = conversation.kind !== "dm";
   const isChannel = conversation.kind === "channel";
-  const isAdmin = conversation.members.find((member) => member.userId === selfId)?.role === "admin";
+  // Deleting others' messages: a group's admins, or whoever's role may moderate a channel.
+  const isAdmin = mayIn(conversation, "messages.moderate");
   const readUpTo = useMemo(() => readUpToOf(conversation, selfId), [conversation.kind, conversation.readBy, selfId]);
 
   // Only messages arriving at the end while the chat is open animate in, so older

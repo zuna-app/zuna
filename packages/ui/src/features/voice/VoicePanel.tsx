@@ -40,7 +40,9 @@ export function VoicePanel() {
   const toggleDeafen = useVoice((state) => state.toggleDeafen);
   const leave = useVoice((state) => state.leave);
   const server = useApp((state) => (serverId ? state.servers[serverId] : null));
-  const shareRefusal = screenRefusal(server?.info?.screen_share, server?.self?.role, isCall ? 0 : server?.channels.find((item) => item.id === channelId)?.screenLimit);
+  const voiceChannel = isCall ? undefined : server?.channels.find((item) => item.id === channelId);
+  // In a call anyone may share, and in a voice channel whoever's role may there.
+  const shareRefusal = screenRefusal(server?.info?.screen_share, isCall || !!voiceChannel?.may.includes("voice.screen"), voiceChannel?.screenLimit ?? 0);
   const selectServer = useApp((state) => state.selectServer);
   const setOverlay = useApp((state) => state.setOverlay);
 

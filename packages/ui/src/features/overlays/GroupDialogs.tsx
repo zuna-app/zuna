@@ -8,7 +8,7 @@ import { Avatar, BotBadge, Confirm, Field, Modal, Spinner, Switch, useAction } f
 import { botReads, mayAddBot } from "@/lib/bots";
 import { t } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
-import { isServerAdmin } from "@/lib/roles";
+import { manages } from "@/lib/roles";
 
 /** What adding a bot means, asked before it's added, each time one is. */
 function AddBotConfirm({ bots, onCancel, onConfirm }: { bots: UserView[]; onCancel: () => void; onConfirm: () => void }) {
@@ -123,7 +123,8 @@ export function NewGroup({ onClose }: { onClose: () => void }) {
   const [asking, setAsking] = useState(false);
   const { busy, run } = useAction();
   const selfId = server?.self?.userId;
-  const isAdmin = isServerAdmin(server?.self?.role);
+  // Whoever a bot's owner let add it: the server's owner and admins, when it says so.
+  const isAdmin = manages(server?.self?.role);
   // Of the bots, only the ones this person may add.
   const users = Object.values(server?.users ?? {})
     .filter((user) => user.id !== selfId && !user.banned && !user.deleted && mayAddBot(user, selfId, isAdmin))
@@ -194,7 +195,8 @@ export function AddMembers({ groupId, onClose }: { groupId: string; onClose: () 
   const conversation = server?.conversations.find((item) => item.groupId === groupId);
   const memberIds = new Set(conversation?.members.map((member) => member.userId));
   const selfId = server?.self?.userId;
-  const isAdmin = isServerAdmin(server?.self?.role);
+  // Whoever a bot's owner let add it: the server's owner and admins, when it says so.
+  const isAdmin = manages(server?.self?.role);
   // Of the bots, only the ones this person may add.
   const users = Object.values(server?.users ?? {})
     .filter((user) => !memberIds.has(user.id) && !user.banned && !user.deleted && mayAddBot(user, selfId, isAdmin))

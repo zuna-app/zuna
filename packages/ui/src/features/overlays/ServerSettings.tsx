@@ -1,4 +1,4 @@
-import type { BanView, ReportView, UserView } from "@zuna/core";
+import type { BanView, ReportView, SelfPermission, UserView } from "@zuna/core";
 import { AudioLines, Ban, Bot, Crown, Flag, HardDrive, Image as ImageIcon, Link as LinkIcon, LogOut, MonitorUp, Search, Server as ServerIcon, Smile, Trash2, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Emote } from "@/components/Emote";
@@ -13,7 +13,7 @@ import { ServerSoundboardSection } from "@/features/voice/Soundboard";
 import { useActiveServer, useApp } from "@/state/store";
 import { InvitePanel } from "./Overlays";
 import { SettingRow, SettingsFrame } from "./Settings";
-import { isServerAdmin } from "@/lib/roles";
+import { mayOn } from "@/lib/roles";
 
 function OverviewSection() {
   const server = useActiveServer();
@@ -87,13 +87,14 @@ function InvitesSection() {
       <h1>{t("serverSettings.sections.invites")}</h1>
       <p className="settings-lead">{t("serverSettings.invites.lead")}</p>
       <InvitePanel />
-      <div className="settings-divider" />
-      <SettingRow title={t("serverSettings.invites.memberInvites")} hint={t("serverSettings.invites.memberInvitesHint")}>
-        <Switch on={server.info?.allow_member_invites ?? false} onChange={(value) => void run(() => session().updateServerSettings({ allow_member_invites: value }))} label={t("serverSettings.invites.memberInvites")} />
-      </SettingRow>
-      <SettingRow title={t("serverSettings.invites.openSignUps")} hint={t("serverSettings.invites.openSignUpsHint")}>
-        <Switch on={open} onChange={(value) => void run(() => session().updateServerSettings({ registration: value ? "open" : "invite" }))} label={t("serverSettings.invites.openSignUps")} />
-      </SettingRow>
+      {mayOn(server, "server.manage") && (
+        <>
+          <div className="settings-divider" />
+          <SettingRow title={t("serverSettings.invites.openSignUps")} hint={t("serverSettings.invites.openSignUpsHint")}>
+            <Switch on={open} onChange={(value) => void run(() => session().updateServerSettings({ registration: value ? "open" : "invite" }))} label={t("serverSettings.invites.openSignUps")} />
+          </SettingRow>
+        </>
+      )}
     </>
   );
 }
@@ -113,7 +114,6 @@ function ReportsSection() {
   }, [session]);
   useEffect(load, [load]);
   if (!server) return null;
-  const selfRole = server.self?.role;
   return (
     <>
       <h1>{t("serverSettings.sections.reports")}</h1>
@@ -127,7 +127,7 @@ function ReportsSection() {
           {reports.map((report) => {
             const user = server.users[report.userId];
             const name = user?.displayName ?? t("chat.unknown");
-            const canBan = !!user && !user.banned && !user.deleted && user.role !== "owner" && (selfRole === "owner" || user.role === "member");
+            const canBan = !!user && !user.banned && !user.deleted && user.outranked && mayOn(server, "members.ban");
             return (
               <div key={report.userId} className="device-row">
                 <Avatar name={name} seed={report.userId} avatar={user?.avatar ?? null} size={36} />
@@ -196,7 +196,6 @@ function BansSection() {
   }, [session]);
   useEffect(load, [load, banned]);
   if (!server) return null;
-  const selfRole = server.self?.role;
   const shown = (bans ?? []).filter((ban) => server.users[ban.userId]?.banned !== false);
   return (
     <>
@@ -219,8 +218,8 @@ function BansSection() {
                 : by
                   ? t("serverSettings.bans.bannedBy", { name: by, date })
                   : t("serverSettings.bans.bannedOn", { date });
-            // The owner can unban anyone, and admins only members, as with banning.
-            const canUnban = !!user && (selfRole === "owner" || user.role === "member");
+            // Only from a role above theirs, as with banning.
+            const canUnban = !!user && user.outranked;
             return (
               <div key={ban.userId} className="device-row">
                 <Avatar name={name} seed={ban.userId} avatar={user?.avatar ?? null} size={36} />
@@ -234,7 +233,7 @@ function BansSection() {
                 <button
                   className="btn btn-small"
                   disabled={!canUnban}
-                  title={canUnban ? undefined : t("serverSettings.bans.ownerOnly")}
+                  title={canUnban ? undefined : t("serverSettings.bans.notAbove")}
                   onClick={() => void run(async () => { await session().unbanUser(ban.userId); load(); })}
                 >
                   <UserRound size={13} /> {t("serverSettings.bans.unban")}
@@ -278,7 +277,8 @@ function MembersSection() {
             key={user.id}
             className="device-row is-button"
             onClick={(event) => {
-              const canAct = user.id !== server.self?.userId && user.role !== "owner" && (selfRole === "owner" || user.role === "member");
+              // From a role above theirs: Admin is the owner's to give, and banning is for those whose role may.
+              const canAct = user.outranked && ((selfRole === "owner" && !user.bot) || mayOn(server, "members.ban"));
               if (canAct) setMenu({ x: event.clientX, y: event.clientY, userId: user.id });
             }}
           >
@@ -309,7 +309,7 @@ function MembersSection() {
                   onSelect: () => void run(() => session().setServerRole(target.id, target.role === "admin" ? "member" : "admin")),
                 }]
               : []),
-            { label: t("serverSettings.ban.action"), icon: <Ban size={15} />, danger: true, onSelect: () => setBanning(target) },
+            ...(mayOn(server, "members.ban") ? [{ label: t("serverSettings.ban.action"), icon: <Ban size={15} />, danger: true, onSelect: () => setBanning(target) }] : []),
           ]}
         />
       )}
@@ -525,20 +525,20 @@ function DeleteAccountSection({ onClose }: { onClose: () => void }) {
 
 export function ServerSettings({ initialSection, onClose }: { initialSection?: string; onClose: () => void }) {
   const server = useActiveServer();
-  const isAdmin = isServerAdmin(server?.self?.role);
+  const may = (permission: SelfPermission) => mayOn(server, permission);
   // For whoever may make a bot, and whoever has one already.
-  const hasBots = isAdmin || !!server?.info?.allow_member_bots || Object.values(server?.users ?? {}).some((user) => user.bot?.ownerId === server?.self?.userId && !user.deleted);
-  const [section, setSection] = useState(initialSection ?? (isAdmin ? "overview" : "leave"));
+  const hasBots = may("bots.create") || may("roles.manage") || Object.values(server?.users ?? {}).some((user) => user.bot?.ownerId === server?.self?.userId && !user.deleted);
+  // Each section is for whoever's role may do what it's for.
   const sections = [
-    ...(isAdmin
+    ...(may("server.manage") ? [{ id: "overview", label: t("serverSettings.sections.overview"), icon: ServerIcon }] : []),
+    ...(may("invites.create") || may("invites.manage") || may("server.manage") ? [{ id: "invites", label: t("serverSettings.sections.invites"), icon: LinkIcon }] : []),
+    ...(may("members.ban") || may("roles.manage") ? [{ id: "members", label: t("serverSettings.sections.members"), icon: Users }] : []),
+    ...(may("reports.view") ? [{ id: "reports", label: t("serverSettings.sections.reports"), icon: Flag }] : []),
+    ...(may("members.ban") ? [{ id: "bans", label: t("serverSettings.sections.bans"), icon: Ban }] : []),
+    ...(may("emotes.manage") ? [{ id: "emotes", label: t("serverSettings.sections.emotes"), icon: Smile }] : []),
+    ...(may("sounds.manage") ? [{ id: "soundboard", label: t("serverSettings.sections.soundboard"), icon: AudioLines }] : []),
+    ...(may("server.manage")
       ? [
-          { id: "overview", label: t("serverSettings.sections.overview"), icon: ServerIcon },
-          { id: "invites", label: t("serverSettings.sections.invites"), icon: LinkIcon },
-          { id: "members", label: t("serverSettings.sections.members"), icon: Users },
-          { id: "reports", label: t("serverSettings.sections.reports"), icon: Flag },
-          { id: "bans", label: t("serverSettings.sections.bans"), icon: Ban },
-          { id: "emotes", label: t("serverSettings.sections.emotes"), icon: Smile },
-          { id: "soundboard", label: t("serverSettings.sections.soundboard"), icon: AudioLines },
           { id: "storage", label: t("serverSettings.sections.storage"), icon: HardDrive },
           { id: "screen", label: t("serverSettings.sections.screen"), icon: MonitorUp },
         ]
@@ -547,6 +547,7 @@ export function ServerSettings({ initialSection, onClose }: { initialSection?: s
     { id: "leave", label: t("serverSettings.sections.leave"), icon: LogOut, danger: true },
     { id: "delete", label: t("serverSettings.sections.delete"), icon: Trash2, danger: true },
   ];
+  const [section, setSection] = useState(initialSection ?? sections[0]!.id);
   return (
     <SettingsFrame title={server?.entry.name ?? t("serverSettings.overview.title")} sections={sections} section={section} onSection={setSection} onClose={onClose}>
       {section === "overview" && <OverviewSection />}

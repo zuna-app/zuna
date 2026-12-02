@@ -39,7 +39,7 @@ import { muteEntries } from "@/lib/mute";
 import { ReadTicks, readUpToOf } from "@/features/chat/MessageDetails";
 import { ChannelSections } from "@/features/voice/ChannelList";
 import { findConversation, useActiveServer, useApp } from "@/state/store";
-import { isServerAdmin } from "@/lib/roles";
+import { mayOn } from "@/lib/roles";
 import { StorageBanner } from "./StorageBanner";
 
 type Filter = "all" | "channels" | "people" | "bots" | "groups" | "unread";
@@ -226,7 +226,10 @@ export function ConversationList() {
   const conversations = server?.conversations ?? [];
   const users = server?.users ?? {};
   const selfId = server?.self?.userId ?? "";
-  const isAdmin = isServerAdmin(server?.self?.role);
+  // The server's settings show for whoever may change any of it, and making channels for whoever may.
+  const managesAny = (["server.manage", "invites.create", "invites.manage", "members.ban", "reports.view", "emotes.manage", "sounds.manage", "bots.create", "roles.manage"] as const).some((name) => mayOn(server, name));
+  const makesChannels = mayOn(server, "channels.manage");
+  const makesGroups = mayOn(server, "groups.create");
 
   // Message search runs against the encrypted index on this device.
   const [messageHits, setMessageHits] = useState<SearchResult[]>([]);
@@ -318,8 +321,8 @@ export function ConversationList() {
 
   const headerEntries: MenuEntry[] = [
     { label: t("conversations.menu.invite"), icon: <LinkIcon size={15} />, onSelect: () => setOverlay({ type: "invite" }) },
-    { label: t("conversations.newGroup"), icon: <UsersRound size={15} />, onSelect: () => setOverlay({ type: "new-group" }) },
-    ...(isAdmin ? [{ label: t("conversations.menu.serverSettings"), icon: <SettingsIcon size={15} />, onSelect: () => setOverlay({ type: "server-settings" }) }] : []),
+    ...(makesGroups ? [{ label: t("conversations.newGroup"), icon: <UsersRound size={15} />, onSelect: () => setOverlay({ type: "new-group" }) }] : []),
+    ...(managesAny ? [{ label: t("conversations.menu.serverSettings"), icon: <SettingsIcon size={15} />, onSelect: () => setOverlay({ type: "server-settings" }) }] : []),
     { separator: true },
     {
       label: t("conversations.menu.leave"),
@@ -329,7 +332,7 @@ export function ConversationList() {
     },
   ];
 
-  const showsChannels = server.channels.length > 0 || isAdmin;
+  const showsChannels = server.channels.length > 0 || makesChannels;
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: t("conversations.filters.all") },
     ...(showsChannels ? [{ id: "channels" as const, label: t("conversations.filters.channels") }] : []),
@@ -380,11 +383,13 @@ export function ConversationList() {
         </button>
         {/* The connection shows here, as in Telegram's web app. */}
         <ConnectionStatus />
-        <Tooltip text={t("conversations.newGroup")}>
-          <button className="icon-btn" onClick={() => setOverlay({ type: "new-group" })} aria-label={t("conversations.newGroup")}>
-            <SquarePen size={17} />
-          </button>
-        </Tooltip>
+        {makesGroups && (
+          <Tooltip text={t("conversations.newGroup")}>
+            <button className="icon-btn" onClick={() => setOverlay({ type: "new-group" })} aria-label={t("conversations.newGroup")}>
+              <SquarePen size={17} />
+            </button>
+          </Tooltip>
+        )}
       </header>
 
       {/* For admins alone, whichever chat is open, until the disk has room again. */}
@@ -458,7 +463,7 @@ export function ConversationList() {
         {visible.length === 0 && hidden.length === 0 && messageHits.length === 0 && filter !== "channels" && !(query && searching) && (
           <div className="empty-state" style={{ padding: "32px 20px" }}>
             <p>{query ? t("conversations.empty.noMatch") : filter === "unread" ? t("conversations.empty.caughtUp") : filter === "groups" ? t("conversations.empty.noGroups") : t("conversations.empty.quiet")}</p>
-            {!query && filter !== "unread" && (
+            {!query && filter !== "unread" && (filter !== "groups" || makesGroups) && (
               <button className="btn btn-small" onClick={() => setOverlay({ type: filter === "groups" ? "new-group" : "invite" })}>
                 {filter === "groups" ? t("conversations.empty.createGroup") : t("conversations.menu.invite")}
               </button>

@@ -37,7 +37,7 @@ import { useActiveServer, useApp } from "@/state/store";
 import { SharedMediaContent, SharedMediaRows, sharedTitle } from "./SharedMedia";
 import { PinsContent, SearchContent } from "./SidePanelMessages";
 import { t } from "@/lib/i18n";
-import { isServerAdmin } from "@/lib/roles";
+import { mayIn, mayOn } from "@/lib/roles";
 
 export function SidePanel({ conversation }: { conversation: ConversationView }) {
   const panel = useApp((state) => state.panel);
@@ -319,14 +319,14 @@ function ChannelInfo({ conversation }: { conversation: ConversationView }) {
   const session = useApp((state) => state.session);
   const setOverlay = useApp((state) => state.setOverlay);
   const [muteMenu, setMuteMenu] = useState<{ x: number; y: number } | null>(null);
-  const isAdmin = isServerAdmin(server?.self?.role);
+  const mayEdit = mayOn(server, "channels.manage");
   const adminOnly = !!server?.channels.find((channel) => channel.id === conversation.groupId)?.adminOnly;
   return (
     <div className="side-body">
       <div className="side-section">
         <h3 style={{ padding: "4px 8px" }}>#{conversation.title}</h3>
         {conversation.description && <p className="side-hint selectable" style={{ padding: "0 8px 6px" }}>{conversation.description}</p>}
-        {isAdmin && (
+        {mayEdit && (
           <button className="side-row is-button" onClick={() => setOverlay({ type: "channel", channelId: conversation.groupId! })}>
             <Pencil size={17} />
             <span className="grow">{t("channels.edit")}</span>
@@ -377,7 +377,10 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
   const [memberMenu, setMemberMenu] = useState<{ x: number; y: number; userId: string } | null>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
   const selfId = server?.self?.userId ?? "";
-  const isAdmin = conversation.members.find((member) => member.userId === selfId)?.role === "admin";
+  // What this person may do here is the core's to say: a group's admins may do everything.
+  const mayDetails = mayIn(conversation, "group.details");
+  const mayAdd = mayIn(conversation, "group.add");
+  const mayManage = mayIn(conversation, "group.manage");
   const groupId = conversation.groupId!;
 
   const members = [...conversation.members].sort((a, b) => {
@@ -395,7 +398,7 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
       <div className="profile-card">
         <div className="avatar-edit">
           <Avatar name={conversation.title} seed={groupId} avatar={conversation.avatar} size={80} />
-          {isAdmin && (
+          {mayDetails && (
             <>
               <button className="avatar-edit-button" onClick={() => avatarInput.current?.click()} aria-label={t("details.group.changePicture")}>
                 <Camera size={18} />
@@ -427,7 +430,7 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
           <>
             <h2 className="row" style={{ gap: 6 }}>
               {conversation.title}
-              {isAdmin && (
+              {mayDetails && (
                 <button className="icon-btn is-small" onClick={() => setEditing(true)} aria-label={t("details.group.edit")}>
                   <Pencil size={14} />
                 </button>
@@ -448,7 +451,7 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
       <div className="side-section">
         <h4 className="row" style={{ justifyContent: "space-between" }}>
           {t("details.group.members", { count: conversation.members.length })}
-          {isAdmin && (
+          {mayAdd && (
             <Tooltip text={t("details.group.addPeople")}>
               <button className="icon-btn is-small" onClick={() => setOverlay({ type: "add-members", groupId })} aria-label={t("details.group.addPeople")}>
                 <UserPlus size={15} />
@@ -487,9 +490,9 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
         })}
       </div>
 
-      <DisappearingRow conversation={conversation} canChange={isAdmin} />
+      <DisappearingRow conversation={conversation} canChange={mayManage} />
 
-      {isAdmin && (
+      {mayManage && (
         <div className="side-section">
           <div className="side-row">
             <Eye size={17} />
@@ -521,7 +524,7 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
           <LogOut size={17} />
           <span className="grow">{t("details.group.leave")}</span>
         </button>
-        {isAdmin && (
+        {mayManage && (
           <button
             className="side-row is-button is-danger"
             onClick={() =>
@@ -552,7 +555,7 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
                     : { label: t("details.member.block"), icon: <Ban size={15} />, onSelect: () => void run(() => session().setBlocked(memberMenu.userId, true)) },
                 ]
               : []),
-            ...(isAdmin
+            ...(mayManage
               ? [
                   {
                     label: conversation.members.find((item) => item.userId === memberMenu.userId)?.role === "admin" ? t("details.member.removeAdmin") : t("details.member.makeAdmin"),

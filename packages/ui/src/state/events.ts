@@ -368,6 +368,14 @@ export function coreEvents(
       case "storage":
         patchServer(event.serverId, { storage: event.storage });
         break;
+      case "roles":
+        void get()
+          .session(event.serverId)
+          .getRoles()
+          .then((roles) => patchServer(event.serverId, { roles }))
+          .catch(() => undefined);
+        refreshUsers(event.serverId);
+        break;
       case "notify":
         notify(event);
         break;

@@ -11,6 +11,7 @@ import { commandsFor } from "@/lib/bots";
 import { focusComposer, registerComposer } from "@/lib/focus";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { useGrowWithText } from "@/lib/grow";
+import { mayIn } from "@/lib/roles";
 import { MAX_ROUND_SECONDS, ROUND_SIZE, RoundRecorder } from "@/lib/round";
 import { useSlowWait, waitText } from "@/lib/slow-mode";
 import { MAX_VOICE_SECONDS, VoiceRecorder } from "@/lib/voice";
@@ -83,10 +84,9 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
   const [sent, setSent] = useState<{ key: string; until: number } | null>(null);
   /** How long the channel's slow mode still holds back the next message, in seconds. Editing one isn't held back. */
   const slowWait = useSlowWait(conversation, sent?.key === conversation.key ? sent.until : 0);
-  /** A message is on its way, so in slow mode the next one waits from now, unless you're an admin. */
+  /** A message is on its way, so in slow mode the next one waits from now, unless your role is exempt. */
   const startSlowWait = () => {
-    const admin = conversation.members.some((member) => member.userId === selfId && member.role === "admin");
-    if (conversation.slowMode > 0 && !admin) setSent({ key: conversation.key, until: Date.now() + conversation.slowMode * 1000 });
+    if (conversation.slowMode > 0 && !mayIn(conversation, "slow.exempt")) setSent({ key: conversation.key, until: Date.now() + conversation.slowMode * 1000 });
   };
   // A channel's messages are edited where they are, so its message box only ever writes new ones.
   const editing = useApp((state) => (isChannel ? null : (state.editing[listId] ?? null)));

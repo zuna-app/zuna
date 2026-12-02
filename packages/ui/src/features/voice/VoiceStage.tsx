@@ -121,10 +121,10 @@ function MemberMenu({ userId, channelId, call, member, x, y, onClose }: { userId
   const canTalk = useVoice((state) => !state.serverMuted && !state.noMic);
   const toggleMute = useVoice((state) => state.toggleMute);
   const toggleDeafen = useVoice((state) => state.toggleDeafen);
-  const selfRole = server?.self?.role;
   const isSelf = userId === server?.self?.userId;
   const target = server?.users[userId];
-  const canModerate = !call && !isSelf && (selfRole === "owner" || (selfRole === "admin" && target?.role === "member"));
+  // In a voice channel whoever's role may moderate there, on anyone whose role is below theirs. A call is between the people in it.
+  const canModerate = !call && !isSelf && !!target?.outranked && !!server?.channels.find((item) => item.id === channelId)?.may.includes("voice.moderate");
   const fail = (error: Error) => toast(error.message, "error");
   const entries: MenuEntry[] = [
     // On yourself, what the buttons below the call do, as there's nothing to do to yourself.
@@ -422,7 +422,8 @@ export function VoiceStage({ room, expanded, onExpand }: { room: StageRoom; expa
   const focused = focus ? videos.find((video) => video.key === focus) : undefined;
   const people = members.length + ringing.length + screens.length + (watch ? 1 : 0);
   const columns = Math.min(4, Math.ceil(Math.sqrt(Math.max(1, people))));
-  const shareRefusal = screenRefusal(server?.info?.screen_share, server?.self?.role, room.screenLimit);
+  // In a call anyone may share, and in a voice channel whoever's role may there.
+  const shareRefusal = screenRefusal(server?.info?.screen_share, room.call || !!server?.channels.find((item) => item.id === room.id)?.may.includes("voice.screen"), room.screenLimit);
   // A camera or a shared screen is watched rather than listened to, so the screen stays on while one is here.
   useScreenAwake(status !== "connecting" && videos.length > 0);
 

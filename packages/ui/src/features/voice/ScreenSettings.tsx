@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
 import { bitrateName, heightName, rateName, SCREEN_BITRATES, SCREEN_HEIGHTS, SCREEN_LIMIT_BITRATES, SCREEN_RATES, screenLimitsText, VOICE_DEFAULTS } from "@/voice/settings";
 import { useVoice } from "@/voice/store";
-import { isServerAdmin } from "@/lib/roles";
+import { manages } from "@/lib/roles";
 
 /**
  * A choice among numbers, with those a server's limit rules out shown as unavailable. Extras
@@ -55,18 +55,6 @@ export function NumberSelect({
   );
 }
 
-function Segmented<Value extends string>({ value, options, onChange, label }: { value: Value; options: { id: Value; label: string }[]; onChange: (value: Value) => void; label: string }) {
-  return (
-    <div className="segmented" role="group" aria-label={label}>
-      {options.map((option) => (
-        <button key={option.id} className={value === option.id ? "is-active" : ""} onClick={() => onChange(option.id)} aria-pressed={value === option.id}>
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** How this device shares a screen and watches others', within what its server allows. */
 export function ScreenSettingsSection() {
   const settings = useVoice((state) => state.settings);
@@ -78,7 +66,7 @@ export function ScreenSettingsSection() {
   const rules = server?.info?.screen_share;
   const role = server?.self?.role;
   const shown = rules ?? DEFAULT_SCREEN_RULES;
-  const exempt = shown.admins_exempt && isServerAdmin(role);
+  const exempt = shown.admins_exempt && manages(role);
   const limit = (value: number) => (exempt ? 0 : value);
   const automatic = screenTerms({ height: settings.screenHeight, fps: settings.screenFps, kbps: null }, rules, role).kbps;
   const limits = screenLimitsText(rules, role);
@@ -145,17 +133,8 @@ export function ServerScreenSection() {
       {!server?.info?.voice && <p className="channel-voice-note">{t("channels.noMediaServer")}</p>}
 
       <h3 className="settings-subhead">{t("voice.serverScreen.permissions")}</h3>
-      <SettingRow title={t("voice.serverScreen.whoCanShare")} hint={t("voice.serverScreen.whoCanShareHint")}>
-        <Segmented
-          value={rules.who}
-          options={[
-            { id: "everyone", label: t("voice.serverScreen.everyone") },
-            { id: "admins", label: t("voice.serverScreen.admins") },
-            { id: "nobody", label: t("voice.serverScreen.nobody") },
-          ]}
-          onChange={(who) => change({ who })}
-          label={t("voice.serverScreen.whoCanShare")}
-        />
+      <SettingRow title={t("voice.serverScreen.allow")} hint={t("voice.serverScreen.allowHint")}>
+        <Switch on={rules.on} onChange={(on) => change({ on })} label={t("voice.serverScreen.allow")} />
       </SettingRow>
       <SettingRow title={t("voice.serverScreen.allowAudio")} hint={t("voice.serverScreen.allowAudioHint")}>
         <Switch on={rules.sound} onChange={(sound) => change({ sound })} label={t("voice.serverScreen.allowAudio")} />

@@ -42,17 +42,18 @@ const MemberRow = memo(function MemberRow({ user, online }: { user: UserView; on
 });
 
 /**
- * Who can read a channel, which is everyone on the server, or only its admins and owner
- * when it's admin-only, as Discord lists them on the right: those online first, then the
- * rest, faded. A bot only reads the channels it was given, so the bots listed are the ones
- * in this channel, by themselves.
+ * Who can read a channel, which is everyone on the server, or, when Member doesn't see it, those
+ * whose role does, who are its roster, as Discord lists them on the right: those online first,
+ * then the rest, faded. A bot only reads the channels it was given, so the bots listed are the
+ * ones in this channel, by themselves.
  */
 export function MemberList({ members, groupId }: { members: GroupMemberView[]; groupId: string | null }) {
   const everyone = useApp(
     useShallow((state) => {
       const server = activeServerOf(state);
-      const adminsOnly = !!server?.channels.find((channel) => channel.id === groupId)?.adminOnly;
-      return Object.values(server?.users ?? {}).filter((user) => !user.banned && !user.deleted && (!adminsOnly || user.role !== "member"));
+      const forSome = !!server?.channels.find((channel) => channel.id === groupId)?.adminOnly;
+      const inRoster = new Set(members.map((member) => member.userId));
+      return Object.values(server?.users ?? {}).filter((user) => !user.banned && !user.deleted && (!forSome || inRoster.has(user.id)));
     }),
   );
   const [online, offline, bots] = useMemo(() => {

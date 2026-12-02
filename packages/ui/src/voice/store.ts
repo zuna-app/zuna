@@ -402,7 +402,7 @@ export const useVoice = create<VoiceState>((set, get) => {
       elsewhere: mark("voice.ended.elsewhere"),
       disconnected: mark("voice.ended.disconnected"),
       deleted: mark("voice.ended.deleted"),
-      removed: mark("voice.ended.adminsOnly"),
+      removed: mark("voice.ended.notForYourRole"),
       banned: mark("voice.ended.banned"),
     };
     const call: Record<string, MessageKey> = {

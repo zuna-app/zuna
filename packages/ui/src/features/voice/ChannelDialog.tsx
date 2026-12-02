@@ -2,6 +2,7 @@ import { SLOW_MODE_TIMES } from "@zuna/core";
 import { Hash, Trash2, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { Confirm, Field, Modal, Spinner, Switch, useAction } from "@/components/ui";
+import { mayOn } from "@/lib/roles";
 import { timerText } from "@/lib/disappearing";
 import { mark, t, tx, type MessageKey } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
@@ -38,6 +39,7 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
   const [sounds, setSounds] = useState(channel?.sounds ?? true);
   const [watch, setWatch] = useState(channel?.watch ?? true);
   const [adminOnly, setAdminOnly] = useState(channel?.adminOnly ?? false);
+  const managesRoles = mayOn(server, "roles.manage");
   const [slowOn, setSlowOn] = useState((channel?.slowMode ?? 0) > 0);
   const [slowMode, setSlowMode] = useState(channel?.slowMode || 30);
   const [deleting, setDeleting] = useState(false);
@@ -50,9 +52,9 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
     run(async () => {
       const details = { name: finalName, topic: topic.trim(), category: category.trim(), bitrate: type === "voice" && bitrate ? bitrate : undefined };
       if (channel) {
-        await session().updateChannel(channel.id, { ...details, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, adminOnly, slowMode: slowOn ? slowMode : 0 });
+        await session().updateChannel(channel.id, { ...details, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, adminOnly: managesRoles ? adminOnly : undefined, slowMode: slowOn ? slowMode : 0 });
       } else {
-        const id = await session().createChannel({ ...details, type, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, adminOnly, slowMode: slowOn ? slowMode : 0 });
+        const id = await session().createChannel({ ...details, type, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, adminOnly: managesRoles && adminOnly, slowMode: slowOn ? slowMode : 0 });
         // Opening a voice channel is coming into it, which making one isn't asking for.
         if (type === "text") selectConversation(`group:${id}`);
       }
@@ -128,13 +130,16 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
           <option key={item} value={item} />
         ))}
       </datalist>
-      <div className="field channel-switch">
-        <span className="grow">
-          <span className="field-label">{t("channels.adminsOnly")}</span>
-          <span className="setting-hint">{adminOnly && channel && !channel.adminOnly ? t("channels.editor.adminOnlyNow") : t("channels.form.adminOnlyHint")}</span>
-        </span>
-        <Switch on={adminOnly} onChange={setAdminOnly} label={t("channels.adminsOnly")} />
-      </div>
+      {/* What a channel says of a role is the owner's and admins' alone. */}
+      {managesRoles && (
+        <div className="field channel-switch">
+          <span className="grow">
+            <span className="field-label">{t("channels.adminsOnly")}</span>
+            <span className="setting-hint">{adminOnly && channel && !channel.adminOnly ? t("channels.editor.adminOnlyNow") : t("channels.form.adminOnlyHint")}</span>
+          </span>
+          <Switch on={adminOnly} onChange={setAdminOnly} label={t("channels.adminsOnly")} />
+        </div>
+      )}
       <div className="field channel-switch">
         <span className="grow">
           <span className="field-label">{t("channels.form.slowMode")}</span>

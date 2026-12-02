@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Modal, Spinner, useAction } from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
 import { formatUpcoming } from "@/lib/format";
+import { mayOn } from "@/lib/roles";
 import { t, tx } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
 import { JoinFlow } from "@/features/onboarding/Onboarding";
@@ -63,7 +64,9 @@ export function InvitePanel() {
   const [uses, setUses] = useState(USE_OPTIONS[3]!.value);
   const [link, setLink] = useState<string | null>(null);
   const [invites, setInvites] = useState<Invite[] | null>(null);
-  const canManage = server?.self?.role !== "member" || server?.info?.allow_member_invites;
+  // Making invites, and seeing one's own, is for whoever's role may, and everyone's for whoever's may manage them.
+  const canCreate = mayOn(server, "invites.create");
+  const canManage = canCreate || mayOn(server, "invites.manage");
 
   const refresh = () => {
     if (!canManage) return;
@@ -80,13 +83,15 @@ export function InvitePanel() {
     return (
       <div className="notice">
         <LinkIcon size={15} />
-        <span>{t("invites.adminsOnly")}</span>
+        <span>{t("invites.notForYourRole")}</span>
       </div>
     );
   }
 
   return (
     <div className="col" style={{ gap: 14 }}>
+      {canCreate && (
+        <>
       <div className="row" style={{ alignItems: "flex-start" }}>
         <div className="field grow">
           <span className="field-label">{t("invites.expiresAfter")}</span>
@@ -122,6 +127,8 @@ export function InvitePanel() {
             <Copy size={14} />
           </button>
         </div>
+      )}
+        </>
       )}
       {invites && invites.length > 0 && (
         <div className="field">

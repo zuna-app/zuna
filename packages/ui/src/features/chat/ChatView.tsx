@@ -19,7 +19,7 @@ import { BotBadge } from "@/components/ui";
 import { MessageList } from "./MessageList";
 import { SidePanel } from "./SidePanel";
 import { t, tx } from "@/lib/i18n";
-import { isServerAdmin } from "@/lib/roles";
+import { mayIn, mayOn } from "@/lib/roles";
 
 const MEMBERS_KEY = "zuna-member-list";
 
@@ -246,10 +246,9 @@ function SlowMode({ conversation }: { conversation: ConversationView }) {
 
 /** The top of a channel's history, as in Discord. */
 function ChannelWelcome({ conversation, voice }: { conversation: ConversationView; voice?: boolean }) {
-  const role = useActiveField((server) => server.self?.role, undefined);
+  const mayEdit = useActiveField((server) => mayOn(server, "channels.manage"), false);
   const adminOnly = useActiveField((server) => !!server.channels.find((channel) => channel.id === conversation.groupId)?.adminOnly, false);
   const setOverlay = useApp((state) => state.setOverlay);
-  const isAdmin = isServerAdmin(role);
   return (
     <div className="channel-welcome">
       <span className="channel-welcome-icon">{voice ? <Volume2 size={40} /> : <Hash size={44} />}</span>
@@ -261,7 +260,7 @@ function ChannelWelcome({ conversation, voice }: { conversation: ConversationVie
       <p className="channel-welcome-lock">
         <Lock size={13} /> {adminOnly ? t("channels.welcome.encryptedAdmins") : t("channels.welcome.encryptedEveryone")}
       </p>
-      {isAdmin && conversation.groupId && (
+      {mayEdit && conversation.groupId && (
         <button className="channel-welcome-edit" onClick={() => setOverlay({ type: "channel", channelId: conversation.groupId! })}>
           <Pencil size={15} /> {t("channels.edit")}
         </button>
@@ -285,8 +284,8 @@ function SelectionBar({ conversation, listId }: { conversation: ConversationView
   const { busy, run } = useAction();
   // In the chat's order, whatever order they were picked in.
   const picked = items.filter((item) => ids.includes(item.id));
-  const isAdmin = conversation.members.find((member) => member.userId === selfId)?.role === "admin";
-  const canDelete = picked.length > 0 && picked.every((item) => item.senderId === selfId || (conversation.kind !== "dm" && isAdmin));
+  const moderates = mayIn(conversation, "messages.moderate");
+  const canDelete = picked.length > 0 && picked.every((item) => item.senderId === selfId || moderates);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const stop = () => toggleSelected(listId, null);
   useEscape(stop);
