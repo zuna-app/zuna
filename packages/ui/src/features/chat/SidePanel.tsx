@@ -330,7 +330,7 @@ function ChannelInfo({ conversation }: { conversation: ConversationView }) {
   const setOverlay = useApp((state) => state.setOverlay);
   const [muteMenu, setMuteMenu] = useState<{ x: number; y: number } | null>(null);
   const mayEdit = mayOn(server, "channels.manage");
-  const adminOnly = !!server?.channels.find((channel) => channel.id === conversation.groupId)?.adminOnly;
+  const restricted = !!server?.channels.find((channel) => channel.id === conversation.groupId)?.restricted;
   return (
     <div className="side-body">
       <div className="side-section">
@@ -367,7 +367,7 @@ function ChannelInfo({ conversation }: { conversation: ConversationView }) {
           <Lock size={17} />
           <span className="grow">
             {t("details.channel.encrypted")}
-            <span className="side-row-hint">{adminOnly ? t("details.channel.adminsRead") : t("details.channel.everyoneReads")}</span>
+            <span className="side-row-hint">{restricted ? t("details.channel.rolesRead") : t("details.channel.everyoneReads")}</span>
           </span>
         </div>
       </div>

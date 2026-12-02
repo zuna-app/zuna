@@ -853,16 +853,21 @@ async function runIn(name) {
     await again.keyboard.press("Enter");
     await again.locator(".msg.is-channel", { hasText: "hello channel" }).waitFor({ timeout: 15_000 });
     check("a text channel works", true);
-    // An admin-only channel lists its admins alone, and deleting one asks first, in the app's own question.
+    // A channel Member doesn't see lists only those whose role sees it, with a lock, and deleting one asks first,
+    // in the app's own question.
     await again.locator(".member-list .member-item", { hasText: "Priya" }).waitFor({ timeout: 15_000 });
     await again.locator(".channel-section-head", { hasText: "Text channels" }).hover();
     await again.getByRole("button", { name: /New channel in Text channels/ }).click();
     await fill(again.getByPlaceholder("new-channel"), "staff");
-    await again.getByRole("switch", { name: "Admins only" }).click();
+    await again.getByRole("radiogroup", { name: "See channels" }).getByRole("radio", { name: "Deny" }).click();
+    await again.getByText("Only the roles allowed to see this channel can see and join it.").waitFor({ timeout: 5_000 });
+    await sleep(300);
+    await again.screenshot({ path: prefix("08a-channel-permissions") });
     await again.getByRole("button", { name: "Create channel" }).click();
     await again.locator(".chat-title", { hasText: "staff" }).waitFor({ timeout: 15_000 });
     await again.locator(".member-list .member-item", { hasText: "Alex Rivera" }).waitFor({ timeout: 15_000 });
-    check("an admin-only channel lists its admins alone", (await again.locator(".member-list .member-item", { hasText: "Priya" }).count()) === 0);
+    await again.locator(".channel-row", { hasText: "staff" }).getByLabel("Only some roles see this channel").waitFor({ timeout: 15_000 });
+    check("a channel Member doesn't see lists only those whose role sees it", (await again.locator(".member-list .member-item", { hasText: "Priya" }).count()) === 0);
     const staff = again.locator(".channel-row", { hasText: "staff" });
     await staff.click({ button: "right" });
     await again.getByRole("menuitem", { name: "Delete channel" }).click();
@@ -1320,6 +1325,27 @@ async function runIn(name) {
     check("a role that may not send has a line in place of the message box", (await gone.locator(".composer-input").count()) === 0);
     await sleep(300);
     await gone.screenshot({ path: prefix("08d-read-only") });
+    // A channel Member doesn't see, which Moderators still do: whoever holds it sees it with a lock, and is taken
+    // out when their role is Member again.
+    await again.locator(".channel-section-head", { hasText: "Text channels" }).hover();
+    await again.getByRole("button", { name: /New channel in Text channels/ }).click();
+    await fill(again.getByPlaceholder("new-channel"), "mods");
+    await again.getByRole("radiogroup", { name: "See channels" }).getByRole("radio", { name: "Deny" }).click();
+    await again.getByRole("button", { name: "Create channel" }).click();
+    await again.locator(".chat-title", { hasText: "mods" }).waitFor({ timeout: 15_000 });
+    const mods = gone.locator(".channel-row", { hasText: "mods" });
+    await mods.getByLabel("Only some roles see this channel").waitFor({ timeout: 20_000 });
+    check("a role a channel isn't refused to sees it, with a lock", true);
+    await again.locator(".server-title").click();
+    await again.getByRole("menuitem", { name: "Server settings" }).click();
+    await again.locator(".settings-nav-item", { hasText: "Members" }).click();
+    await again.locator(".device-row.is-button", { hasText: "Lee Leaving" }).click();
+    await again.getByRole("menuitem", { name: "Role" }).click();
+    await again.getByRole("menuitem", { name: "Member", exact: true }).click();
+    await again.locator(".device-row", { hasText: "Lee Leaving" }).locator(".role-chip", { hasText: "Moderators" }).waitFor({ state: "detached", timeout: 10_000 });
+    await again.keyboard.press("Escape");
+    await mods.waitFor({ state: "detached", timeout: 20_000 });
+    check("someone whose role no longer sees a channel loses it", true);
 
     await gone.getByLabel("Settings", { exact: true }).click();
     await gone.getByRole("button", { name: "Delete account" }).click();

@@ -127,7 +127,7 @@ function BotSettings({ bot, onChanged, onLink, onClose }: { bot: BotView; onChan
   // Listed bots, and which channels they're in, are the owner's and admins' alone.
   const isAdmin = mayOn(server, "roles.manage");
   // A bot has no role, and is given only channels Member sees.
-  const textChannels = server.channels.filter((channel) => channel.type === "text" && !channel.unreadable && !channel.adminOnly);
+  const textChannels = server.channels.filter((channel) => channel.type === "text" && !channel.unreadable && !channel.restricted);
   const change = (changes: Parameters<ReturnType<typeof session>["updateBot"]>[1]) => void run(async () => {
     await session().updateBot(bot.id, changes);
     onChanged();

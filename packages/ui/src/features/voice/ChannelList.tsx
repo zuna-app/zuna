@@ -118,7 +118,7 @@ function ChannelRow({ channel, onMenu, canEdit }: { channel: ChannelView; onMenu
       >
         {channel.type === "voice" ? <Volume2 size={20} className="channel-icon" /> : <Hash size={20} className="channel-icon" />}
         <span className="channel-name truncate">{channelTitle(channel)}</span>
-        {channel.adminOnly && <Lock size={12} className="channel-admin-only" aria-label={t("channels.adminsOnly")} />}
+        {channel.restricted && <Lock size={12} className="channel-admin-only" aria-label={t("channels.private")} />}
         {conversation?.muted && <BellOff size={12} className="conv-muted" />}
         {channel.type === "voice" && channel.userLimit > 0 && (
           <span className={`channel-limit${full ? " is-full" : ""}`}>

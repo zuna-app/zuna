@@ -247,7 +247,7 @@ function SlowMode({ conversation }: { conversation: ConversationView }) {
 /** The top of a channel's history, as in Discord. */
 function ChannelWelcome({ conversation, voice }: { conversation: ConversationView; voice?: boolean }) {
   const mayEdit = useActiveField((server) => mayOn(server, "channels.manage"), false);
-  const adminOnly = useActiveField((server) => !!server.channels.find((channel) => channel.id === conversation.groupId)?.adminOnly, false);
+  const restricted = useActiveField((server) => !!server.channels.find((channel) => channel.id === conversation.groupId)?.restricted, false);
   const setOverlay = useApp((state) => state.setOverlay);
   return (
     <div className="channel-welcome">
@@ -258,7 +258,7 @@ function ChannelWelcome({ conversation, voice }: { conversation: ConversationVie
         {conversation.description ? ` ${conversation.description}` : ""}
       </p>
       <p className="channel-welcome-lock">
-        <Lock size={13} /> {adminOnly ? t("channels.welcome.encryptedAdmins") : t("channels.welcome.encryptedEveryone")}
+        <Lock size={13} /> {restricted ? t("channels.welcome.encryptedPrivate") : t("channels.welcome.encryptedEveryone")}
       </p>
       {mayEdit && conversation.groupId && (
         <button className="channel-welcome-edit" onClick={() => setOverlay({ type: "channel", channelId: conversation.groupId! })}>

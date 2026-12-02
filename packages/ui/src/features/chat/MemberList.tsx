@@ -54,7 +54,7 @@ export function MemberList({ members, groupId }: { members: GroupMemberView[]; g
   const everyone = useApp(
     useShallow((state) => {
       const server = activeServerOf(state);
-      const forSome = !!server?.channels.find((channel) => channel.id === groupId)?.adminOnly;
+      const forSome = !!server?.channels.find((channel) => channel.id === groupId)?.restricted;
       const inRoster = new Set(members.map((member) => member.userId));
       return Object.values(server?.users ?? {}).filter((user) => !user.banned && !user.deleted && (!forSome || inRoster.has(user.id)));
     }),

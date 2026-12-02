@@ -2,6 +2,7 @@ import { SLOW_MODE_TIMES } from "@zuna/core";
 import { Hash, Trash2, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { Confirm, Field, Modal, Spinner, Switch, useAction } from "@/components/ui";
+import { ChannelPermissionsField, cleanOverrides, sameOverrides } from "./ChannelPermissions";
 import { mayOn } from "@/lib/roles";
 import { timerText } from "@/lib/disappearing";
 import { mark, t, tx, type MessageKey } from "@/lib/i18n";
@@ -38,8 +39,11 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
   const [screenLimit, setScreenLimit] = useState(channel?.screenLimit ?? 0);
   const [sounds, setSounds] = useState(channel?.sounds ?? true);
   const [watch, setWatch] = useState(channel?.watch ?? true);
-  const [adminOnly, setAdminOnly] = useState(channel?.adminOnly ?? false);
+  const [overrides, setOverrides] = useState(channel?.permissions ?? {});
   const managesRoles = mayOn(server, "roles.manage");
+  const restricted = !!overrides.member?.refused.includes("channel.view");
+  // Whoever's role sees the channel now and wouldn't is taken out of it.
+  const hides = !!channel && Object.entries(overrides).some(([role, override]) => override.refused.includes("channel.view") && !channel.permissions[role]?.refused.includes("channel.view"));
   const [slowOn, setSlowOn] = useState((channel?.slowMode ?? 0) > 0);
   const [slowMode, setSlowMode] = useState(channel?.slowMode || 30);
   const [deleting, setDeleting] = useState(false);
@@ -52,9 +56,10 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
     run(async () => {
       const details = { name: finalName, topic: topic.trim(), category: category.trim(), bitrate: type === "voice" && bitrate ? bitrate : undefined };
       if (channel) {
-        await session().updateChannel(channel.id, { ...details, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, adminOnly: managesRoles ? adminOnly : undefined, slowMode: slowOn ? slowMode : 0 });
+        await session().updateChannel(channel.id, { ...details, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, slowMode: slowOn ? slowMode : 0 });
+        if (managesRoles && !sameOverrides(overrides, channel.permissions)) await session().setChannelPermissions(channel.id, cleanOverrides(overrides));
       } else {
-        const id = await session().createChannel({ ...details, type, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, adminOnly: managesRoles && adminOnly, slowMode: slowOn ? slowMode : 0 });
+        const id = await session().createChannel({ ...details, type, userLimit: type === "voice" ? userLimit : 0, screenLimit: type === "voice" ? screenLimit : 0, sounds: type === "voice" ? sounds : undefined, watch: type === "voice" ? watch : undefined, permissions: managesRoles ? cleanOverrides(overrides) : undefined, slowMode: slowOn ? slowMode : 0 });
         // Opening a voice channel is coming into it, which making one isn't asking for.
         if (type === "text") selectConversation(`group:${id}`);
       }
@@ -131,19 +136,16 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
         ))}
       </datalist>
       {/* What a channel says of a role is the owner's and admins' alone. */}
-      {managesRoles && (
-        <div className="field channel-switch">
-          <span className="grow">
-            <span className="field-label">{t("channels.adminsOnly")}</span>
-            <span className="setting-hint">{adminOnly && channel && !channel.adminOnly ? t("channels.editor.adminOnlyNow") : t("channels.form.adminOnlyHint")}</span>
-          </span>
-          <Switch on={adminOnly} onChange={setAdminOnly} label={t("channels.adminsOnly")} />
-        </div>
+      {managesRoles && server && (
+        <>
+          <ChannelPermissionsField roles={server.roles} type={type} value={overrides} onChange={setOverrides} />
+          {hides && <p className="channel-voice-note">{t("channels.permissions.takesOut")}</p>}
+        </>
       )}
       <div className="field channel-switch">
         <span className="grow">
           <span className="field-label">{t("channels.form.slowMode")}</span>
-          <span className="setting-hint">{t("channels.form.slowModeHint")}</span>
+          <span className="setting-hint">{t("channels.form.slowModeRoles")}</span>
         </span>
         <Switch on={slowOn} onChange={setSlowOn} label={t("channels.form.slowMode")} />
       </div>
@@ -202,7 +204,7 @@ export function ChannelDialog({ channelId, channelType, onClose }: { channelId?:
         </>
       )}
       <p className="channel-note">
-        {adminOnly ? t("channels.dialog.noteAdmins") : t("channels.dialog.noteEveryone")} {t("channels.dialog.noteEncrypted")}
+        {restricted ? t("channels.dialog.notePrivate") : t("channels.dialog.noteEveryone")} {t("channels.dialog.noteEncrypted")}
       </p>
       {deleting && channel && (
         <Confirm
