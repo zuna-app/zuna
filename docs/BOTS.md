@@ -34,7 +34,7 @@ Private means a bot can't be found, never that it can't be seen: nobody is in a 
 
 Its owner also chooses who may add it to groups: only them, the server's admins too, or anyone. A private bot is always its owner's alone to add. The server holds everyone to that, and so does the bot itself: brought into a group by someone its owner didn't allow, which only a server that lies would let happen, it leaves.
 
-A bot can't start a group or write to anyone first, make invites or other bots, be one of the server's admins, or join voice, and it hears nothing of who's in a voice channel or a call. One its owner lets send no files uploads none for a message, nor one that stands on its own, as a group's picture does, which anyone on the server could read: only its own picture. A listed bot joins the channels a server admin gives it, and no others, never one Member doesn't see. A private bot stays out of channels.
+A bot can't start a group, write to anyone first or bring anyone into a group, whatever its members may, make invites or other bots, be one of the server's admins, or join voice, and it hears nothing of who's in a voice channel or a call. One its owner lets send no files uploads none for a message, nor one that stands on its own, as a group's picture does, which anyone on the server could read: only its own picture. A listed bot joins the channels a server admin gives it, and no others, never one Member doesn't see. A private bot stays out of channels.
 
 ## Making one
 
@@ -125,6 +125,7 @@ Updates are `message`, `edited_message`, `callback_query` and `my_chat_member`. 
 - **A message's first file is the one your code gets,** as a photo, video, round video (`video_note`), voice message, audio file or document, and a place someone shared comes as a `location`. A message with several is still one message here.
 - **Commands and buttons work as on Telegram.** A bot's commands are offered when someone types `/` in a chat it's in. A press reaches your code as a `callback_query`; `answerCallbackQuery` is accepted, and its text goes nowhere, as a press shows nothing here.
 - **A bot can't write to someone first.** `sendMessage` to someone who never wrote to it answers 403, as Telegram's does.
+- **What a chat lets its members do is Telegram's chat permissions.** `getChat` gives a group's or channel's `permissions`, by the group's roster or the channel's Member role, and `getChatMember` says someone whose role lets them do less there is `restricted`. A send, a file or a pin the bot may not make answers 400, "not enough rights", as Telegram's does. Zuna has no polls or topics, so those are never allowed.
 - **Files are uploaded with the call, or sent again by `file_id`.** `zuna-bot` doesn't fetch a file from an address, and makes no link previews: either would tell the site where the bot runs.
 - **What has no place here is refused by name:** payments, inline mode, stickers, games and topics.
 - **Keyboards under the message box, forced replies and the like are left out** without an error, so a bot that sends them still sends its message.
