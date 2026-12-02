@@ -83,7 +83,7 @@ export function Features() {
             <div className="tile-copy">
               <h3>One sidebar. Every community.</h3>
               <p>
-                Each server you're on is an icon on the rail. Inside, channels anyone can join, direct messages with everyone on the server, and groups that are
+                Each server you're on is an icon on the rail. Inside, channels for everyone or for the roles they're meant for, direct messages with everyone on the server, and groups that are
                 invite-only.
               </p>
             </div>
