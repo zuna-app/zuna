@@ -127,7 +127,7 @@ func (s *Server) handleClaimKeyPackages(w http.ResponseWriter, r *http.Request, 
 	if r.ContentLength != 0 && !readJSON(w, r, &body) {
 		return
 	}
-	claimed, err := s.db.ClaimKeyPackages(r.Context(), r.PathValue("id"), sess.UserID, body.GroupID, isServerAdmin(sess))
+	claimed, err := s.db.ClaimKeyPackages(r.Context(), r.PathValue("id"), sess.UserID, body.GroupID, sess.Manages())
 	if err != nil {
 		writeFailure(w, err)
 		return

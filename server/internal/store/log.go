@@ -617,3 +617,6 @@ func rewriteLog(ctx context.Context, tx handle) error {
 
 // OnLog has fn called whenever a change to the log of keys is kept.
 func (d *DB) OnLog(fn func()) { d.onLog = fn }
+
+// OnRules has fn called whenever a change to the rules log is kept.
+func (d *DB) OnRules(fn func()) { d.onRules = fn }

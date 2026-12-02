@@ -696,4 +696,51 @@ ALTER TABLE groups ADD COLUMN top_epoch BIGINT NOT NULL DEFAULT 0;
 `, `
 CREATE INDEX IF NOT EXISTS group_events_sender ON group_events(sender_user);
 CREATE INDEX IF NOT EXISTS group_events_target ON group_events(target_user);
+`, `
+CREATE TABLE roles (
+	id TEXT COLLATE "C" PRIMARY KEY,
+	details BYTEA,
+	position BIGINT NOT NULL DEFAULT 0,
+	permissions BIGINT NOT NULL DEFAULT 0,
+	created_at BIGINT NOT NULL
+);
+CREATE TABLE channel_roles (
+	channel_id TEXT COLLATE "C" NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+	role_id TEXT COLLATE "C" NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+	allowed BIGINT NOT NULL DEFAULT 0,
+	refused BIGINT NOT NULL DEFAULT 0,
+	PRIMARY KEY (channel_id, role_id)
+);
+CREATE INDEX channel_roles_role ON channel_roles(role_id);
+CREATE TABLE rules_log (
+	seq BIGINT PRIMARY KEY,
+	at BIGINT NOT NULL,
+	kind TEXT COLLATE "C" NOT NULL,
+	subject TEXT COLLATE "C" NOT NULL,
+	channel_id TEXT COLLATE "C",
+	ref TEXT COLLATE "C" NOT NULL DEFAULT '',
+	allowed BIGINT NOT NULL DEFAULT 0,
+	refused BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX rules_log_channel ON rules_log(channel_id, seq);
+INSERT INTO roles(id, position, permissions, created_at) VALUES('owner', 0, 16777215, 0), ('admin', 0, 16777215, 0);
+INSERT INTO roles(id, position, permissions, created_at) SELECT 'member', 0, 7240960
+	+ CASE WHEN EXISTS (SELECT 1 FROM settings WHERE key = 'allow_member_invites' AND value = 'true') THEN 16 ELSE 0 END
+	+ CASE WHEN EXISTS (SELECT 1 FROM settings WHERE key = 'allow_member_bots' AND value = 'true') THEN 512 ELSE 0 END
+	+ CASE WHEN EXISTS (SELECT 1 FROM settings WHERE key = 'screen_share' AND value NOT LIKE '%"who":"everyone"%') THEN 0 ELSE 1048576 END, 0;
+INSERT INTO channel_roles(channel_id, role_id, allowed, refused) SELECT id, 'member', 0, 1024 FROM channels WHERE admin_only = 1;
+UPDATE group_members SET role = 'member' WHERE group_id IN (SELECT id FROM channels);
+INSERT INTO rules_log(seq, at, kind, subject, ref, allowed, refused) SELECT 1, 0, 'role', 'member', '', permissions, 0 FROM roles WHERE id = 'member';
+INSERT INTO rules_log(seq, at, kind, subject, ref, allowed, refused)
+	SELECT (SELECT MAX(seq) FROM rules_log) + ROW_NUMBER() OVER (ORDER BY id), 0, 'user', id, role, 0, 0 FROM users WHERE role <> 'member';
+INSERT INTO rules_log(seq, at, kind, subject, channel_id, ref, allowed, refused)
+	SELECT (SELECT MAX(seq) FROM rules_log) + ROW_NUMBER() OVER (ORDER BY id), 0, 'channel', id, id, 'member', 0, 1024 FROM channels WHERE admin_only = 1;
+INSERT INTO rules_log(seq, at, kind, subject, channel_id, ref, allowed, refused)
+	SELECT (SELECT MAX(seq) FROM rules_log) + ROW_NUMBER() OVER (ORDER BY channel_id, bot_id), 0, 'bot', channel_id, channel_id, bot_id, 1024, 0 FROM bot_channels;
+INSERT INTO rules_log(seq, at, kind, subject, channel_id, ref, allowed, refused)
+	SELECT (SELECT MAX(seq) FROM rules_log) + ROW_NUMBER() OVER (ORDER BY id), 0, 'slow', id, id, '', slow_mode, 0 FROM channels WHERE slow_mode > 0;
+DELETE FROM settings WHERE key IN ('allow_member_invites', 'allow_member_bots');
+UPDATE settings SET value = REPLACE(REPLACE(REPLACE(value, '"who":"everyone"', '"on":true'), '"who":"admins"', '"on":true'), '"who":"nobody"', '"on":false')
+	WHERE key = 'screen_share';
+ALTER TABLE channels DROP COLUMN admin_only;
 `}

@@ -45,6 +45,10 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request, sess 
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"group": group, "created": created})
 	case "group":
+		if sess.Perms&store.PermGroupsCreate == 0 {
+			writeError(w, http.StatusForbidden, "forbidden", "Your role doesn't let you do this.")
+			return
+		}
 		group, err := s.db.CreateGroup(r.Context(), sess.UserID, body.HistoryVisible)
 		if err != nil {
 			writeFailure(w, err)
@@ -128,7 +132,7 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, sess 
 		writeError(w, http.StatusBadRequest, "bad_request", "A channel is deleted through the server's channels.")
 		return
 	}
-	if member.Role != "admin" && sess.Role != "owner" {
+	if member.Role != "admin" && sess.Role != store.RoleOwner {
 		writeError(w, http.StatusForbidden, "forbidden", "Only an admin of this conversation can delete it.")
 		return
 	}
@@ -552,7 +556,25 @@ func (s *Server) broadcastReaction(r *http.Request, change *store.ReactionChange
 // handleClearReaction is a group's admin dropping a reaction that opens for nobody, which
 // their app finds and asks for by itself, as it's for the server to check their role. A
 // member can only take back their own, sealed, by its item key.
-func (s *Server) handleClearReaction(w http.ResponseWriter, r *http.Request, _ *store.Session, member *store.GroupMember) {
+// mayModerate says whether someone may delete others' messages and drop their reactions in a
+// conversation: in a group its roster's admins, whom the server mirrors, in a channel whoever's
+// role may there, and in a direct message nobody.
+func (s *Server) mayModerate(r *http.Request, sess *store.Session, member *store.GroupMember) (bool, error) {
+	groupID := r.PathValue("id")
+	kind, err := s.db.GroupKind(r.Context(), groupID)
+	if err != nil {
+		return false, err
+	}
+	switch kind {
+	case "group":
+		return member.Role == "admin", nil
+	case "channel":
+		return s.mayIn(r.Context(), sess, store.PermMessagesModerate, groupID)
+	}
+	return false, nil
+}
+
+func (s *Server) handleClearReaction(w http.ResponseWriter, r *http.Request, sess *store.Session, member *store.GroupMember) {
 	if s.visibleMessage(w, r, member) == nil {
 		return
 	}
@@ -561,12 +583,10 @@ func (s *Server) handleClearReaction(w http.ResponseWriter, r *http.Request, _ *
 		writeError(w, http.StatusNotFound, "not_found", "That reaction doesn't exist.")
 		return
 	}
-	kind, err := s.db.GroupKind(r.Context(), r.PathValue("id"))
-	if err != nil {
+	if may, err := s.mayModerate(r, sess, member); err != nil {
 		writeFailure(w, err)
 		return
-	}
-	if kind == "dm" || member.Role != "admin" {
+	} else if !may {
 		writeError(w, http.StatusForbidden, "forbidden", "Only an admin of this conversation can remove someone else's reactions.")
 		return
 	}
@@ -581,20 +601,18 @@ func (s *Server) handleClearReaction(w http.ResponseWriter, r *http.Request, _ *
 	writeJSON(w, http.StatusOK, change)
 }
 
-// handleDeleteMessage is a group's admin deleting someone else's message, which is named,
-// as it's the server's to check their role. It says who moderated, not who wrote. The
+// handleDeleteMessage is a group's admin, or whoever may moderate a channel, deleting someone
+// else's message, which is named, as it's the server's to check their role. It says who moderated, not who wrote. The
 // server doesn't keep who: the proof inside says so to the apps. An author deleting
 // their own is sealed (handleSealedDelete), and in a direct message there's only that.
-func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request, _ *store.Session, member *store.GroupMember) {
+func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request, sess *store.Session, member *store.GroupMember) {
 	if s.visibleMessage(w, r, member) == nil {
 		return
 	}
-	kind, err := s.db.GroupKind(r.Context(), r.PathValue("id"))
-	if err != nil {
+	if may, err := s.mayModerate(r, sess, member); err != nil {
 		writeFailure(w, err)
 		return
-	}
-	if kind == "dm" || member.Role != "admin" {
+	} else if !may {
 		writeError(w, http.StatusForbidden, "forbidden", "Only an admin of this conversation can delete someone else's messages.")
 		return
 	}

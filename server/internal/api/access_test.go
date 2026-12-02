@@ -194,7 +194,7 @@ func TestOutsidersLearnLittle(t *testing.T) {
 func TestABanEndsTheInvitesTheyMade(t *testing.T) {
 	h := newHarness(t)
 	owner := h.owner()
-	h.mustDo("PATCH", "/api/admin/settings", owner.token, map[string]any{"allow_member_invites": true}, nil)
+	owner.grantMember("invites.create")
 	bob := h.register("bob", owner.newInvite())
 	spare := bob.newInvite()
 	theirs := owner.newInvite()
@@ -211,7 +211,7 @@ func TestABanEndsTheInvitesTheyMade(t *testing.T) {
 func TestSmallerAuthorizationGaps(t *testing.T) {
 	h := newHarness(t)
 	owner := h.owner()
-	h.mustDo("PATCH", "/api/admin/settings", owner.token, map[string]any{"allow_member_invites": true}, nil)
+	owner.grantMember("invites.create")
 	admin := h.register("admin", owner.newInvite())
 	bob := h.register("bob", owner.newInvite())
 	carol := h.register("carol", owner.newInvite())

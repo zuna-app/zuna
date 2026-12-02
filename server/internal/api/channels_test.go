@@ -38,7 +38,7 @@ func (c *client) createAdminOnlyChannel(kind string) *store.Channel {
 	c.h.mustDo("POST", "/api/channels", c.token, map[string]any{
 		"id": store.NewID(), "type": kind, "details": []byte("sealed"), "admin_only": true, "proof": []byte("proof-" + c.userID),
 	}, &out)
-	if !out.Channel.AdminOnly {
+	if out.Channel.Permissions[store.RoleMember].Refused&store.PermChannelView == 0 {
 		c.h.t.Fatalf("made %+v", out.Channel)
 	}
 	return out.Channel
@@ -163,30 +163,28 @@ func TestAChannelsRosterOnlyChangesByJoiningOrABan(t *testing.T) {
 	}
 }
 
-func TestChannelAdminsFollowTheServersRoles(t *testing.T) {
+// Nobody is a channel's admin: whatever their role on the server, everyone on its roster
+// is a member there, as what they may do there is their role's.
+func TestEveryoneIsAMemberOfAChannel(t *testing.T) {
 	h := newHarness(t)
 	owner := h.owner()
 	member := h.register("member", owner.newInvite())
 	channel := owner.createChannel("text", 0)
 	member.joinChannel(channel.ID, false)
 
-	role := func() string {
-		m, err := h.db.Membership(t.Context(), channel.ID, member.userID)
+	role := func(c *client) string {
+		m, err := h.db.Membership(t.Context(), channel.ID, c.userID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return m.Role
 	}
-	if role() != "member" {
-		t.Fatalf("started as %q", role())
+	if role(owner) != "member" || role(member) != "member" {
+		t.Fatalf("started as %q and %q", role(owner), role(member))
 	}
-	h.mustDo("PUT", "/api/admin/users/"+member.userID+"/role", owner.token, map[string]any{"role": "admin"}, nil)
-	if role() != "admin" {
-		t.Fatalf("a server admin is %q in a channel", role())
-	}
-	h.mustDo("PUT", "/api/admin/users/"+member.userID+"/role", owner.token, map[string]any{"role": "member"}, nil)
-	if role() != "member" {
-		t.Fatalf("no longer a server admin, but %q in a channel", role())
+	owner.giveRole(member.userID, "admin")
+	if role(member) != "member" {
+		t.Fatalf("a server admin is %q in a channel", role(member))
 	}
 }
 
@@ -227,7 +225,7 @@ func TestAdminOnlyChannelsAreForAdminsAlone(t *testing.T) {
 	if role := admin.joinChannel(hidden.ID, false); role == nil {
 		t.Fatal("an admin couldn't join")
 	}
-	if m, err := h.db.Membership(t.Context(), hidden.ID, admin.userID); err != nil || m.Role != "admin" {
+	if m, err := h.db.Membership(t.Context(), hidden.ID, admin.userID); err != nil || m.Role != "member" {
 		t.Fatalf("an admin in an admin-only channel: %+v %v", m, err)
 	}
 

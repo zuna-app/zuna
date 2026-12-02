@@ -215,6 +215,11 @@ func (d *DB) UpdateBot(ctx context.Context, id string, listed *bool, add *string
 			if _, err := tx.ExecContext(ctx, `DELETE FROM bot_channels WHERE bot_id = ?`, id); err != nil {
 				return err
 			}
+			for _, channel := range left {
+				if err := appendRules(ctx, tx, RulesEntry{Kind: RulesBot, Subject: channel, Ref: id}); err != nil {
+					return err
+				}
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE bots SET listed = ?, add_policy = ?, files = ? WHERE id = ?`, nowListed, nowAdd, nowFiles, id); err != nil {
 			return err
@@ -299,25 +304,35 @@ func (d *DB) SetBotChannels(ctx context.Context, id string, channels []string) (
 			if _, err := tx.ExecContext(ctx, `DELETE FROM bot_channels WHERE bot_id = ? AND channel_id = ?`, id, channel); err != nil {
 				return err
 			}
+			if err := appendRules(ctx, tx, RulesEntry{Kind: RulesBot, Subject: channel, Ref: id}); err != nil {
+				return err
+			}
 			left = append(left, channel)
+		}
+		v, err := visibilityIn(ctx, tx)
+		if err != nil {
+			return err
 		}
 		for _, channel := range uniqueStrings(channels...) {
 			if slices.Contains(current, channel) {
 				continue
 			}
-			// A bot is never one of a server's admins, so an admin-only channel isn't for it.
-			var adminOnly bool
-			err := tx.QueryRowContext(ctx, `SELECT admin_only FROM channels WHERE id = ?`, channel).Scan(&adminOnly)
+			var one int
+			err := tx.QueryRowContext(ctx, `SELECT 1 FROM channels WHERE id = ?`, channel).Scan(&one)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			if err != nil {
 				return err
 			}
-			if adminOnly {
+			// A bot has no role, and is given only channels Member sees.
+			if v.Perms(RoleMember, channel)&PermChannelView == 0 {
 				return ErrForbidden
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO bot_channels(bot_id, channel_id) VALUES(?, ?)`, id, channel); err != nil {
+				return err
+			}
+			if err := appendRules(ctx, tx, RulesEntry{Kind: RulesBot, Subject: channel, Ref: id, Allowed: PermChannelView}); err != nil {
 				return err
 			}
 		}

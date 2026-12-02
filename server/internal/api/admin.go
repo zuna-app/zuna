@@ -21,15 +21,12 @@ const (
 
 // ServerInfo is what anyone can learn about a server before signing up.
 type ServerInfo struct {
-	Name               string `json:"name"`
-	Version            string `json:"version"`
-	HasIcon            bool   `json:"has_icon"`
-	Claimed            bool   `json:"claimed"`
-	Registration       string `json:"registration"`
-	MaxUploadMB        int    `json:"max_upload_mb"`
-	AllowMemberInvites bool   `json:"allow_member_invites"`
-	// AllowMemberBots lets everyone make private bots, which admins always may.
-	AllowMemberBots bool `json:"allow_member_bots"`
+	Name         string `json:"name"`
+	Version      string `json:"version"`
+	HasIcon      bool   `json:"has_icon"`
+	Claimed      bool   `json:"claimed"`
+	Registration string `json:"registration"`
+	MaxUploadMB  int    `json:"max_upload_mb"`
 	// MaxBots is how many bots one person may have.
 	MaxBots       int    `json:"max_bots"`
 	RetentionDays int    `json:"retention_days"`
@@ -91,8 +88,6 @@ func (s *Server) serverInfo(r *http.Request) (*ServerInfo, error) {
 	info.Registration = setting("registration", "invite")
 	info.MaxUploadMB = number("max_upload_mb", defaultUploadMB)
 	info.RetentionDays = number("retention_days", 0)
-	info.AllowMemberInvites = setting("allow_member_invites", "false") == "true"
-	info.AllowMemberBots = setting("allow_member_bots", "false") == "true"
 	info.MaxBots = number("max_bots", defaultMaxBots)
 	info.EmoteSetID = setting("emote_set_id", emotes.DefaultSet)
 	info.EmoteSetName = setting("emote_set_name", "")
@@ -220,14 +215,12 @@ func (s *Server) broadcastSettings(r *http.Request) {
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, sess *store.Session) {
 	var body struct {
-		Name               *string `json:"name"`
-		Registration       *string `json:"registration"`
-		CommunityKey       *string `json:"community_key"`
-		MaxUploadMB        *int    `json:"max_upload_mb"`
-		RetentionDays      *int    `json:"retention_days"`
-		AllowMemberInvites *bool   `json:"allow_member_invites"`
-		AllowMemberBots    *bool   `json:"allow_member_bots"`
-		MaxBots            *int    `json:"max_bots"`
+		Name          *string `json:"name"`
+		Registration  *string `json:"registration"`
+		CommunityKey  *string `json:"community_key"`
+		MaxUploadMB   *int    `json:"max_upload_mb"`
+		RetentionDays *int    `json:"retention_days"`
+		MaxBots       *int    `json:"max_bots"`
 		// All of them at once, so what's kept always makes sense together.
 		ScreenShare *ScreenRules `json:"screen_share"`
 	}
@@ -292,17 +285,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, se
 			return
 		}
 		shorter := *body.RetentionDays > 0 && (current == 0 || *body.RetentionDays < current)
-		if shorter && sess.Role != "owner" {
+		if shorter && sess.Role != store.RoleOwner {
 			writeError(w, http.StatusForbidden, "forbidden", "Only the server owner can shorten how long messages are kept.")
 			return
 		}
 		changes["retention_days"] = strconv.Itoa(*body.RetentionDays)
-	}
-	if body.AllowMemberInvites != nil {
-		changes["allow_member_invites"] = strconv.FormatBool(*body.AllowMemberInvites)
-	}
-	if body.AllowMemberBots != nil {
-		changes["allow_member_bots"] = strconv.FormatBool(*body.AllowMemberBots)
 	}
 	if body.MaxBots != nil {
 		if !validMaxBots(*body.MaxBots) {
@@ -366,82 +353,6 @@ func (s *Server) handleSetEmoteSet(w http.ResponseWriter, r *http.Request, _ *st
 	s.hub.ToAll(Event{Type: "emotes"})
 	s.broadcastSettings(r)
 	writeJSON(w, http.StatusOK, map[string]any{"set_id": setID, "set_name": name, "count": count})
-}
-
-// canModerate reports whether the actor may act on the target. The owner can
-// act on anyone; admins only on regular members, which every bot is. A private bot
-// the actor shares no chat with doesn't exist for them.
-func (s *Server) canModerate(r *http.Request, sess *store.Session, targetID string) (bool, error) {
-	if seen, err := s.db.CanSee(r.Context(), sess.UserID, targetID); err != nil {
-		return false, err
-	} else if !seen {
-		return false, store.ErrNotFound
-	}
-	role, deleted, err := s.db.UserRole(r.Context(), targetID)
-	if err != nil {
-		return false, err
-	}
-	if targetID == sess.UserID || role == "owner" || deleted {
-		return false, nil
-	}
-	return sess.Role == "owner" || role == "member", nil
-}
-
-func (s *Server) handleSetRole(w http.ResponseWriter, r *http.Request, sess *store.Session) {
-	var body struct {
-		Role string `json:"role"`
-	}
-	if !readJSON(w, r, &body) {
-		return
-	}
-	if body.Role != "admin" && body.Role != "member" {
-		writeError(w, http.StatusBadRequest, "bad_request", "Unknown role.")
-		return
-	}
-	targetID := r.PathValue("id")
-	allowed, err := s.canModerate(r, sess, targetID)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	if !allowed || sess.Role != "owner" {
-		writeError(w, http.StatusForbidden, "forbidden", "Only the server owner can change roles.")
-		return
-	}
-	if bot, err := s.db.BotRules(r.Context(), targetID); err != nil {
-		writeFailure(w, err)
-		return
-	} else if bot != nil {
-		writeError(w, http.StatusForbidden, "bot", "A bot can't be one of the server's admins.")
-		return
-	}
-	if err := s.db.SetRole(r.Context(), targetID, body.Role); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	// A channel's admins are the server's.
-	if err := s.db.SetChannelRoles(r.Context(), targetID, body.Role); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	// Admin-only channels are for admins alone, and their apps find out which they now see.
-	if body.Role == "member" {
-		channels, err := s.db.AdminOnlyChannelsOf(r.Context(), targetID)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		for _, channelID := range channels {
-			if err := s.takeOutOfChannel(r, channelID, sess.UserID, []string{targetID}); err != nil {
-				writeFailure(w, err)
-				return
-			}
-		}
-	}
-	s.hub.ToUsers([]string{targetID}, Event{Type: "channels"})
-	s.enforceScreenRules(r.Context())
-	s.broadcastUser(r, targetID)
-	writeOK(w)
 }
 
 func (s *Server) handleBan(w http.ResponseWriter, r *http.Request, sess *store.Session) {
@@ -526,7 +437,7 @@ func (s *Server) handleUnban(w http.ResponseWriter, r *http.Request, sess *store
 	writeOK(w)
 }
 
-// handleBans lists who is banned, when, and by which admin.
+// handleBans lists who is banned, when, and by whom.
 func (s *Server) handleBans(w http.ResponseWriter, r *http.Request, sess *store.Session) {
 	bans, err := s.db.Bans(r.Context())
 	if err != nil {

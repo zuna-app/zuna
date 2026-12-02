@@ -340,7 +340,7 @@ func TestFailingDatabase(t *testing.T) {
 		{"invites", http.StatusOK, w.same("GET", "/api/invites", w.owner, nil)},
 		{"create invite", http.StatusCreated, w.same("POST", "/api/invites", w.owner, map[string]any{"max_uses": 3, "expires_in_seconds": 3600})},
 		{"revoke invite", http.StatusOK, func() func() int { return w.status("DELETE", "/api/invites/"+w.owner.newInvite(), w.owner, nil) }},
-		{"settings", http.StatusOK, w.same("PATCH", "/api/admin/settings", w.owner, map[string]any{"name": "Renamed", "max_upload_mb": 50, "retention_days": 0, "allow_member_invites": true, "allow_member_bots": true, "max_bots": 1000})},
+		{"settings", http.StatusOK, w.same("PATCH", "/api/admin/settings", w.owner, map[string]any{"name": "Renamed", "max_upload_mb": 50, "retention_days": 0, "max_bots": 1000})},
 		{"role", http.StatusOK, w.same("PUT", "/api/admin/users/"+w.carol.userID+"/role", w.owner, map[string]any{"role": "member"})},
 		{"ban and unban", http.StatusOK, func() func() int {
 			someone := w.fresh("banned")

@@ -26,13 +26,14 @@ const (
 
 func validScreenLimit(limit int) bool { return limit >= screenLimitOff && limit <= maxScreenLimit }
 
-// ScreenRules is what a server's admins say about sharing a screen. Who may share, with
-// sound, and how many at once hold whatever an app does, since LiveKit won't take a
-// source it wasn't told to allow. The limits describe media this server can't see, so
-// the apps keep to them themselves, and a modified app could send more.
+// ScreenRules is what a server's admins say about sharing a screen. Whether anyone may
+// share, with sound, and how many at once hold whatever an app does, since LiveKit won't
+// take a source it wasn't told to allow, and who may in a voice channel is their role's
+// voice.screen there. The limits describe media this server can't see, so the apps keep
+// to them themselves, and a modified app could send more.
 type ScreenRules struct {
-	// Who is "everyone", "admins" or "nobody".
-	Who string `json:"who"`
+	// On says screens may be shared at all.
+	On bool `json:"on"`
 	// Sound says whether a share may bring the computer's sound.
 	Sound bool `json:"sound"`
 	// AdminsExempt leaves server admins out of the limits, though not out of sharing being off.
@@ -47,7 +48,7 @@ type ScreenRules struct {
 }
 
 func defaultScreenRules() ScreenRules {
-	return ScreenRules{Who: "everyone", Sound: true}
+	return ScreenRules{On: true, Sound: true}
 }
 
 // problem says what's wrong with a set of rules, or nothing if they can be kept to.
@@ -55,8 +56,6 @@ func (rules ScreenRules) problem() string {
 	inRange := func(value, least, most int) bool { return value >= least && value <= most }
 	limit := func(value, least, most int) bool { return value == 0 || inRange(value, least, most) }
 	switch {
-	case rules.Who != "everyone" && rules.Who != "admins" && rules.Who != "nobody":
-		return "Screen sharing is for everyone, admins or nobody."
 	case !inRange(rules.MaxPerChannel, 0, maxScreenLimit):
 		return fmt.Sprintf("A channel can have up to %d shares at once.", maxScreenLimit)
 	case !inRange(rules.MaxPerServer, 0, maxSharesPerServer):
@@ -208,13 +207,21 @@ func (s *Server) handleStartScreen(call bool) memberHandler {
 			writeFailure(w, err)
 			return
 		}
-		isAdmin := isServerAdmin(sess)
+		isAdmin := sess.Manages()
+		// In a call anyone may, as a call is between the people in it.
+		allowed := room.Call
+		if !allowed {
+			if allowed, err = s.mayIn(r.Context(), sess, store.PermVoiceScreen, room.ID); err != nil {
+				writeFailure(w, err)
+				return
+			}
+		}
 		switch {
-		case rules.Who == "nobody":
+		case !rules.On:
 			writeError(w, http.StatusForbidden, "screen_forbidden", "Screen sharing is off on this server.")
 			return
-		case rules.Who == "admins" && !isAdmin:
-			writeError(w, http.StatusForbidden, "screen_forbidden", "Only admins can share a screen on this server.")
+		case !allowed:
+			writeError(w, http.StatusForbidden, "screen_forbidden", "Your role doesn't let you share a screen here.")
 			return
 		case room.ScreenLimit == screenLimitOff:
 			writeError(w, http.StatusForbidden, "screen_forbidden", "Screen sharing is off in this voice channel.")
@@ -259,18 +266,20 @@ func (s *Server) handleStopScreen(w http.ResponseWriter, r *http.Request, sess *
 	writeOK(w)
 }
 
-// handleStopScreenOf is for an admin to stop someone else's share in a voice channel. A
-// call is between the people in it.
+// handleStopScreenOf is for whoever may moderate a voice channel to stop someone else's
+// share there. A call is between the people in it.
 func (s *Server) handleStopScreenOf(w http.ResponseWriter, r *http.Request, sess *store.Session) {
 	target := r.PathValue("user")
-	if allowed, err := s.canModerate(r, sess, target); err != nil {
-		writeFailure(w, err)
+	if may, answered := s.mayModerateVoice(w, r, sess, target); answered {
 		return
-	} else if !allowed {
+	} else if !may {
 		writeError(w, http.StatusForbidden, "forbidden", "You can't stop this person's share.")
 		return
 	}
-	s.endShares(r.Context(), "stopped", func(share *screenShare) bool { return share.UserID == target && !share.Call })
+	channelID := r.PathValue("id")
+	s.endShares(r.Context(), "stopped", func(share *screenShare) bool {
+		return share.UserID == target && !share.Call && share.ChannelID == channelID
+	})
 	writeOK(w)
 }
 
@@ -302,12 +311,18 @@ func (s *Server) endShares(ctx context.Context, reason string, ending func(*scre
 }
 
 // enforceScreenRules stops whatever the rules no longer allow, such as after they've
-// changed or someone's stopped being an admin. Limits on how many may share only hold
-// for those starting after them, and what a share uses for those that start after it.
+// changed or someone's role stopped letting them share in a voice channel. Limits on how
+// many may share only hold for those starting after them, and what a share uses for those
+// that start after it.
 func (s *Server) enforceScreenRules(ctx context.Context) {
 	rules, err := s.screenRules(ctx)
 	if err != nil {
 		slog.Warn("reading the screen sharing rules", "error", err)
+		return
+	}
+	v, err := s.db.Visibility(ctx)
+	if err != nil {
+		slog.Warn("reading who may share a screen", "error", err)
 		return
 	}
 	s.voice.mu.Lock()
@@ -316,13 +331,14 @@ func (s *Server) enforceScreenRules(ctx context.Context) {
 		users[share.UserID] = true
 	}
 	s.voice.mu.Unlock()
-	admins := map[string]bool{}
+	roles := map[string]string{}
 	for user := range users {
-		if role, _, err := s.db.UserRole(ctx, user); err == nil {
-			admins[user] = isAdminRole(role)
+		if role, _, _, err := s.db.RoleOf(ctx, user); err == nil {
+			roles[user] = role
 		}
 	}
 	s.endShares(ctx, "rules", func(share *screenShare) bool {
-		return rules.Who == "nobody" || (rules.Who == "admins" && !admins[share.UserID]) || (share.Sound && !rules.Sound)
+		refused := !share.Call && v.Perms(roles[share.UserID], share.ChannelID)&store.PermVoiceScreen == 0
+		return !rules.On || refused || (share.Sound && !rules.Sound)
 	})
 }

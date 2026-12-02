@@ -34,8 +34,8 @@ func TestVoiceWhenTheMediaServerRefusesEverything(t *testing.T) {
 	bob.inVoice(voice.ID)
 
 	// Sharing a screen needs the media server to let it through.
-	if status, _ := h.do("POST", "/api/channels/"+voice.ID+"/voice/screen", bob.token, map[string]any{}, nil); status != http.StatusBadGateway {
-		t.Fatalf("a screen the media server wouldn't take gave %d", status)
+	if status, body := h.do("POST", "/api/channels/"+voice.ID+"/voice/screen", bob.token, map[string]any{}, nil); status != http.StatusBadGateway {
+		t.Fatalf("a screen the media server wouldn't take gave %d %v", status, body)
 	}
 	// Muting and disconnecting still happen here, whatever the media server says.
 	h.mustDo("PUT", "/api/channels/"+voice.ID+"/voice/users/"+bob.userID+"/mute", owner.token, map[string]any{"muted": true}, nil)

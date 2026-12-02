@@ -376,7 +376,7 @@ func (d *DB) PromoteIfNoAdmin(ctx context.Context, groupID string) (bool, error)
 	var promoted bool
 	err := d.tx(ctx, func(tx handle) error {
 		promoted = false
-		// A channel's admins are the server's, however many of them are in it.
+		// Nobody is a channel's admin: what someone may do there is their role's.
 		var kind string
 		if err := tx.QueryRowContext(ctx, `SELECT kind FROM groups WHERE id = ?`, groupID).Scan(&kind); err != nil {
 			return err

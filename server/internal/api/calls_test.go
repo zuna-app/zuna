@@ -365,7 +365,7 @@ func TestAdminsDontModerateCalls(t *testing.T) {
 	if kinds := carols.heard(); slices.Contains(kinds, "screen_ended") {
 		t.Fatal("an admin stopped a share in a call")
 	}
-	owner.setScreenRules(map[string]any{"who": "nobody"})
+	owner.setScreenRules(map[string]any{"on": false})
 	if ended := carols.waitFor("screen_ended"); ended["reason"] != "rules" || ended["channel_id"] != dm.ID {
 		t.Fatalf("carol was told %+v", ended)
 	}

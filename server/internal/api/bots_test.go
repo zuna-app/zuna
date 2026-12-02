@@ -84,7 +84,8 @@ func TestWhoMayMakeBotsAndHowMany(t *testing.T) {
 	if status, _ := h.do("POST", "/api/bots", bob.token, map[string]any{"username": "helper"}, nil); status != http.StatusForbidden {
 		t.Fatalf("a member making a bot gave %d", status)
 	}
-	owner.setSettings(map[string]any{"allow_member_bots": true, "max_bots": 2})
+	owner.setSettings(map[string]any{"max_bots": 2})
+	owner.grantMember("bots.create")
 	if status, _ := h.do("POST", "/api/bots", bob.token, map[string]any{"username": "helper", "listed": true}, nil); status != http.StatusForbidden {
 		t.Fatalf("a member making a listed bot gave %d", status)
 	}
@@ -144,11 +145,10 @@ func TestWhoMayMakeBotsAndHowMany(t *testing.T) {
 		t.Fatalf("an admin is listed someone's private bots: %+v", bots.Bots)
 	}
 	var info struct {
-		AllowMemberBots bool `json:"allow_member_bots"`
-		MaxBots         int  `json:"max_bots"`
+		MaxBots int `json:"max_bots"`
 	}
 	h.mustDo("GET", "/api/info", bob.token, nil, &info)
-	if !info.AllowMemberBots || info.MaxBots != 2 {
+	if !slices.Contains(bob.permissionsOf("member"), "bots.create") || info.MaxBots != 2 {
 		t.Fatalf("the server's settings: %+v", info)
 	}
 }
@@ -222,7 +222,7 @@ func TestAPrivateBotIsOnlyThereForItsOwnerAndItsChats(t *testing.T) {
 	bob := h.register("bob", invite)
 	carol := h.register("carol", invite)
 	h.mustDo("PUT", "/api/admin/users/"+carol.userID+"/role", owner.token, map[string]any{"role": "admin"}, nil)
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 
 	// Carol, an admin, and the owner are connected as bob's bot signs up.
 	carolSocket := carol.connect()
@@ -408,7 +408,7 @@ func TestWhatABotMayNotDo(t *testing.T) {
 	h := newHarness(t, withLiveKit("ws://livekit.test"))
 	owner := h.owner()
 	bob := h.register("bob", owner.newInvite())
-	owner.setSettings(map[string]any{"allow_member_invites": true, "allow_member_bots": true})
+	owner.grantMember("invites.create", "bots.create")
 	bot := owner.runBot("helper", map[string]any{"listed": true, "files": false})
 
 	refused := func(what, method, path string, body any) {
@@ -554,7 +554,7 @@ func TestDeletingABotTakesItOutOfItsChats(t *testing.T) {
 	invite := owner.newInvite()
 	bob := h.register("bob", invite)
 	carol := h.register("carol", invite)
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 
 	// One that never signed up is forgotten, and its link stops working.
 	waiting := bob.makeBot("waiting", nil)
@@ -621,7 +621,7 @@ func TestABotGoesWithItsOwner(t *testing.T) {
 	invite := owner.newInvite()
 	bob := h.register("bob", invite)
 	carol := h.register("carol", invite)
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 
 	gone := func(bot *client) {
 		t.Helper()
@@ -724,7 +724,7 @@ func TestABotTakesNoPartInVoice(t *testing.T) {
 func TestABotHearsNothingOfWhosInVoice(t *testing.T) {
 	h := newHarness(t, withLiveKit("ws://livekit.test"))
 	owner := h.owner()
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 	invite := owner.newInvite()
 	bob := h.register("bob", invite)
 	carol := h.register("carol", invite)
@@ -773,7 +773,7 @@ func TestABotHearsNothingOfWhosInVoice(t *testing.T) {
 func TestABotIsNeverMadeAGroupsAdmin(t *testing.T) {
 	h := newHarness(t)
 	owner := h.owner()
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 	invite := owner.newInvite()
 	bob := h.register("bob", invite)
 	carol := h.register("carol", invite)

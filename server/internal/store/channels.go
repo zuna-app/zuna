@@ -10,10 +10,9 @@ import (
 // in, so each costs every device some work.
 const maxChannels = 200
 
-// Channel is a conversation everyone on a server can join, or only its admins if
-// AdminOnly: a group of kind "channel", with the same ID, that can be listed before
-// joining it. The server can't read its name, which is sealed with the community key
-// in Details.
+// Channel is a conversation everyone on a server whose role sees it can join: a group of
+// kind "channel", with the same ID, that can be listed before joining it. The server can't
+// read its name, which is sealed with the community key in Details.
 type Channel struct {
 	ID        string `json:"id"`
 	Type      string `json:"type"` // "text" or "voice"
@@ -27,22 +26,22 @@ type Channel struct {
 	// Whether the soundboard can be played in a voice channel.
 	Sounds bool `json:"sounds"`
 	// Slow mode: how long each person waits between messages, in seconds, or 0. It
-	// doesn't hold back the channel's admins.
+	// doesn't hold back whoever's role is exempt there.
 	SlowMode int `json:"slow_mode"`
 	// Whether people in a voice channel may watch YouTube together there.
 	Watch bool `json:"watch"`
-	// Whether only the server's admins see it and may be in it. Nobody else is
-	// told it's there, or who's in it.
-	AdminOnly bool `json:"admin_only"`
+	// What it says of each role, by role, which the API fills in.
+	Permissions map[string]Override `json:"permissions"`
 }
 
-const channelColumns = `id, type, position, user_limit, screen_limit, details, created_by, created_at, sounds, slow_mode, watch, admin_only`
+const channelColumns = `id, type, position, user_limit, screen_limit, details, created_by, created_at, sounds, slow_mode, watch`
 
 func scanChannel(row interface{ Scan(...any) error }) (*Channel, error) {
 	var c Channel
-	if err := row.Scan(&c.ID, &c.Type, &c.Position, &c.UserLimit, &c.ScreenLimit, &c.Details, &c.CreatedBy, &c.CreatedAt, &c.Sounds, &c.SlowMode, &c.Watch, &c.AdminOnly); err != nil {
+	if err := row.Scan(&c.ID, &c.Type, &c.Position, &c.UserLimit, &c.ScreenLimit, &c.Details, &c.CreatedBy, &c.CreatedAt, &c.Sounds, &c.SlowMode, &c.Watch); err != nil {
 		return nil, err
 	}
+	c.Permissions = map[string]Override{}
 	return &c, nil
 }
 
@@ -72,9 +71,9 @@ func (d *DB) Channel(ctx context.Context, id string) (*Channel, error) {
 	return channel, err
 }
 
-// CreateChannel makes a channel at the end of the list, with its creator as its
-// first member. Everyone else joins by themselves.
-func (d *DB) CreateChannel(ctx context.Context, id, creator, channelType string, details []byte, userLimit, screenLimit int, sounds, watch, adminOnly bool, slowMode int, proof []byte) (*Channel, error) {
+// CreateChannel makes a channel at the end of the list, with its creator as its first
+// member, and what it says of roles. Everyone else who sees it joins by themselves.
+func (d *DB) CreateChannel(ctx context.Context, id, creator, channelType string, details []byte, userLimit, screenLimit int, sounds, watch bool, overrides map[string]Override, slowMode int, proof []byte) (*Channel, error) {
 	now := Now()
 	err := d.tx(ctx, func(tx handle) error {
 		var count, last int64
@@ -90,11 +89,19 @@ func (d *DB) CreateChannel(ctx context.Context, id, creator, channelType string,
 			}
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO channels(id, type, position, user_limit, screen_limit, sounds, watch, admin_only, slow_mode, details, created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-			id, channelType, last+1, userLimit, screenLimit, sounds, watch, adminOnly, slowMode, details, creator, now); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channels(id, type, position, user_limit, screen_limit, sounds, watch, slow_mode, details, created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			id, channelType, last+1, userLimit, screenLimit, sounds, watch, slowMode, details, creator, now); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO group_members(group_id, user_id, role, joined_at, proof) VALUES(?, ?, 'admin', ?, ?)`, id, creator, now, proof)
+		if err := setOverrides(ctx, tx, id, overrides); err != nil {
+			return err
+		}
+		if slowMode > 0 {
+			if err := appendRules(ctx, tx, RulesEntry{Kind: RulesSlow, Subject: id, Seconds: slowMode}); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO group_members(group_id, user_id, role, joined_at, proof) VALUES(?, ?, 'member', ?, ?)`, id, creator, now, proof)
 		return err
 	})
 	if err != nil {
@@ -105,35 +112,45 @@ func (d *DB) CreateChannel(ctx context.Context, id, creator, channelType string,
 
 // UpdateChannel replaces a channel's sealed details and, if given, its limits, whether
 // the soundboard plays there, whether people may watch together there, its slow mode,
-// and whether only admins see it. Made admin-only, it's taken from the bots given it, as
-// a bot is never one of a server's admins.
-func (d *DB) UpdateChannel(ctx context.Context, id string, details []byte, userLimit, screenLimit *int, sounds, watch, adminOnly *bool, slowMode *int) error {
+// and whether Member sees it, which leaves the rest of what it says of Member as it was.
+func (d *DB) UpdateChannel(ctx context.Context, id string, details []byte, userLimit, screenLimit *int, sounds, watch, memberSees *bool, slowMode *int) error {
 	return d.tx(ctx, func(tx handle) error {
-		res, err := tx.ExecContext(ctx, `UPDATE channels SET details = ?, user_limit = COALESCE(?, user_limit), screen_limit = COALESCE(?, screen_limit), sounds = COALESCE(?, sounds), watch = COALESCE(?, watch), admin_only = COALESCE(?, admin_only), slow_mode = COALESCE(?, slow_mode) WHERE id = ?`, details, userLimit, screenLimit, sounds, watch, adminOnly, slowMode, id)
+		var slowBefore int
+		err := tx.QueryRowContext(ctx, `SELECT slow_mode FROM channels WHERE id = ?`, id).Scan(&slowBefore)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
+		if _, err := tx.ExecContext(ctx, `UPDATE channels SET details = ?, user_limit = COALESCE(?, user_limit), screen_limit = COALESCE(?, screen_limit), sounds = COALESCE(?, sounds), watch = COALESCE(?, watch), slow_mode = COALESCE(?, slow_mode) WHERE id = ?`, details, userLimit, screenLimit, sounds, watch, slowMode, id); err != nil {
+			return err
 		}
-		if adminOnly == nil || !*adminOnly {
+		if slowMode != nil && *slowMode != slowBefore {
+			if err := appendRules(ctx, tx, RulesEntry{Kind: RulesSlow, Subject: id, Seconds: *slowMode}); err != nil {
+				return err
+			}
+		}
+		if memberSees == nil {
 			return nil
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM bot_channels WHERE channel_id = ?`, id)
-		return err
+		overrides, err := overridesIn(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		held := overrides[id]
+		if held == nil {
+			held = map[string]Override{}
+		}
+		member := held[RoleMember]
+		member.Allowed &^= PermChannelView
+		member.Refused &^= PermChannelView
+		if !*memberSees {
+			member.Refused |= PermChannelView
+		}
+		held[RoleMember] = member
+		return setOverrides(ctx, tx, id, held)
 	})
-}
-
-// OutsideAdminOnly lists who's on an admin-only channel's roster without being one of
-// the server's admins, which is nobody unless it was only just made admin-only.
-func (d *DB) OutsideAdminOnly(ctx context.Context, id string) ([]string, error) {
-	return collectStrings(ctx, d.sql, `SELECT m.user_id FROM group_members m JOIN channels c ON c.id = m.group_id JOIN users u ON u.id = m.user_id
-		WHERE m.group_id = ? AND c.admin_only = 1 AND u.role NOT IN ('owner', 'admin')`, id)
-}
-
-// AdminOnlyChannelsOf lists the admin-only channels someone is on the roster of.
-func (d *DB) AdminOnlyChannelsOf(ctx context.Context, userID string) ([]string, error) {
-	return collectStrings(ctx, d.sql, `SELECT c.id FROM channels c JOIN group_members m ON m.group_id = c.id WHERE m.user_id = ? AND c.admin_only = 1`, userID)
 }
 
 // OrderChannels puts the listed channels in that order. Those left out, such as
@@ -153,14 +170,13 @@ func (d *DB) OrderChannels(ctx context.Context, ids []string) error {
 }
 
 // JoinChannel puts someone on a channel's roster, with the proof that they hold the
-// community key, which other members check, and their role on the server as their role
-// there. All of a channel's history is theirs to read, if a member hands them its keys.
-// An admin-only channel is for the server's admins alone, and to anyone else it isn't
-// there at all.
+// community key, which other members check. All of a channel's history is theirs to read,
+// if a member hands them its keys. A channel their role doesn't see, or a bot wasn't given,
+// isn't there at all for them.
 func (d *DB) JoinChannel(ctx context.Context, id, userID string, proof []byte, wantHistory bool) error {
 	return d.tx(ctx, func(tx handle) error {
-		var adminOnly bool
-		err := tx.QueryRowContext(ctx, `SELECT admin_only FROM channels WHERE id = ?`, id).Scan(&adminOnly)
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM channels WHERE id = ?`, id).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -168,26 +184,28 @@ func (d *DB) JoinChannel(ctx context.Context, id, userID string, proof []byte, w
 			return err
 		}
 		var banned sql.NullInt64
-		var serverRole string
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(banned_at, deleted_at), role FROM users WHERE id = ?`, userID).Scan(&banned, &serverRole); err != nil {
+		var role string
+		var bot int
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(u.banned_at, u.deleted_at), u.role, CASE WHEN b.id IS NULL THEN 0 ELSE 1 END
+			FROM users u LEFT JOIN bots b ON b.id = u.id WHERE u.id = ?`, userID).Scan(&banned, &role, &bot); err != nil {
 			return err
 		}
 		if banned.Valid {
 			return ErrForbidden
 		}
-		// A channel's admins are the server's.
-		role := "member"
-		if serverRole == "owner" || serverRole == "admin" {
-			role = "admin"
-		} else if adminOnly {
+		v, err := visibilityIn(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !v.Sees(role, bot != 0, userID, id) {
 			return ErrNotFound
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO group_members(group_id, user_id, role, joined_at, proof, history_wanted)
-			VALUES(?, ?, ?, ?, ?, ?)
-			ON CONFLICT(group_id, user_id) DO UPDATE SET role = excluded.role, proof = excluded.proof,
+			VALUES(?, ?, 'member', ?, ?, ?)
+			ON CONFLICT(group_id, user_id) DO UPDATE SET proof = excluded.proof,
 				history_answers = CASE WHEN excluded.history_wanted > group_members.history_wanted THEN 0 ELSE group_members.history_answers END,
 				history_wanted = CASE WHEN excluded.history_wanted > group_members.history_wanted THEN excluded.history_wanted ELSE group_members.history_wanted END`,
-			id, userID, role, Now(), proof, wantHistory)
+			id, userID, Now(), proof, wantHistory)
 		return err
 	})
 }
@@ -269,10 +287,4 @@ func (d *DB) SetHistoryWanted(ctx context.Context, groupID, userID string, wante
 		_, err = tx.ExecContext(ctx, `DELETE FROM history_answered WHERE group_id = ? AND user_id = ?`, groupID, userID)
 		return err
 	})
-}
-
-// SetChannelRoles makes someone's role in every channel follow their role on the server.
-func (d *DB) SetChannelRoles(ctx context.Context, userID, role string) error {
-	_, err := d.sql.ExecContext(ctx, `UPDATE group_members SET role = ? WHERE user_id = ? AND group_id IN (SELECT id FROM channels)`, role, userID)
-	return err
 }

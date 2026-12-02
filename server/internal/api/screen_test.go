@@ -51,7 +51,7 @@ func (f *fakeLiveKit) allowed(t *testing.T) string {
 }
 
 func screenRules(changes map[string]any) map[string]any {
-	rules := map[string]any{"who": "everyone", "sound": true}
+	rules := map[string]any{"on": true, "sound": true}
 	for name, value := range changes {
 		rules[name] = value
 	}
@@ -80,7 +80,7 @@ func TestScreenRulesAreForMembersAndOnlyAdminsChangeThem(t *testing.T) {
 	var info map[string]any
 	h.mustDo("GET", "/api/info", member.token, nil, &info)
 	rules := info["screen_share"].(map[string]any)
-	if rules["who"] != "everyone" || rules["sound"] != true || rules["max_kbps"] != float64(0) {
+	if rules["on"] != true || rules["sound"] != true || rules["max_kbps"] != float64(0) {
 		t.Fatalf("what a server starts with: %+v", rules)
 	}
 	var public map[string]any
@@ -93,7 +93,6 @@ func TestScreenRulesAreForMembersAndOnlyAdminsChangeThem(t *testing.T) {
 		t.Fatalf("a member changing the rules got %d", status)
 	}
 	for name, bad := range map[string]map[string]any{
-		"an unknown who":        {"who": "robots"},
 		"a negative limit":      {"max_per_channel": -1},
 		"too many in a channel": {"max_per_channel": 100},
 		"a tiny picture":        {"max_height": 1},
@@ -106,14 +105,14 @@ func TestScreenRulesAreForMembersAndOnlyAdminsChangeThem(t *testing.T) {
 	}
 
 	ws := member.connect()
-	owner.setScreenRules(map[string]any{"who": "admins", "max_fps": 30, "max_height": 1080})
+	owner.setScreenRules(map[string]any{"on": false, "max_fps": 30, "max_height": 1080})
 	told := ws.waitFor("settings")["screen_share"].(map[string]any)
-	if told["who"] != "admins" || told["max_fps"] != float64(30) || told["max_height"] != float64(1080) {
+	if told["on"] != false || told["max_fps"] != float64(30) || told["max_height"] != float64(1080) {
 		t.Fatalf("everyone heard %+v", told)
 	}
 	// And they last.
 	h.mustDo("GET", "/api/info", member.token, nil, &info)
-	if info["screen_share"].(map[string]any)["who"] != "admins" {
+	if info["screen_share"].(map[string]any)["on"] != false {
 		t.Fatalf("kept %+v", info["screen_share"])
 	}
 }
@@ -201,12 +200,19 @@ func TestWhoCanShareAScreen(t *testing.T) {
 		}
 	}
 
-	owner.setScreenRules(map[string]any{"who": "admins"})
+	// Without voice.screen, Member may not, and the owner still may.
+	owner.refuseMember("voice.screen")
 	expect(member, http.StatusForbidden, "screen_forbidden")
 	expect(owner, http.StatusOK, "")
+	// A role that's given it may, where Member may not.
+	sharers := owner.newRole("channel.view", "voice.join", "voice.speak", "voice.screen")
+	owner.giveRole(member.userID, sharers)
+	expect(member, http.StatusOK, "")
+	owner.giveRole(member.userID, "member")
+	owner.grantMember("voice.screen")
 
-	// Nobody means the owner too, however exempt admins are from the limits.
-	owner.setScreenRules(map[string]any{"who": "nobody", "admins_exempt": true})
+	// Off means the owner too, however exempt admins are from the limits.
+	owner.setScreenRules(map[string]any{"on": false, "admins_exempt": true})
 	expect(owner, http.StatusForbidden, "screen_forbidden")
 
 	owner.setScreenRules(nil)
@@ -318,9 +324,15 @@ func TestAShareStopsWhenItsNoLongerAllowed(t *testing.T) {
 
 	// The rules changing stops what they no longer allow.
 	h.mustDo("POST", path, member.token, asked, nil)
-	owner.setScreenRules(map[string]any{"who": "admins"})
+	owner.setScreenRules(map[string]any{"on": false})
 	expectEnded("rules")
 	owner.setScreenRules(nil)
+
+	// And Member losing voice.screen.
+	h.mustDo("POST", path, member.token, asked, nil)
+	owner.refuseMember("voice.screen")
+	expectEnded("rules")
+	owner.grantMember("voice.screen")
 
 	h.mustDo("POST", path, member.token, map[string]any{"sound": true}, nil)
 	owner.setScreenRules(map[string]any{"sound": false})
@@ -332,10 +344,10 @@ func TestAShareStopsWhenItsNoLongerAllowed(t *testing.T) {
 	expectEnded("rules")
 	h.mustDo("PATCH", "/api/channels/"+voice.ID, owner.token, map[string]any{"details": []byte("sealed"), "screen_limit": 0}, nil)
 
-	// So does no longer being an admin, where only admins can share.
+	// So does no longer holding a role that may share, where Member may not.
 	owner.setScreenRules(nil)
+	owner.refuseMember("voice.screen")
 	h.mustDo("PUT", "/api/admin/users/"+member.userID+"/role", owner.token, map[string]any{"role": "admin"}, nil)
-	owner.setScreenRules(map[string]any{"who": "admins"})
 	h.mustDo("POST", path, member.token, asked, nil)
 	h.mustDo("PUT", "/api/admin/users/"+member.userID+"/role", owner.token, map[string]any{"role": "member"}, nil)
 	expectEnded("rules")

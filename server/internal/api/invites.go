@@ -32,47 +32,25 @@ func (s *Server) handleInviteInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) canManageInvites(r *http.Request, sess *store.Session) (bool, error) {
-	if isServerAdmin(sess) {
-		return true, nil
+// invitesOf says whose invites someone may see and revoke: everyone's with invites.manage,
+// their own with invites.create, and nobody's without either, which a bot never has.
+func invitesOf(sess *store.Session) (string, bool) {
+	switch {
+	case sess.Perms&store.PermInvitesManage != 0:
+		return "", true
+	case sess.Perms&store.PermInvitesCreate != 0:
+		return sess.UserID, true
 	}
-	// A bot never invites anyone.
-	if sess.Bot {
-		return false, nil
-	}
-	allowed, err := s.db.Setting(r.Context(), "allow_member_invites", "false")
-	return allowed == "true", err
-}
-
-func isServerAdmin(sess *store.Session) bool {
-	return isAdminRole(sess.Role)
-}
-
-// isAdminRole says whether a server role is one of its admins', which the owner is too.
-func isAdminRole(role string) bool {
-	return role == "owner" || role == "admin"
-}
-
-// invitesOf says whose invites someone may see and revoke: everyone's for
-// admins, and otherwise their own.
-func invitesOf(sess *store.Session) string {
-	if isServerAdmin(sess) {
-		return ""
-	}
-	return sess.UserID
+	return "", false
 }
 
 func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request, sess *store.Session) {
-	allowed, err := s.canManageInvites(r, sess)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
+	whose, allowed := invitesOf(sess)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "forbidden", "Only server admins can manage invites.")
+		writeError(w, http.StatusForbidden, "forbidden", "Your role doesn't let you do this.")
 		return
 	}
-	invites, err := s.db.Invites(r.Context(), invitesOf(sess))
+	invites, err := s.db.Invites(r.Context(), whose)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -81,13 +59,8 @@ func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request, sess 
 }
 
 func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request, sess *store.Session) {
-	allowed, err := s.canManageInvites(r, sess)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	if !allowed {
-		writeError(w, http.StatusForbidden, "forbidden", "Only server admins can create invites.")
+	if sess.Perms&store.PermInvitesCreate == 0 {
+		writeError(w, http.StatusForbidden, "forbidden", "Your role doesn't let you do this.")
 		return
 	}
 	var body struct {
@@ -115,16 +88,12 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request, sess
 }
 
 func (s *Server) handleRevokeInvite(w http.ResponseWriter, r *http.Request, sess *store.Session) {
-	allowed, err := s.canManageInvites(r, sess)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
+	whose, allowed := invitesOf(sess)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "forbidden", "Only server admins can revoke invites.")
+		writeError(w, http.StatusForbidden, "forbidden", "Your role doesn't let you do this.")
 		return
 	}
-	if err := s.db.RevokeInvite(r.Context(), r.PathValue("code"), invitesOf(sess)); err != nil {
+	if err := s.db.RevokeInvite(r.Context(), r.PathValue("code"), whose); err != nil {
 		writeFailure(w, err)
 		return
 	}

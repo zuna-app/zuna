@@ -63,6 +63,8 @@ type DB struct {
 	appending sync.Mutex
 	// onLog is called once a transaction that grew the log of keys is kept.
 	onLog func()
+	// onRules is called once a transaction that grew the rules log is kept.
+	onRules func()
 	// logKey is the key the log's heads are signed with, once it's been read.
 	logKeyMu sync.Mutex
 	logKey   *hybrid.Key
@@ -132,6 +134,8 @@ type handle struct {
 	// logged is set, on a transaction's handle, once it appends to the log of keys,
 	// so that whoever is connected can be told once it's kept.
 	logged *bool
+	// ruled is set, on a transaction's handle, once it appends to the rules log (roles.go).
+	ruled *bool
 	// hooks is the DB's: what tests asked of it.
 	hooks *hooks
 }
@@ -316,8 +320,8 @@ func (d *DB) attempt(ctx context.Context, options *sql.TxOptions, fn func(handle
 		return false, err
 	}
 	defer tx.Rollback()
-	logged := false
-	if err := fn(handle{q: tx, postgres: d.postgres, logged: &logged, hooks: d.hooks}); err != nil {
+	logged, ruled := false, false
+	if err := fn(handle{q: tx, postgres: d.postgres, logged: &logged, ruled: &ruled, hooks: d.hooks}); err != nil {
 		return false, err
 	}
 	if d.sql.failed("COMMIT") {
@@ -325,6 +329,9 @@ func (d *DB) attempt(ctx context.Context, options *sql.TxOptions, fn func(handle
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
+	}
+	if ruled && d.onRules != nil {
+		d.onRules()
 	}
 	return logged, nil
 }

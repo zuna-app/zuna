@@ -81,9 +81,9 @@ func refuseBot(w http.ResponseWriter, sess *store.Session) bool {
 
 // --- Bots ---
 
-// handleBots lists the caller's bots, and for the server's admins every listed one.
+// handleBots lists the caller's bots, and for the owner and admins every listed one.
 func (s *Server) handleBots(w http.ResponseWriter, r *http.Request, sess *store.Session) {
-	bots, err := s.db.Bots(r.Context(), sess.UserID, isServerAdmin(sess))
+	bots, err := s.db.Bots(r.Context(), sess.UserID, sess.Manages())
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -91,18 +91,13 @@ func (s *Server) handleBots(w http.ResponseWriter, r *http.Request, sess *store.
 	writeJSON(w, http.StatusOK, map[string]any{"bots": bots})
 }
 
-// mayMakeBot says whether someone may have a bot of a kind: a listed one is for the
-// server's admins to make, and a private one for them and, if the server says so,
-// for everyone.
-func (s *Server) mayMakeBot(r *http.Request, sess *store.Session, listed bool) (bool, error) {
-	if isServerAdmin(sess) {
-		return true, nil
-	}
+// mayMakeBot says whether someone may have a bot of a kind: a listed one is for the owner
+// and admins to make, and a private one for whoever's role may make bots.
+func mayMakeBot(sess *store.Session, listed bool) bool {
 	if listed {
-		return false, nil
+		return sess.Manages()
 	}
-	allowed, err := s.db.Setting(r.Context(), "allow_member_bots", "false")
-	return allowed == "true", err
+	return sess.Perms&store.PermBotsCreate != 0
 }
 
 // handleCreateBot makes a bot that's waiting, and the invite its program signs up
@@ -133,12 +128,7 @@ func (s *Server) handleCreateBot(w http.ResponseWriter, r *http.Request, sess *s
 		writeError(w, http.StatusBadRequest, "bad_request", "Those bot settings aren't valid.")
 		return
 	}
-	allowed, err := s.mayMakeBot(r, sess, body.Listed)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	if !allowed {
+	if !mayMakeBot(sess, body.Listed) {
 		writeError(w, http.StatusForbidden, "forbidden", "This server doesn't let you make that kind of bot.")
 		return
 	}
@@ -209,7 +199,7 @@ func (s *Server) handleUpdateBot(w http.ResponseWriter, r *http.Request, sess *s
 		writeError(w, http.StatusBadRequest, "bad_request", "Those bot settings aren't valid.")
 		return
 	}
-	if body.Listed != nil && *body.Listed && !bot.Listed && !isServerAdmin(sess) {
+	if body.Listed != nil && *body.Listed && !bot.Listed && !sess.Manages() {
 		writeError(w, http.StatusForbidden, "forbidden", "Only server admins can list a bot for everyone.")
 		return
 	}
@@ -269,7 +259,7 @@ func (s *Server) handleBotSetup(w http.ResponseWriter, r *http.Request, sess *st
 // any server admin's.
 func (s *Server) handleDeleteBot(w http.ResponseWriter, r *http.Request, sess *store.Session) {
 	bot, err := s.db.Bot(r.Context(), r.PathValue("id"))
-	if err == nil && bot.OwnerID != sess.UserID && !(bot.Listed && bot.SetUp && isServerAdmin(sess)) {
+	if err == nil && bot.OwnerID != sess.UserID && !(bot.Listed && bot.SetUp && sess.Manages()) {
 		err = store.ErrNotFound
 	}
 	if err != nil {

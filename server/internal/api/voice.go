@@ -73,9 +73,9 @@ type VoiceState struct {
 	Since       int64  `json:"since"`
 	// Call says the room is a direct message's or a group's, which only its members hear about.
 	Call bool `json:"call,omitempty"`
-	// AdminOnly says the room is an admin-only channel's, which only its members hear
-	// about too. Apps go by the channel itself, so it isn't sent.
-	AdminOnly bool `json:"-"`
+	// Restricted says the room is a channel's that some role doesn't see, which only its
+	// members hear about too. Apps go by the channel itself, so it isn't sent.
+	Restricted bool `json:"-"`
 }
 
 // voiceChange is the frame that tells everyone a device's state, or that it left.
@@ -183,14 +183,14 @@ func (v *voiceRooms) inChannels() []VoiceState {
 	return states
 }
 
-// setAdminOnly says whether a voice channel's room is for its members' ears alone, as
-// it's made admin-only or open again.
-func (v *voiceRooms) setAdminOnly(channelID string, adminOnly bool) {
+// setRestricted says, of every voice channel's room, whether it's for its members' ears
+// alone, as some role stops or starts seeing its channel.
+func (v *voiceRooms) setRestricted(restricted func(channelID string) bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for _, state := range v.states {
-		if !state.Call && state.ChannelID == channelID {
-			state.AdminOnly = adminOnly
+		if !state.Call {
+			state.Restricted = restricted(state.ChannelID)
 		}
 	}
 }
@@ -370,15 +370,15 @@ func signLiveKitToken(secret string, claims map[string]any) (string, error) {
 func voiceIdentity(userID, deviceID string) string { return userID + "." + deviceID }
 
 // tellVoice says what a device is doing in a room, or that it left: to everyone for a voice
-// channel, and only to the conversation's members for a call or an admin-only channel. Never
-// to a bot, which takes no part in voice.
+// channel, and only to the conversation's members for a call or a channel some role doesn't
+// see. Never to a bot, which takes no part in voice.
 func (s *Server) tellVoice(state VoiceState, left bool) {
 	change := voiceChange{ChannelID: state.ChannelID, DeviceID: state.DeviceID, UserID: state.UserID, Call: state.Call}
 	if !left {
 		change.State = &state
 	}
 	event := Event{Type: "voice", Data: change}
-	if state.Call || state.AdminOnly {
+	if state.Call || state.Restricted {
 		s.toPeopleIn(state.ChannelID, event)
 	} else {
 		s.hub.ToPeople(event)
@@ -478,8 +478,17 @@ func (s *Server) handleVoiceToken(call bool) memberHandler {
 		if room == nil {
 			return
 		}
+		// Whoever may moderate a voice channel comes in past its limit.
+		past := false
+		if !room.Call {
+			var err error
+			if past, err = s.mayIn(r.Context(), sess, store.PermVoiceModerate, room.ID); err != nil {
+				writeFailure(w, err)
+				return
+			}
+		}
 		s.voice.mu.Lock()
-		full := s.voice.full(room.ID, room.UserLimit, sess.UserID, member.Role == "admin")
+		full := s.voice.full(room.ID, room.UserLimit, sess.UserID, past)
 		s.voice.mu.Unlock()
 		if full {
 			writeError(w, http.StatusForbidden, "channel_full", "This voice channel is full.")
@@ -520,20 +529,28 @@ func (s *Server) updateVoice(ctx context.Context, c *conn, frame clientFrame) {
 	if !store.ValidID(frame.GroupID) {
 		return
 	}
-	member, err := s.db.Membership(ctx, frame.GroupID, c.userID)
-	if err != nil {
+	if _, err := s.db.Membership(ctx, frame.GroupID, c.userID); err != nil {
 		return
 	}
 	// A conversation that isn't a channel has calls, and a text channel has neither.
-	call, adminOnly, limit := false, false, 0
+	call, restricted, limit, admin := false, false, 0, false
 	if channel, err := s.db.Channel(ctx, frame.GroupID); errors.Is(err, store.ErrNotFound) {
 		call = true
 	} else if err != nil || channel.Type != "voice" {
 		return
 	} else {
-		adminOnly, limit = channel.AdminOnly, channel.UserLimit
+		v, err := s.db.Visibility(ctx)
+		if err != nil {
+			return
+		}
+		role, _, _, err := s.db.RoleOf(ctx, c.userID)
+		if err != nil {
+			return
+		}
+		restricted, limit = v.Restricted(channel.ID), channel.UserLimit
+		// Whoever may moderate it comes in past its limit.
+		admin = v.Perms(role, channel.ID)&store.PermVoiceModerate != 0
 	}
-	admin := member.Role == "admin"
 	var ring []string
 	if call && frame.Voice.Ring {
 		// A call rings people, never a bot.
@@ -581,7 +598,7 @@ func (s *Server) updateVoice(ctx context.Context, c *conn, frame clientFrame) {
 		Screen:      frame.Voice.Screen,
 		Since:       store.Now(),
 		Call:        call,
-		AdminOnly:   adminOnly,
+		Restricted:  restricted,
 	}
 	if previous != nil {
 		state.Since = previous.Since
@@ -712,16 +729,47 @@ func (s *Server) endVoiceIn(ctx context.Context, roomID string) {
 	}
 }
 
+// mayModerateVoice says whether someone may act on another in a voice channel: their role
+// may moderate it, and is above the other's. It says nothing more once it's answered the
+// request itself, as when the channel isn't there.
+func (s *Server) mayModerateVoice(w http.ResponseWriter, r *http.Request, sess *store.Session, target string) (may, answered bool) {
+	channelID := r.PathValue("id")
+	if !store.ValidID(channelID) {
+		writeError(w, http.StatusNotFound, "not_found", "That channel doesn't exist.")
+		return false, true
+	}
+	if _, err := s.db.Channel(r.Context(), channelID); err != nil {
+		writeFailure(w, err)
+		return false, true
+	}
+	moderates, err := s.mayIn(r.Context(), sess, store.PermVoiceModerate, channelID)
+	if err != nil {
+		writeFailure(w, err)
+		return false, true
+	}
+	above, err := s.canModerate(r, sess, target)
+	if err != nil {
+		writeFailure(w, err)
+		return false, true
+	}
+	return moderates && above, false
+}
+
 func (s *Server) handleVoiceDisconnect(w http.ResponseWriter, r *http.Request, sess *store.Session) {
 	target := r.PathValue("user")
-	if allowed, err := s.canModerate(r, sess, target); err != nil {
-		writeFailure(w, err)
+	if may, answered := s.mayModerateVoice(w, r, sess, target); answered {
 		return
-	} else if !allowed {
+	} else if !may {
 		writeError(w, http.StatusForbidden, "forbidden", "You can't disconnect this person.")
 		return
 	}
-	s.endVoiceFor(r.Context(), target, "disconnected", false)
+	// Only from the voice channel this is about.
+	channelID := r.PathValue("id")
+	gone, ended := s.voice.takeOut(func(state *VoiceState) bool {
+		return state.UserID == target && !state.Call && state.ChannelID == channelID
+	})
+	s.sendOff(r.Context(), gone, "disconnected")
+	s.tellEnded(ended)
 	writeOK(w)
 }
 
@@ -733,10 +781,9 @@ func (s *Server) handleVoiceMute(w http.ResponseWriter, r *http.Request, sess *s
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if allowed, err := s.canModerate(r, sess, target); err != nil {
-		writeFailure(w, err)
+	if may, answered := s.mayModerateVoice(w, r, sess, target); answered {
 		return
-	} else if !allowed {
+	} else if !may {
 		writeError(w, http.StatusForbidden, "forbidden", "You can't mute this person.")
 		return
 	}

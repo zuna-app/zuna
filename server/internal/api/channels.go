@@ -25,34 +25,31 @@ func validUserLimit(limit int) bool { return limit >= 0 && limit <= maxUserLimit
 
 func validSlowMode(seconds int) bool { return seconds >= 0 && seconds <= maxSlowMode }
 
-// handleChannels lists every channel, and who's in the voice channels. Nobody but the
-// server's admins is told an admin-only channel is there, or who's in it. A bot is only
-// listed the channels it was given, which are the ones it may join.
+// handleChannels lists the channels someone's role sees, with what each says of roles, and
+// who's in their voice channels. Nobody else is told a channel is there, or who's in it. A
+// bot is only listed the channels it was given, which are the ones it may join.
 func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request, sess *store.Session) {
 	channels, err := s.db.Channels(r.Context())
 	if err != nil {
 		writeFailure(w, err)
 		return
 	}
-	voice := s.voice.inChannels()
-	if !isServerAdmin(sess) {
-		hidden := map[string]bool{}
-		for _, channel := range channels {
-			if channel.AdminOnly {
-				hidden[channel.ID] = true
-			}
-		}
-		channels = slices.DeleteFunc(channels, func(channel *store.Channel) bool { return hidden[channel.ID] })
-		voice = slices.DeleteFunc(voice, func(state VoiceState) bool { return state.AdminOnly || hidden[state.ChannelID] })
+	v, err := s.db.Visibility(r.Context())
+	if err != nil {
+		writeFailure(w, err)
+		return
 	}
-	if sess.Bot {
-		given, err := s.db.BotChannels(r.Context(), sess.UserID)
-		if err != nil {
-			writeFailure(w, err)
-			return
+	hidden := map[string]bool{}
+	for _, channel := range channels {
+		if !v.Sees(sess.Role, sess.Bot, sess.UserID, channel.ID) {
+			hidden[channel.ID] = true
 		}
-		channels = slices.DeleteFunc(channels, func(channel *store.Channel) bool { return !slices.Contains(given, channel.ID) })
-		// A bot takes no part in voice, so it hears of nobody there.
+		channel.Permissions = v.Overrides(channel.ID)
+	}
+	channels = slices.DeleteFunc(channels, func(channel *store.Channel) bool { return hidden[channel.ID] })
+	voice := slices.DeleteFunc(s.voice.inChannels(), func(state VoiceState) bool { return hidden[state.ChannelID] })
+	// A bot takes no part in voice, so it hears of nobody there.
+	if sess.Bot {
 		voice = []VoiceState{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"channels": channels, "voice": voice})
@@ -74,7 +71,7 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request, ses
 		Sounds *bool `json:"sounds"`
 		// Left out, people may watch YouTube together there.
 		Watch *bool `json:"watch"`
-		// Only the server's admins see it and may be in it.
+		// Member doesn't see it, which only the owner and admins may say.
 		AdminOnly bool `json:"admin_only"`
 		// Seconds each person waits between messages, or 0.
 		SlowMode int    `json:"slow_mode"`
@@ -87,7 +84,16 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request, ses
 		writeError(w, http.StatusBadRequest, "bad_request", "That channel isn't valid.")
 		return
 	}
-	channel, err := s.db.CreateChannel(r.Context(), body.ID, sess.UserID, body.Type, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds == nil || *body.Sounds, body.Watch == nil || *body.Watch, body.AdminOnly, body.SlowMode, body.Proof)
+	// What a channel says of roles is for the owner and admins alone.
+	overrides := map[string]store.Override{}
+	if body.AdminOnly {
+		if !sess.Manages() {
+			writeError(w, http.StatusForbidden, "forbidden", "Only server admins can do this.")
+			return
+		}
+		overrides[store.RoleMember] = store.Override{Refused: store.PermChannelView}
+	}
+	channel, err := s.db.CreateChannel(r.Context(), body.ID, sess.UserID, body.Type, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds == nil || *body.Sounds, body.Watch == nil || *body.Watch, overrides, body.SlowMode, body.Proof)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -97,6 +103,7 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request, ses
 		writeFailure(w, err)
 		return
 	}
+	channel.Permissions = overrides
 	s.broadcastChannels()
 	writeJSON(w, http.StatusCreated, map[string]any{"channel": channel, "group": seenBy(group, sess.UserID)})
 }
@@ -118,36 +125,38 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request, ses
 		writeError(w, http.StatusBadRequest, "bad_request", "That channel isn't valid.")
 		return
 	}
+	// Whether Member sees it is what it says of a role, which is for the owner and admins alone.
+	var memberSees *bool
+	if body.AdminOnly != nil {
+		if !sess.Manages() {
+			writeError(w, http.StatusForbidden, "forbidden", "Only server admins can do this.")
+			return
+		}
+		sees := !*body.AdminOnly
+		memberSees = &sees
+	}
 	id := r.PathValue("id")
-	if err := s.db.UpdateChannel(r.Context(), id, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds, body.Watch, body.AdminOnly, body.SlowMode); err != nil {
+	if err := s.db.UpdateChannel(r.Context(), id, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds, body.Watch, memberSees, body.SlowMode); err != nil {
 		writeFailure(w, err)
 		return
 	}
 	if body.ScreenLimit != nil && *body.ScreenLimit == screenLimitOff {
 		s.endShares(r.Context(), "rules", func(share *screenShare) bool { return share.ChannelID == id })
 	}
-	if body.AdminOnly != nil {
-		// Made admin-only, everyone else in it is taken out, and their apps forget it
-		// was there. Who's in its voice channel is then for its members alone.
-		if *body.AdminOnly {
-			outside, err := s.db.OutsideAdminOnly(r.Context(), id)
-			if err != nil {
-				writeFailure(w, err)
-				return
-			}
-			if err := s.takeOutOfChannel(r, id, sess.UserID, outside); err != nil {
-				writeFailure(w, err)
-				return
-			}
+	if memberSees != nil {
+		// Whoever stops seeing it is taken out, and their apps forget it was there. Who's in its
+		// voice channel is then for its members alone.
+		if err := s.settleChannels(r, sess.UserID); err != nil {
+			writeFailure(w, err)
+			return
 		}
-		s.voice.setAdminOnly(id, *body.AdminOnly)
 	}
 	s.broadcastChannels()
 	writeOK(w)
 }
 
-// takeOutOfChannel takes people off a channel's roster and out of its voice channel,
-// when it's made admin-only or they stop being admins. The members' apps then take
+// takeOutOfChannel takes people off a channel's roster and out of its voice channel, once
+// they don't see it any more. The members' apps then take
 // their devices out of its MLS group, as they do for anyone the roster doesn't name.
 func (s *Server) takeOutOfChannel(r *http.Request, channelID, actor string, users []string) error {
 	if len(users) == 0 {
@@ -231,8 +240,8 @@ func (s *Server) handleJoinChannel(w http.ResponseWriter, r *http.Request, sess 
 		// A bot gets nothing from before it came in.
 		body.WantHistory = false
 	}
-	// The store reads their role on the server as it puts them on the roster, which is
-	// their role there, and refuses an admin-only channel to anyone else.
+	// The store reads their role as it puts them on the roster, and refuses a channel their
+	// role doesn't see.
 	if err := s.db.JoinChannel(r.Context(), id, sess.UserID, body.Proof, body.WantHistory); err != nil {
 		writeFailure(w, err)
 		return

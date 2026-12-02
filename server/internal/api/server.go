@@ -309,6 +309,7 @@ func New(cfg Config, db *store.DB) *Server {
 		s.pushQueues[i] = make(chan pushJob, pushQueueLength)
 	}
 	db.OnLog(s.tellLog)
+	db.OnRules(s.tellRules)
 	s.restoreSignInAttempts(context.Background())
 	s.restoreNotified(context.Background())
 	return s
@@ -473,12 +474,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/welcomes", s.withDevice(s.handleWelcomes))
 	mux.HandleFunc("DELETE /api/welcomes/{id}", s.withDevice(s.handleDeleteWelcome))
 
-	// Channels, which anyone on the server can list and join
+	// Channels, which anyone on the server whose role sees them can list and join
 	mux.HandleFunc("GET /api/channels", s.withDevice(s.handleChannels))
-	mux.HandleFunc("POST /api/channels", s.admin(s.handleCreateChannel))
-	mux.HandleFunc("PUT /api/channels/order", s.admin(s.handleOrderChannels))
-	mux.HandleFunc("PATCH /api/channels/{id}", s.admin(s.handleUpdateChannel))
-	mux.HandleFunc("DELETE /api/channels/{id}", s.admin(s.handleDeleteChannel))
+	mux.HandleFunc("POST /api/channels", s.permitted(store.PermChannelsManage, s.handleCreateChannel))
+	mux.HandleFunc("PUT /api/channels/order", s.permitted(store.PermChannelsManage, s.handleOrderChannels))
+	mux.HandleFunc("PATCH /api/channels/{id}", s.permitted(store.PermChannelsManage, s.handleUpdateChannel))
+	mux.HandleFunc("DELETE /api/channels/{id}", s.permitted(store.PermChannelsManage, s.handleDeleteChannel))
+	mux.HandleFunc("PUT /api/channels/{id}/permissions", s.managing(s.handleChannelPermissions))
+	mux.HandleFunc("GET /api/channels/{id}/rules", s.withDevice(s.handleChannelRules))
 	mux.HandleFunc("POST /api/channels/{id}/join", s.withDevice(s.handleJoinChannel))
 	mux.HandleFunc("POST /api/channels/{id}/history-grants", s.member(s.handleChannelHistoryGrant))
 	mux.HandleFunc("PUT /api/channels/{id}/history", s.member(s.handleChannelHistoryWanted))
@@ -487,9 +490,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/channels/{id}/voice", s.member(s.handleVoiceToken(false)))
 	mux.HandleFunc("POST /api/channels/{id}/voice/screen", s.member(s.handleStartScreen(false)))
 	mux.HandleFunc("DELETE /api/channels/{id}/voice/screen", s.member(s.handleStopScreen))
-	mux.HandleFunc("POST /api/channels/{id}/voice/users/{user}/disconnect", s.admin(s.handleVoiceDisconnect))
-	mux.HandleFunc("PUT /api/channels/{id}/voice/users/{user}/mute", s.admin(s.handleVoiceMute))
-	mux.HandleFunc("DELETE /api/channels/{id}/voice/users/{user}/screen", s.admin(s.handleStopScreenOf))
+	mux.HandleFunc("POST /api/channels/{id}/voice/users/{user}/disconnect", s.withDevice(s.proven(s.handleVoiceDisconnect)))
+	mux.HandleFunc("PUT /api/channels/{id}/voice/users/{user}/mute", s.withDevice(s.proven(s.handleVoiceMute)))
+	mux.HandleFunc("DELETE /api/channels/{id}/voice/users/{user}/screen", s.withDevice(s.proven(s.handleStopScreenOf)))
 	mux.HandleFunc("POST /api/channels/{id}/voice/sound", s.member(s.handlePlaySound(false)))
 	mux.HandleFunc("POST /api/channels/{id}/voice/watch", s.member(s.handleWatch(false)))
 
@@ -540,24 +543,32 @@ func (s *Server) Handler() http.Handler {
 	// Emotes
 	mux.HandleFunc("GET /api/emotes", s.withDevice(s.handleEmotes))
 
-	// The soundboard, which admins fill
+	// The soundboard, which those whose role may fill
 	mux.HandleFunc("GET /api/sounds", s.withDevice(s.handleSounds))
-	mux.HandleFunc("POST /api/sounds", s.admin(s.handleCreateSound))
-	mux.HandleFunc("PATCH /api/sounds/{id}", s.admin(s.handleUpdateSound))
-	mux.HandleFunc("DELETE /api/sounds/{id}", s.admin(s.handleDeleteSound))
+	mux.HandleFunc("POST /api/sounds", s.permitted(store.PermSoundsManage, s.handleCreateSound))
+	mux.HandleFunc("PATCH /api/sounds/{id}", s.permitted(store.PermSoundsManage, s.handleUpdateSound))
+	mux.HandleFunc("DELETE /api/sounds/{id}", s.permitted(store.PermSoundsManage, s.handleDeleteSound))
 
 	// Server administration
 	mux.HandleFunc("GET /api/invites", s.withDevice(s.handleListInvites))
 	mux.HandleFunc("POST /api/invites", s.withDevice(s.proven(s.handleCreateInvite)))
 	mux.HandleFunc("DELETE /api/invites/{code}", s.withDevice(s.proven(s.handleRevokeInvite)))
-	mux.HandleFunc("PATCH /api/admin/settings", s.admin(s.handleUpdateSettings))
-	mux.HandleFunc("PUT /api/admin/icon", s.admin(s.handleUpdateIcon))
-	mux.HandleFunc("PUT /api/admin/emote-set", s.admin(s.handleSetEmoteSet))
-	mux.HandleFunc("PUT /api/admin/users/{id}/role", s.admin(s.handleSetRole))
-	mux.HandleFunc("POST /api/admin/users/{id}/ban", s.admin(s.handleBan))
-	mux.HandleFunc("POST /api/admin/users/{id}/unban", s.admin(s.handleUnban))
-	mux.HandleFunc("GET /api/admin/bans", s.admin(s.handleBans))
-	mux.HandleFunc("GET /api/admin/storage", s.admin(s.handleStorage))
+	mux.HandleFunc("PATCH /api/admin/settings", s.permitted(store.PermServerManage, s.handleUpdateSettings))
+	mux.HandleFunc("PUT /api/admin/icon", s.permitted(store.PermServerManage, s.handleUpdateIcon))
+	mux.HandleFunc("PUT /api/admin/emote-set", s.permitted(store.PermEmotesManage, s.handleSetEmoteSet))
+	mux.HandleFunc("PUT /api/admin/users/{id}/role", s.managing(s.handleSetRole))
+	mux.HandleFunc("POST /api/admin/users/{id}/ban", s.permitted(store.PermMembersBan, s.handleBan))
+	mux.HandleFunc("POST /api/admin/users/{id}/unban", s.permitted(store.PermMembersBan, s.handleUnban))
+	mux.HandleFunc("GET /api/admin/bans", s.permitted(store.PermMembersBan, s.handleBans))
+	// Roles, which everyone sees, and the owner and admins alone manage
+	mux.HandleFunc("GET /api/roles", s.withDevice(s.handleRoles))
+	mux.HandleFunc("POST /api/roles", s.managing(s.handleCreateRole))
+	mux.HandleFunc("PUT /api/roles/order", s.managing(s.handleOrderRoles))
+	mux.HandleFunc("PATCH /api/roles/{id}", s.managing(s.handleUpdateRole))
+	mux.HandleFunc("DELETE /api/roles/{id}", s.managing(s.handleDeleteRole))
+	// The rules log of every change to who may do what, which the apps judge what's sealed by
+	mux.HandleFunc("GET /api/rules", s.withDevice(s.handleRules))
+	mux.HandleFunc("GET /api/admin/storage", s.managing(s.handleStorage))
 
 	// Bots: accounts a person here makes and owns, which a program of theirs runs
 	mux.HandleFunc("GET /api/bots", s.withDevice(s.handleBots))
@@ -565,12 +576,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/bots/{id}", s.withDevice(s.proven(s.handleUpdateBot)))
 	mux.HandleFunc("POST /api/bots/{id}/setup", s.withDevice(s.proven(s.handleBotSetup)))
 	mux.HandleFunc("DELETE /api/bots/{id}", s.withDevice(s.proven(s.handleDeleteBot)))
-	mux.HandleFunc("PUT /api/bots/{id}/channels", s.admin(s.handleBotChannels))
+	mux.HandleFunc("PUT /api/bots/{id}/channels", s.managing(s.handleBotChannels))
 
 	// Reporting someone to the server's admins
 	mux.HandleFunc("POST /api/reports", s.withDevice(s.handleReport))
-	mux.HandleFunc("GET /api/admin/reports", s.admin(s.handleReports))
-	mux.HandleFunc("DELETE /api/admin/reports/{id}", s.admin(s.handleDismissReports))
+	mux.HandleFunc("GET /api/admin/reports", s.permitted(store.PermReportsView, s.handleReports))
+	mux.HandleFunc("DELETE /api/admin/reports/{id}", s.permitted(store.PermReportsView, s.handleDismissReports))
 
 	return s.withMiddleware(mux)
 }
@@ -703,20 +714,6 @@ func (s *Server) member(next memberHandler) http.HandlerFunc {
 			return
 		}
 		next(w, r, sess, membership)
-	})
-}
-
-func (s *Server) admin(next authedHandler) http.HandlerFunc {
-	return s.withDevice(func(w http.ResponseWriter, r *http.Request, sess *store.Session) {
-		if !isServerAdmin(sess) {
-			writeError(w, http.StatusForbidden, "forbidden", "Only server admins can do this.")
-			return
-		}
-		// Everything an admin does is for the whole server, so it needs the device's proof.
-		if r.Method != http.MethodGet && !s.checkProof(w, r, sess) {
-			return
-		}
-		next(w, r, sess)
 	})
 }
 

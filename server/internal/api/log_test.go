@@ -280,7 +280,7 @@ func TestAPrivateBotsEntriesAreForWhoeverItsThereFor(t *testing.T) {
 	owner := h.owner()
 	member := h.register("member", owner.newInvite())
 	stranger := h.register("stranger", owner.newInvite())
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 	bot := member.runBot("hidden", map[string]any{"listed": false})
 	bodies := func(c *client) int {
 		_, entries := h.readLog(c.token, 1000)
@@ -330,7 +330,7 @@ func TestThatAPrivateBotIsDeletedIsForEveryone(t *testing.T) {
 	owner := h.owner()
 	member := h.register("member", owner.newInvite())
 	stranger := h.register("stranger", owner.newInvite())
-	owner.setSettings(map[string]any{"allow_member_bots": true})
+	owner.grantMember("bots.create")
 	bot := member.runBot("hidden", map[string]any{"listed": false})
 	h.mustDo("DELETE", "/api/bots/"+bot.userID, member.token, nil, nil)
 	// Its username is free again, and whoever couldn't see it has to tell the account that takes

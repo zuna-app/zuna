@@ -172,6 +172,11 @@ func (d *DB) CreateUser(ctx context.Context, u NewUser, inviteCode string) (stri
 		if err := appendLog(ctx, tx, id, accountEntry(id, u.Username, u.IdentityKey, u.HpkeKey, u.HpkeKeySig)); err != nil {
 			return err
 		}
+		if role != RoleMember {
+			if err := appendRules(ctx, tx, RulesEntry{Kind: RulesUser, Subject: id, Ref: role}); err != nil {
+				return err
+			}
+		}
 		if bot != "" {
 			if _, err := tx.ExecContext(ctx, `UPDATE bots SET set_up_at = ?, invite_code = NULL, setup_proof = ? WHERE id = ?`, now, u.BotProof, bot); err != nil {
 				return err
@@ -279,18 +284,6 @@ func (d *DB) Users(ctx context.Context, since int64, viewer string) ([]*PublicUs
 		}
 	}
 	return users, deviceRows.Err()
-}
-
-// UserRole is someone's server role, and whether their account was deleted, for
-// checks that need no more of them.
-func (d *DB) UserRole(ctx context.Context, id string) (string, bool, error) {
-	var role string
-	var deletedAt *int64
-	err := d.sql.QueryRowContext(ctx, `SELECT role, deleted_at FROM users WHERE id = ?`, id).Scan(&role, &deletedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, ErrNotFound
-	}
-	return role, deletedAt != nil, err
 }
 
 func (d *DB) User(ctx context.Context, id string) (*PublicUser, error) {
@@ -418,17 +411,6 @@ func (d *DB) TouchLastSeen(ctx context.Context, userID string, deviceID string, 
 		_, err := tx.ExecContext(ctx, `UPDATE devices SET last_seen_at = ? WHERE id = ?`, at, deviceID)
 		return err
 	})
-}
-
-func (d *DB) SetRole(ctx context.Context, userID, role string) error {
-	res, err := d.sql.ExecContext(ctx, `UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, role, Now(), userID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // MarkBanned marks an account banned and ends its sessions, the first thing a ban does, so

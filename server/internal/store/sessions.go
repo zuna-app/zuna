@@ -54,9 +54,16 @@ type Session struct {
 	DeviceID string
 	Username string
 	Role     string
+	// Perms is what their role lets them do on the whole server, and Rank its place,
+	// read with the session so that no route asks again.
+	Perms Perm
+	Rank  int
 	// Bot says the account is one a program runs, which is held to a bot's rules.
 	Bot bool
 }
+
+// Manages says whether they're the owner or an admin, who alone manage roles.
+func (s *Session) Manages() bool { return Manager(s.Role) }
 
 const (
 	// A session without a device is only the moment between signing in and
@@ -74,11 +81,17 @@ func (d *DB) SessionByToken(ctx context.Context, tokenHash []byte) (*Session, er
 	var device sql.NullString
 	var createdAt, lastUsedAt int64
 	var bot int
+	var perms, memberPerms int64
+	var position int
+	var known bool
 	err := d.sql.QueryRowContext(ctx, `SELECT s.user_id, s.device_id, u.username, u.role, s.created_at, s.last_used_at,
-		CASE WHEN b.id IS NULL THEN 0 ELSE 1 END
+		CASE WHEN b.id IS NULL THEN 0 ELSE 1 END, COALESCE(r.permissions, 0), COALESCE(r.position, 0), r.id IS NOT NULL,
+		(SELECT permissions FROM roles WHERE id = 'member')
 		FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN bots b ON b.id = u.id LEFT JOIN devices d ON d.id = s.device_id
+		LEFT JOIN roles r ON r.id = u.role
 		WHERE s.token_hash = ? AND u.banned_at IS NULL AND u.deleted_at IS NULL
-			AND (s.device_id IS NULL OR (d.id IS NOT NULL AND d.revoked_at IS NULL))`, tokenHash).Scan(&s.UserID, &device, &s.Username, &s.Role, &createdAt, &lastUsedAt, &bot)
+			AND (s.device_id IS NULL OR (d.id IS NOT NULL AND d.revoked_at IS NULL))`, tokenHash).
+		Scan(&s.UserID, &device, &s.Username, &s.Role, &createdAt, &lastUsedAt, &bot, &perms, &position, &known, &memberPerms)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -96,6 +109,15 @@ func (d *DB) SessionByToken(ctx context.Context, tokenHash []byte) (*Session, er
 	}
 	s.DeviceID = device.String
 	s.Bot = bot != 0
+	// A role deleted a moment ago is Member's, as its people are about to be.
+	if !known {
+		s.Role, perms, position = RoleMember, memberPerms, 0
+	}
+	s.Perms, s.Rank = Effective(s.Role, Perm(perms)&PermAll, nil), Rank(s.Role, position)
+	// A bot has no role: it may do what Member may, and never moderates or manages.
+	if s.Bot {
+		s.Role, s.Perms, s.Rank = RoleMember, Perm(memberPerms)&botPerms, 0
+	}
 	return &s, nil
 }
 

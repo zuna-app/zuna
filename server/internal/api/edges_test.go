@@ -69,7 +69,8 @@ func edgeWorld(t *testing.T, configure ...func(*api.Config)) *world {
 		c.joinChannel(w.voice.ID, false)
 	}
 	w.file = w.owner.upload([]byte("a file"))
-	w.owner.setSettings(map[string]any{"max_bots": 1000, "allow_member_bots": true})
+	w.owner.setSettings(map[string]any{"max_bots": 1000})
+	w.owner.grantMember("bots.create")
 	return w
 }
 
