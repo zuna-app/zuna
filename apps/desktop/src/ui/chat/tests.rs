@@ -570,6 +570,27 @@ fn a_channel_holds_this_person_to_their_role(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_group_only_its_admins_write_in_says_so(cx: &mut TestAppContext) {
+    let mut world = World::new("group-may");
+    world.server["getCalls"] = json!([]);
+    // A member, where the roster lets members pin and nothing more.
+    world.server["getConversations"][1]["may"] = json!(["messages.pin"]);
+    world.server["getConversations"][1]["memberMay"] = json!(["pin"]);
+    world.server.insert("loadMessages".into(), json!({ "messages": messages(GROUP), "hasMore": false }));
+    let (app, _) = open_chat(cx, &world, &format!("group:{GROUP}"));
+    app.settle(cx, |state| state.lists.get(GROUP).is_some_and(|list| list.loaded));
+    app.run(cx);
+    assert!(app.drawn(cx, "read-only") && !app.drawn(cx, "attach") && !app.drawn(cx, "record-voice"), "a line where the message box was");
+    // No reactions, as sending takes those too, but pins.
+    hover(&app, cx, "msg-row-m10");
+    assert!(!app.drawn(cx, "react-m10") && app.drawn(cx, "more-m10"));
+    app.click(cx, "more-m10");
+    assert!(cx.read(|cx| crate::ui::menu::open_labels(cx)).contains(&"Pin".to_string()));
+    assert!(cx.read(|cx| crate::ui::menu::open_reactions(cx)).is_empty());
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+}
+
+#[gpui::test]
 fn a_direct_message_keeps_everything(cx: &mut TestAppContext) {
     let mut world = World::new("dm-may");
     world.server["getCalls"] = json!([]);

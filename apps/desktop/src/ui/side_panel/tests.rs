@@ -219,6 +219,41 @@ fn what_a_chat_shared_of_each_kind(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_groups_admins_say_what_its_members_may_do(cx: &mut TestAppContext) {
+    let app = open(cx, "panel-group-may", &format!("group:{GROUP}"), |_| {});
+    app.answer("setGroupMay", |_| Ok(Value::Null));
+    scroll_to_end(&app, cx, "history-visible");
+    assert!(["send", "pin", "add", "details"].iter().all(|name| app.drawn(cx, &format!("member-may-{name}"))));
+    // Each switch saves the whole list, in its order.
+    app.click(cx, "member-may-add");
+    assert_eq!(app.calls_of("setGroupMay"), vec![vec![json!(GROUP), json!(["send", "pin", "add"])]]);
+    app.click(cx, "member-may-send");
+    assert_eq!(app.calls_of("setGroupMay")[1], vec![json!(GROUP), json!(["pin"])]);
+}
+
+#[gpui::test]
+fn a_groups_members_do_what_its_roster_lets_them(cx: &mut TestAppContext) {
+    // A member who isn't an admin, whose roster lets members add people.
+    let app = open(cx, "panel-group-member", &format!("group:{GROUP}"), |world| {
+        let mut may: Vec<&str> = IN_A_CHAT_MAY.to_vec();
+        may.push("group.add");
+        world.server["getConversations"][1]["may"] = json!(may);
+        world.server["getConversations"][1]["memberMay"] = json!(["send", "pin", "add"]);
+    });
+    assert!(app.drawn(cx, "add-people"), "the roster lets members add people");
+    assert!(!app.drawn(cx, "edit-group"), "but not change its details");
+    scroll_to_end(&app, cx, "leave-group");
+    assert!(!app.drawn(cx, "member-may-send") && !app.drawn(cx, "history-visible"), "what members may do is the admins' to say");
+    // Without it, nobody but admins adds anyone.
+    app.update(cx, |state, cx| {
+        let group = state.servers.get_mut(SERVER).unwrap().conversations.iter_mut().find(|conversation| conversation.group_id.as_deref() == Some(GROUP)).unwrap();
+        group.may.retain(|permission| permission != "group.add");
+        cx.notify();
+    });
+    assert!(!app.drawn(cx, "add-people"));
+}
+
+#[gpui::test]
 fn a_groups_people_its_history_and_new_members(cx: &mut TestAppContext) {
     let group = format!("group:{GROUP}");
     let app = open(cx, "panel-group-people", &group, |world| {

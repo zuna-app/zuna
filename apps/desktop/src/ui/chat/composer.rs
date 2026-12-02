@@ -73,9 +73,10 @@ impl ChatView {
             }
         }
         let is_channel = conversation.kind == "channel";
-        // Where this person's role may not write, a line says so in place of the message box.
-        if is_channel && !conversation.may("messages.send") {
-            return disabled(named_div("read-only").flex().items_center().gap(px(8.)).child(icon("lock", 15., theme.text2)).child(t("composer.disabled.readOnly")).into_any_element());
+        // Where this person's role, or a group's roster, doesn't let them write, a line says so in place of the message box.
+        if (is_channel || conversation.kind == "group") && !conversation.may("messages.send") {
+            let why = if is_channel { t("composer.disabled.readOnly") } else { t("composer.disabled.groupAdmins") };
+            return disabled(named_div("read-only").flex().items_center().gap(px(8.)).child(icon("lock", 15., theme.text2)).child(why).into_any_element());
         }
         // Files, and voice and video messages, which are files, only where this person's role may send them.
         let may_files = conversation.may("messages.files");

@@ -201,6 +201,19 @@ fn whoever_may_only_manage_channels_says_nothing_of_roles(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn only_admins_hand_on_a_groups_history(cx: &mut TestAppContext) {
+    let app = open(cx, "add-members-history", Overlay::AddMembers { group_id: GROUP.into() });
+    assert!(app.drawn(cx, "history-shared"), "an admin's new members read what came before");
+    // A member the roster lets add people hands on nothing from before.
+    app.update(cx, |state, cx| {
+        let group = state.servers.get_mut(SERVER).unwrap().conversations.iter_mut().find(|conversation| conversation.group_id.as_deref() == Some(GROUP)).unwrap();
+        group.may = ["messages.send", "messages.files", "messages.react", "messages.pin", "group.add"].map(String::from).to_vec();
+        cx.notify();
+    });
+    assert!(!app.drawn(cx, "history-shared"));
+}
+
+#[gpui::test]
 fn a_group_with_a_bot_in_it_asks_first(cx: &mut TestAppContext) {
     let app = open(cx, "group-dialogs", Overlay::NewGroup);
     app.answer("createGroup", |_| Ok(json!("g-new")));

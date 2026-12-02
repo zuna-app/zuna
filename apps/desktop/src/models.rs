@@ -411,6 +411,9 @@ pub struct ConversationView {
     pub slow_until: f64,
     /// What you may do here (`ConversationPermission` in types.ts), as the core says.
     pub may: Vec<String>,
+    /// In a group, what its members who aren't admins may do, as its roster says: "send", "pin",
+    /// "add" and "details" (`GroupMay`). Nothing elsewhere.
+    pub member_may: Option<Vec<String>>,
 }
 
 impl ConversationView {

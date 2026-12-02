@@ -2,6 +2,16 @@
 //! to each.
 
 use super::*;
+use crate::i18n::mark;
+
+/// What a group's roster can let its members who aren't admins do, in order, with the keys of
+/// what each is called and does (`MEMBERS_MAY` in SidePanel.tsx).
+const MEMBERS_MAY: [(&str, &str, &str); 4] = [
+    ("send", mark("details.group.maySend"), mark("details.group.maySendHint")),
+    ("pin", mark("details.group.mayPin"), mark("details.group.mayPinHint")),
+    ("add", mark("details.group.mayAdd"), mark("details.group.mayAddHint")),
+    ("details", mark("details.group.mayDetails"), mark("details.group.mayDetailsHint")),
+];
 
 impl SidePanel {
     /// A channel's details: what it's for, and what's been shared there. Who's in it is everyone.
@@ -314,6 +324,7 @@ impl SidePanel {
                     )
                     .into_any_element(),
             );
+            parts.push(self.members_may(conversation, cx));
         }
         parts.push(self.preferences(server, conversation, cx));
         let (state, delete_state, delete_group) = (self.state.clone(), self.state.clone(), group.clone());
@@ -336,6 +347,37 @@ impl SidePanel {
                 .into_any_element(),
         );
         parts
+    }
+
+    /// What a group's members who aren't admins may do, for its admins, who alone change it, in
+    /// its roster (MembersMayRows): each switch saves the whole list, kept in its order.
+    fn members_may(&self, conversation: &ConversationView, cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx);
+        // A roster that says nothing lets members write and pin.
+        let held = conversation.member_may.clone().unwrap_or_else(|| vec!["send".into(), "pin".into()]);
+        let group = conversation.group_id.clone().unwrap_or_default();
+        let mut section = Self::section(cx)
+            .child(div().px(px(8.)).pt(px(5.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(theme.text3).child(t("details.group.membersMay")))
+            .child(div().px(px(8.)).pb(px(4.)).text_size(px(12.)).text_color(theme.text3).child(t("details.group.membersMayHint")));
+        for (name, label, hint) in MEMBERS_MAY {
+            let on = held.iter().any(|item| item == name);
+            let next: Vec<&str> = MEMBERS_MAY.iter().map(|(item, _, _)| *item).filter(|item| if *item == name { !on } else { held.iter().any(|held| held == item) }).collect();
+            let (state, server_id, group) = (self.state.clone(), self.server_id.clone(), group.clone());
+            section = section.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(11.))
+                    .px(px(8.))
+                    .py(px(7.))
+                    .text_size(px(13.5))
+                    .child(div().flex_1().min_w_0().flex().flex_col().child(t(label)).child(div().text_size(px(12.)).text_color(theme.text3).child(t(hint))))
+                    .child(switch(SharedString::from(format!("member-may-{name}")), on, cx).on_click(move |_, _, cx| {
+                        state.update(cx, |state, cx| state.act_on(&server_id, "setGroupMay", vec![json!(group), json!(next)], cx))
+                    })),
+            );
+        }
+        section.into_any_element()
     }
 
     /// What can be done to someone in a group, from their row: `manages` is whether this person may

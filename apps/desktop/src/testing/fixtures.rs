@@ -148,7 +148,7 @@ impl World {
         let last = |id: &str, group: &str, text: &str| message(id, group, 20.0, BOB, text, json!({}));
         let conversations = json!([
             conversation(&format!("user:{BOB}"), "dm", DM, "Bob", json!({ "peerId": BOB, "unread": 2, "pinned": true, "lastMessage": last("l1", DM, "See you"), "members": members(&[ME, BOB]), "readBy": { BOB: 13 } })),
-            conversation(&format!("group:{GROUP}"), "group", GROUP, "The lab", json!({ "muted": true, "unreadMentions": 1, "mentioned": true, "description": "Where we work", "lastMessage": last("l2", GROUP, "Meeting at 5"), "members": members(&[ME, BOB, CAROL]), "historyVisible": true, "disappearAfter": 86400, "may": GROUP_ADMIN_MAY })),
+            conversation(&format!("group:{GROUP}"), "group", GROUP, "The lab", json!({ "muted": true, "unreadMentions": 1, "mentioned": true, "description": "Where we work", "lastMessage": last("l2", GROUP, "Meeting at 5"), "members": members(&[ME, BOB, CAROL]), "historyVisible": true, "disappearAfter": 86400, "may": GROUP_ADMIN_MAY, "memberMay": ["send", "pin"] })),
             conversation(&format!("user:{BOT}"), "dm", BOT_DM, "Helper", json!({ "peerId": BOT, "bot": true, "members": members(&[ME, BOT]) })),
             conversation(&format!("user:{ME}"), "dm", "g-saved", "Saved messages", json!({ "peerId": ME, "members": members(&[ME]) })),
             conversation(&format!("user:{CAROL}"), "dm", "g-dm-carol", "Carol", json!({ "peerId": CAROL, "blocked": true, "markedUnread": true, "members": members(&[ME, CAROL]) })),

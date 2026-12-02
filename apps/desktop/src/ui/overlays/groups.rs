@@ -349,8 +349,9 @@ impl Dialog {
         let mut users: Vec<_> = server.users.values().filter(|user| !members.contains(&user.id) && !user.banned && !user.deleted && server.may_add(user)).cloned().collect();
         users.sort_by_cached_key(|user| user.display_name.to_lowercase());
         let mut body = Vec::new();
-        if conversation.as_ref().is_some_and(|c| c.history_visible) {
-            body.push(notice("users-round", t("groups.add.historyShared"), cx).into_any_element());
+        // History is the admins' to hand on: whoever a member adds reads from when they came.
+        if conversation.as_ref().is_some_and(|c| c.history_visible && c.may("group.manage")) {
+            body.push(named(notice("users-round", t("groups.add.historyShared"), cx), &"history-shared".into()).into_any_element());
         }
         if users.is_empty() {
             body.push(div().p(px(16.)).text_center().text_color(theme.text2).child(t("groups.add.everyoneHere")).into_any_element());
