@@ -94,6 +94,10 @@ type Config struct {
 	UserQuotaMB int
 	// MinFreeDiskMB is how much of the disk uploads leave free. Zero is the default, and negative no limit.
 	MinFreeDiskMB int
+	// DiskSpace, which only tests set, replaces measuring the disk the data is on (storage.go).
+	DiskSpace func() (free, total uint64, err error)
+	// StorageInterval replaces how often the disk is measured.
+	StorageInterval time.Duration
 	// PushRelays are the relays this server sends notifications through, by
 	// address. Phones register with one of them; none turns pushes off.
 	PushRelays []string
@@ -181,6 +185,9 @@ type Server struct {
 	// fileLocks keep a file's parts from being put in place once it's complete (fileLock).
 	fileLocks [64]sync.Mutex
 
+	// storage is what the admins were last told about the disk (checkStorage).
+	storage storageWatch
+
 	// work counts the sockets and background loops the server waits for when it stops,
 	// once stopping is set, so that the database isn't closed under them.
 	workMu   sync.Mutex
@@ -214,6 +221,9 @@ func New(cfg Config, db *store.DB) *Server {
 	}
 	if cfg.MinFreeDiskMB == 0 {
 		cfg.MinFreeDiskMB = defaultMinFreeDiskMB
+	}
+	if cfg.StorageInterval <= 0 {
+		cfg.StorageInterval = storageInterval
 	}
 	callers, err := clientip.New(cfg.TrustProxy, cfg.TrustedProxies, cfg.BehindCloudflare)
 	if err != nil {
@@ -547,6 +557,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/users/{id}/ban", s.admin(s.handleBan))
 	mux.HandleFunc("POST /api/admin/users/{id}/unban", s.admin(s.handleUnban))
 	mux.HandleFunc("GET /api/admin/bans", s.admin(s.handleBans))
+	mux.HandleFunc("GET /api/admin/storage", s.admin(s.handleStorage))
 
 	// Bots: accounts a person here makes and owns, which a program of theirs runs
 	mux.HandleFunc("GET /api/bots", s.withDevice(s.handleBots))

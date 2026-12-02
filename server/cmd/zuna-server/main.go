@@ -219,6 +219,10 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 	// For tests only: how many times over someone is issued a period's tokens, for a test
 	// that signs one person in on a new device again and again, each of which fetches its own.
 	tokenScale, _ := strconv.Atoi(os.Getenv("ZUNA_TEST_TOKEN_SCALE"))
+	// For tests and trying the apps only: a file saying how much of a disk is free and how big
+	// it is, in bytes, in place of the disk itself, measured as often as ZUNA_TEST_STORAGE_INTERVAL says.
+	diskSpace := testDisk(os.Getenv("ZUNA_TEST_DISK"))
+	storageInterval, _ := time.ParseDuration(os.Getenv("ZUNA_TEST_STORAGE_INTERVAL"))
 	srv := api.New(api.Config{
 		DataDir:          cfg.dataDir,
 		PublicURL:        cfg.publicURL,
@@ -237,6 +241,8 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 		LiveKitSecret:      cfg.liveKitSecret,
 		PresenceLinger:     linger,
 		TokenScale:         tokenScale,
+		DiskSpace:          diskSpace,
+		StorageInterval:    storageInterval,
 	}, db)
 	// For tests only: a stand-in for 7TV, so emote tests don't depend on the internet.
 	if base := os.Getenv("ZUNA_7TV_API"); base != "" {
@@ -386,5 +392,20 @@ func printBanner(ctx context.Context, out io.Writer, srv *api.Server, cfg config
 		fmt.Fprintf(out, "    %s/invite/%s%s\n\n", cfg.publicURL, code, fragment)
 	} else {
 		fmt.Fprintln(out)
+	}
+}
+
+// testDisk reads a disk's free space and size from a file, which a test changes as it goes.
+func testDisk(path string) func() (uint64, uint64, error) {
+	if path == "" {
+		return nil
+	}
+	return func() (free, total uint64, err error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return 0, 0, err
+		}
+		_, err = fmt.Sscan(string(data), &free, &total)
+		return free, total, err
 	}
 }

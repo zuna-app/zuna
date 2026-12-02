@@ -316,6 +316,12 @@ func (d *DB) User(ctx context.Context, id string) (*PublicUser, error) {
 	return u, rows.Err()
 }
 
+// ServerAdmins are the server's owner and admins who can still sign in, whom what
+// only they are told goes to.
+func (d *DB) ServerAdmins(ctx context.Context) ([]string, error) {
+	return collectStrings(ctx, d.sql, `SELECT id FROM users WHERE role IN ('owner', 'admin') AND banned_at IS NULL AND deleted_at IS NULL ORDER BY id`)
+}
+
 // UserCount is how many people a server has. Bots don't count.
 func (d *DB) UserCount(ctx context.Context) (int, error) {
 	var n int

@@ -63,6 +63,18 @@ func (s *Server) RunBackground(ctx context.Context) {
 		}
 	})
 	s.background(func() {
+		ticker := time.NewTicker(s.cfg.StorageInterval)
+		defer ticker.Stop()
+		for {
+			s.checkStorage(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+	s.background(func() {
 		ticker := time.NewTicker(expiryInterval)
 		defer ticker.Stop()
 		for {
