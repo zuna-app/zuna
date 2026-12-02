@@ -25,12 +25,12 @@ The video never passes through Zuna. Only "which video, playing or not, where, h
 Made on 2026-11-11:
 
 - **YouTube only, through its own embedded player.** YouTube allows nothing else. Reading its streams as yt-dlp does breaks its terms and breaks whenever YouTube changes, so it isn't an option.
-- **Everyone in the room controls it:** play, pause, seek, speed, another video, stop. There is no host.
+- **Everyone in the room whose role may controls it:** play, pause, seek, speed, another video, stop. There is no host. In a voice channel that's `voice.watch`, which the server holds them to, and in a call it's everyone. The rest watch along: they may ask what's on, which the server lets through marked as asking, and from which nobody takes anything else, and a state comes only from someone whose role may, by the server's word.
 - **Speed is shared. Volume and captions are each person's own.**
 - **In voice channels and in calls,** as everything else a voice channel has.
 - **A device contacts YouTube only after its person presses Watch,** each time a video is put on in a room. The first time, it also asks, says what Google learns, and remembers the answer in a switch under Privacy.
 - **One video at a time in a room.** No queue in the first version.
-- **A voice channel has a switch for it,** for admins, as it has for the soundboard. A call always allows it.
+- **A voice channel has a switch for it,** for whoever's role may manage channels, as it has for the soundboard. A call always allows it.
 - **The native app plays it in the system's web view:** WebView2 on Windows and WKWebView on macOS, inside the stage, and on Linux WebKitGTK in a window of its own (`zuna-watch`), since nothing can be put inside another program's window under Wayland.
 - **The press is for the session,** which lasts until someone stops it or the room empties, so a new video in it needs no other press of Watch. This was assumed while building, not asked.
 - **The three devices longest in the room answer someone coming in,** 400 ms apart in that order, by when the server says each came in. An answer goes only to the one who asked, so nobody hears another's, and without a limit every device would answer.
