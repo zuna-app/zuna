@@ -19,8 +19,8 @@ import { join } from "node:path";
 import { toBase64 } from "../src/encoding";
 import { TestApp, loadCrypto, png, sleep, waitFor } from "./helpers";
 
-/** What a world has in it: raise this when setup gains something, and add it to `catchUp`. 2 added channels. */
-const WORLD_VERSION = 2;
+/** What a world has in it: raise this when setup gains something, and add it to `catchUp`. 2 added channels, 3 a role. */
+const WORLD_VERSION = 3;
 
 const CODE_SAMPLE = `Here's the retry logic:
 \`\`\`rust
@@ -155,6 +155,14 @@ async function startConversations(bots: TestApp[]): Promise<void> {
   marek.session.sendMessage(groupKey, { text: "The forecast: https://example.com/weather/lake" });
 }
 
+/** A role of the server's own, in a colour, which Sam holds: moderating, as Member may and more. */
+async function startRoles(owner: TestApp, bots: TestApp[]): Promise<void> {
+  const [sam] = bots as [TestApp];
+  const member = owner.session.getRoles().find((role) => role.id === "member")?.permissions ?? [];
+  const moderators = await owner.session.createRole({ name: "Moderators", colour: 9, permissions: [...member, "members.ban", "reports.view", "messages.moderate", "slow.exempt", "voice.moderate"] });
+  await owner.session.setServerRole(sam.userId, moderators);
+}
+
 /** Somewhere for everyone to talk, and somewhere to hear each other. */
 async function startChannels(owner: TestApp, bots: TestApp[]): Promise<void> {
   const [sam, jordan, priya, marek, lena] = bots as [TestApp, TestApp, TestApp, TestApp, TestApp];
@@ -216,6 +224,7 @@ async function createWorld(world: string): Promise<TestApp[]> {
   const bots = await joinBots(invite, world);
   await startConversations(bots);
   await startChannels(owner, bots);
+  await startRoles(owner, bots);
 
   const person = (username: string) => bots.find((bot) => bot.name === username)!;
   await waitFor(() => owner.texts(`user:${person("sam").userId}`).length >= 2, "the owner to receive Sam's messages");
@@ -265,6 +274,8 @@ async function catchUp(world: string, bots: TestApp[]): Promise<void> {
     await startChannels(owner, bots);
     await (owner.session as any).uploadEpochKeys();
   }
+  const roles: { id: string }[] = await (owner.session as any).api.roles();
+  if (!roles.some((role) => !["owner", "admin", "member"].includes(role.id))) await startRoles(owner, bots);
   owner.client.stop();
   writeFileSync(file, JSON.stringify({ ...saved, version: WORLD_VERSION }, null, 2));
 }
