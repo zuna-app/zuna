@@ -83,7 +83,7 @@ type world struct {
 	ownerAuthKey []byte
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t testing.TB) *world {
 	h := newHarness(t, func(cfg *api.Config) { cfg.Unlimited, cfg.TokenScale = true, 1000 })
 	w := &world{h: h}
 	w.owner = h.owner()

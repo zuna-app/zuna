@@ -790,7 +790,7 @@ func TestDeletingAChannelEndsItsVoiceAndTellsItsMembers(t *testing.T) {
 	}
 }
 
-func mustJSON(t *testing.T, value any) []byte {
+func mustJSON(t testing.TB, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
 	if err != nil {

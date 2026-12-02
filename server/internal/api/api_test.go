@@ -21,7 +21,7 @@ import (
 )
 
 type harness struct {
-	t      *testing.T
+	t      testing.TB
 	url    string
 	srv    *api.Server
 	db     *store.DB
@@ -43,7 +43,7 @@ type client struct {
 	device string
 }
 
-func newHarness(t *testing.T, configure ...func(*api.Config)) *harness {
+func newHarness(t testing.TB, configure ...func(*api.Config)) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	var db *store.DB
@@ -92,7 +92,7 @@ func (h *harness) deviceKey(token string) []byte {
 func bytesOf(n int, b byte) []byte { return bytes.Repeat([]byte{b}, n) }
 
 // newHybridKey is a new hybrid key of a kind, which signs as an app's does.
-func newHybridKey(t *testing.T, kind byte) *hybrid.Key {
+func newHybridKey(t testing.TB, kind byte) *hybrid.Key {
 	t.Helper()
 	key, err := hybrid.NewKey(hybrid.NewSecret(kind))
 	if err != nil {

@@ -16,7 +16,7 @@ import (
 )
 
 type socket struct {
-	t  *testing.T
+	t  testing.TB
 	ws *websocket.Conn
 }
 

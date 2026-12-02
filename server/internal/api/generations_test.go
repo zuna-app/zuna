@@ -51,7 +51,7 @@ var linkKeys = []string{"v", "user", "gen", "prev", "identity", "hpke", "key_com
 // appLink writes a link's payload as an app does, which is the only form the server
 // takes: its keys in that order, then any others a test adds, devices sorted by ID as
 // {"id","key"}, no removed devices as [], and nothing between.
-func appLink(t *testing.T, fields map[string]any) []byte {
+func appLink(t testing.TB, fields map[string]any) []byte {
 	t.Helper()
 	out := []byte{'{'}
 	add := func(key string, value any) {
@@ -97,7 +97,7 @@ func appLink(t *testing.T, fields map[string]any) []byte {
 }
 
 // appObject writes an object with the keys given, in that order.
-func appObject(t *testing.T, fields map[string]any, keys ...string) json.RawMessage {
+func appObject(t testing.TB, fields map[string]any, keys ...string) json.RawMessage {
 	t.Helper()
 	out := []byte{'{'}
 	for i, key := range keys {
@@ -111,7 +111,7 @@ func appObject(t *testing.T, fields map[string]any, keys ...string) json.RawMess
 	return append(out, '}')
 }
 
-func appJSON(t *testing.T, value any) []byte {
+func appJSON(t testing.TB, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -137,12 +137,12 @@ func (k *keyed) keptSlots() []map[string]any {
 }
 
 // newKey is a new identity key, a lasting hybrid one, and newDeviceKey a device's.
-func newKey(t *testing.T) *hybrid.Key {
+func newKey(t testing.TB) *hybrid.Key {
 	t.Helper()
 	return newHybridKey(t, hybrid.Lasting)
 }
 
-func newDeviceKey(t *testing.T) *hybrid.Key {
+func newDeviceKey(t testing.TB) *hybrid.Key {
 	t.Helper()
 	return newHybridKey(t, hybrid.Device)
 }

@@ -30,7 +30,7 @@ type vector struct {
 	Signature string `json:"signature"`
 }
 
-func readVectors(t *testing.T, path string) []vector {
+func readVectors(t testing.TB, path string) []vector {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -48,7 +48,7 @@ func readVectors(t *testing.T, path string) []vector {
 	return file.Vectors
 }
 
-func unhex(t *testing.T, text string) []byte {
+func unhex(t testing.TB, text string) []byte {
 	t.Helper()
 	out, err := hex.DecodeString(text)
 	if err != nil {
