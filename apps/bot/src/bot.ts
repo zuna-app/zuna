@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ApiError, ZunaClient, type Attachment, type ConversationView, type CoreEvent, type MessageBody, type MessageButton, type MessageView, type ServerSession, type UserView } from "@zuna/core";
+import { ApiError, effective, groupMemberMay, ZunaClient, type Attachment, type ConversationPermission, type ConversationView, type CoreEvent, type GroupMay, type MessageBody, type MessageButton, type MessageView, type ServerSession, type UserView } from "@zuna/core";
 import { randomBytes } from "@zuna/crypto";
 import { markupOf, ParseError, toTelegram } from "./format";
 import { DiskDbProvider, dataFolder, deviceKey, loadCrypto, pinServer, sealedFetch, writePrivate } from "./host";
@@ -38,7 +38,18 @@ interface Chat {
   description: string;
   peerId: string | null;
   members: ConversationView["members"];
+  /** What the bot may do there, as the core says. */
+  may: ConversationPermission[];
+  /** In a group, what its members who aren't admins may do, as its roster says. */
+  memberMay: GroupMay[] | null;
 }
+
+/** What Telegram calls not being allowed each thing, after "not enough rights to". */
+const REFUSED: Partial<Record<ConversationPermission, string>> = {
+  "messages.send": "send text messages to the chat",
+  "messages.files": "send documents to the chat",
+  "messages.pin": "pin a message",
+};
 
 const MENTION_RE = /(?<![\w@])@([A-Za-z0-9_][A-Za-z0-9_.-]{1,31})/g;
 const base64Url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
@@ -262,8 +273,8 @@ export class Bot {
     const add = (conversation: ConversationView) => {
       // A chat is one the bot is in once it holds its keys, which is when it can read what it's called too.
       if (!conversation.groupId || conversation.removed || !conversation.ready || !this.session.holdsKeys(conversation.groupId)) return;
-      const { groupId, kind, title, description, peerId, members } = conversation;
-      const chat: Chat = { groupId, kind, title, description, peerId, members };
+      const { groupId, kind, title, description, peerId, members, may, memberMay } = conversation;
+      const chat: Chat = { groupId, kind, title, description, peerId, members, may, memberMay };
       this.chats.set(groupId, chat);
       if (kind === "dm" && peerId) this.dmByPeer.set(peerId, chat);
     };
@@ -466,8 +477,15 @@ export class Bot {
     });
   }
 
+  /** Refuses what the bot may not do in a chat, as Telegram words it, before the core would. */
+  private mustMay(chat: Chat, ...permissions: ConversationPermission[]): void {
+    const refused = permissions.find((permission) => !chat.may.includes(permission));
+    if (refused) throw new ApiFailure(400, `Bad Request: not enough rights to ${REFUSED[refused] ?? "do that in the chat"}`);
+  }
+
   private async sendText(params: Params): Promise<Json> {
     const chat = this.chatFor(params);
+    this.mustMay(chat, "messages.send");
     const body = this.body(params, chat, "text");
     if (!body.text) throw new ApiFailure(400, "Bad Request: message text is empty");
     const view = this.session.sendMessage(chat.key, body);
@@ -477,6 +495,7 @@ export class Bot {
   /** Sends a file, uploaded with the call or one the bot was sent before, by its ID. */
   private async sendFile(params: Params, field: string, fallbackName: string): Promise<Json> {
     const chat = this.chatFor(params);
+    this.mustMay(chat, "messages.send", "messages.files");
     const body = this.body(params, chat, "caption");
     const given = params[field];
     let blob: Blob;
@@ -533,12 +552,61 @@ export class Bot {
     return chat.members.find((member) => member.userId === userId)?.role === "admin";
   }
 
+  /**
+   * What someone may do in a chat, as the bot can tell: in a group by its roster, and in a channel
+   * by their role and what the channel says of it, as the core works out its own.
+   */
+  private mayOf(chat: Chat, userId: string, role?: string): Set<ConversationPermission> {
+    if (chat.kind === "dm") return new Set(["messages.send", "messages.files", "messages.react", "messages.pin"]);
+    if (chat.kind === "group") return new Set(this.isAdministrator(chat, userId) ? ["messages.send", "messages.files", "messages.react", "messages.pin", "group.add", "group.details"] : groupMemberMay(chat.memberMay ?? ["send", "pin"]));
+    const user = role ? undefined : this.userList().get(userId);
+    const held = role ?? user?.role ?? "member";
+    const roles = this.session.getRoles();
+    const permissions = (roles.find((item) => item.id === held) ?? roles.find((item) => item.id === "member"))?.permissions ?? [];
+    const override = this.session.getChannels().find((channel) => channel.id === chat.groupId)?.permissions[held];
+    const may = effective(held, permissions, override, user?.bot ? { given: true } : undefined);
+    return new Set((["messages.send", "messages.files", "messages.react", "messages.pin"] as const).filter((name) => may.has(name)));
+  }
+
+  /** What a chat's members may by default: a group's by its roster, and a channel's as Member. */
+  private defaultMay(chat: Chat): Set<ConversationPermission> {
+    return chat.kind === "channel" ? this.mayOf(chat, "", "member") : this.mayOf(chat, "");
+  }
+
+  /** What someone may as Telegram's chat permissions say it. Zuna has no polls or topics. */
+  private permissionsOf(may: Set<ConversationPermission>): Json {
+    const send = may.has("messages.send");
+    const files = send && may.has("messages.files");
+    return {
+      can_send_messages: send,
+      can_send_audios: files,
+      can_send_documents: files,
+      can_send_photos: files,
+      can_send_videos: files,
+      can_send_video_notes: files,
+      can_send_voice_notes: files,
+      can_send_polls: false,
+      can_send_other_messages: send,
+      can_add_web_page_previews: send,
+      can_change_info: may.has("group.details"),
+      can_invite_users: may.has("group.add"),
+      can_pin_messages: may.has("messages.pin"),
+      can_manage_topics: false,
+    };
+  }
+
   private member(chat: Chat, userId: string): Json {
     const found = chat.kind === "dm" ? null : chat.members.find((member) => member.userId === userId);
     const listed = chat.kind === "dm" ? userId === chat.peerId || userId === this.session.getSelf().userId : !!found;
     const admin = !!found && this.isAdministrator(chat, userId);
     if (!listed) return { user: this.user(userId), status: "left" };
-    if (!admin) return { user: this.user(userId), status: "member" };
+    if (!admin) {
+      // Someone who may less than the chat's members may by default is restricted, as Telegram has it.
+      const may = this.mayOf(chat, userId);
+      const less = chat.kind !== "dm" && [...this.defaultMay(chat)].some((permission) => !may.has(permission));
+      if (less) return { user: this.user(userId), status: "restricted", is_member: true, ...this.permissionsOf(may), until_date: 0 };
+      return { user: this.user(userId), status: "member" };
+    }
     return { user: this.user(userId), status: "administrator", can_be_edited: false, is_anonymous: false, can_manage_chat: true, can_delete_messages: true, can_restrict_members: true, can_invite_users: true, can_pin_messages: true, can_change_info: true, can_promote_members: true, can_manage_video_chats: false, can_post_stories: false, can_edit_stories: false, can_delete_stories: false };
   }
 
@@ -620,6 +688,7 @@ export class Bot {
       case "pinchatmessage":
       case "unpinchatmessage": {
         const chat = this.chatFor(params);
+        this.mustMay(chat, "messages.pin");
         await this.session.setPinned(chat.groupId, this.messageFor(params, chat).id, name === "pinchatmessage");
         return true;
       }
@@ -627,7 +696,9 @@ export class Bot {
       case "getchat": {
         const chat = this.chatFor(params);
         const bio = chat.kind === "dm" && chat.peerId ? this.userList().get(chat.peerId)?.bio : "";
-        return { ...this.chatOf(chat), ...(chat.description ? { description: chat.description } : {}), ...(bio ? { bio } : {}), accent_color_id: 0, max_reaction_count: 0 };
+        // What a group's or a channel's members may by default, as Telegram's chat permissions say it.
+        const permissions = chat.kind === "dm" ? {} : { permissions: this.permissionsOf(this.defaultMay(chat)) };
+        return { ...this.chatOf(chat), ...(chat.description ? { description: chat.description } : {}), ...(bio ? { bio } : {}), ...permissions, accent_color_id: 0, max_reaction_count: 0 };
       }
       case "getchatmember": {
         const chat = this.chatFor(params);

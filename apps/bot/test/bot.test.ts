@@ -456,6 +456,12 @@ describe("the rest of the API, with the bot's code away", () => {
     await waitFor(async () => (await api("getChat", { chat_id: chat })).ok, "the bot to be in the group");
     expect((await api("getChat", { chat_id: chat })).result).toMatchObject({ id: chat, type: "group", title: "Second lab" });
     expect((await api("getChatMember", { chat_id: chat, user_id: aliceChat })).result).toMatchObject({ status: "administrator", can_manage_chat: true });
+    // What its members may, as the group's roster says, in Telegram's words, and a send it may not make fails as Telegram's does.
+    expect((await api("getChat", { chat_id: chat })).result.permissions).toMatchObject({ can_send_messages: true, can_send_documents: true, can_pin_messages: true, can_invite_users: false, can_change_info: false });
+    await alice.session.setGroupMay(groupId, ["pin"]);
+    await waitFor(async () => (await api("getChat", { chat_id: chat })).result.permissions.can_send_messages === false, "the bot to hear members may not write");
+    expect(await api("sendMessage", { chat_id: chat, text: "still here" })).toMatchObject({ ok: false, error_code: 400, description: "Bad Request: not enough rights to send text messages to the chat" });
+    expect((await api("getChatMember", { chat_id: chat, user_id: bot.store.userNumber(botId) })).result).toMatchObject({ status: "member" });
     expect(await api("leaveChat", { chat_id: chat })).toEqual({ ok: true, result: true });
     await waitFor(async () => (await api("getChat", { chat_id: chat })).error_code === 403, "the bot to be out of the group");
     expect(await api("getChat", { chat_id: chat })).toMatchObject({ description: "Forbidden: bot is not a member of the group chat" });
