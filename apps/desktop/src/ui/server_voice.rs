@@ -382,38 +382,19 @@ impl Render for ServerScreenRules {
         let subhead = |text: &str| div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text3).mt(px(8.)).child(text.to_uppercase()).into_any_element();
         let row = |title: &str, hint: Option<&str>, control: AnyElement| super::settings::SettingsView::row(title, hint, control, &theme);
         let me = cx.entity();
-        let who_options = [("everyone", t("voice.serverScreen.everyone")), ("admins", t("voice.serverScreen.admins")), ("nobody", t("voice.serverScreen.nobody"))];
-        let mut who = div().flex().bg(theme.bg3).rounded(RADIUS_M).p(px(2.)).gap(px(1.));
-        for (id, label) in who_options {
-            let active = rules.who == id;
-            let me = me.clone();
-            who = who.child(
-                named_div(SharedString::from(format!("who-{id}")))
-                    .px(px(11.))
-                    .py(px(4.))
-                    .rounded(RADIUS_S)
-                    .text_size(px(13.))
-                    .text_color(if active { theme.text1 } else { theme.text2 })
-                    .when(active, |el| el.bg(theme.bg5))
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| {
-                        me.update(cx, |view, cx| {
-                            view.rules.who = id.into();
-                            cx.notify();
-                        })
-                    })
-                    .child(label),
-            );
-        }
-        let sound = rules.sound;
+        let (on, sound) = (rules.on, rules.sound);
         let exempt = rules.admins_exempt;
-        let (sound_me, exempt_me) = (me.clone(), me.clone());
+        let (on_me, sound_me, exempt_me) = (me.clone(), me.clone(), me.clone());
         let mut parts = vec![heading(t("serverSettings.sections.screen")), lead(t("voice.serverScreen.lead"), cx)];
         if !voice_ready {
             parts.push(div().text_size(px(13.)).text_color(theme.amber).bg(theme.amber_soft).rounded(RADIUS_M).px(px(10.)).py(px(8.)).child(t("channels.noMediaServer")).into_any_element());
         }
         parts.push(subhead(t("voice.serverScreen.permissions")));
-        parts.push(row(t("voice.serverScreen.whoCanShare"), Some(t("voice.serverScreen.whoCanShareHint")), who.into_any_element()));
+        // Whether anyone may share at all: who may in a voice channel is their role's there.
+        parts.push(row(t("voice.serverScreen.allow"), Some(t("voice.serverScreen.allowHint")), switch("rules-on", on, cx).on_click(move |_, _, cx| on_me.update(cx, |view, cx| {
+            view.rules.on = !on;
+            cx.notify();
+        })).into_any_element()));
         parts.push(row(t("voice.serverScreen.allowAudio"), Some(t("voice.serverScreen.allowAudioHint")), switch("rules-sound", sound, cx).on_click(move |_, _, cx| sound_me.update(cx, |view, cx| {
             view.rules.sound = !sound;
             cx.notify();
@@ -440,8 +421,8 @@ impl Render for ServerScreenRules {
 #[cfg(test)]
 mod tests {
     //! A server's soundboard and its rules for sharing screens, in its settings: a sound added
-    //! from a file, renamed and deleted after asking; and who may share, with sound or not,
-    //! how many, at what quality, saved.
+    //! from a file, renamed and deleted after asking; and whether anyone may share, with sound
+    //! or not, how many, at what quality, saved.
 
     use gpui::TestAppContext;
     use serde_json::{Value, json};
@@ -540,7 +521,7 @@ mod tests {
     #[gpui::test]
     fn the_rules_for_sharing_screens_are_saved_together(cx: &mut TestAppContext) {
         let app = open(cx, "screen-rules", "screen");
-        app.click(cx, "who-admins");
+        app.click(cx, "rules-on");
         app.click(cx, "rules-sound");
         app.click(cx, "rules-exempt");
         for (select, entry) in [("max-height", 1), ("max-fps", 1), ("max-kbps", 1)] {
@@ -551,7 +532,8 @@ mod tests {
         }
         app.click(cx, "save-screen-rules");
         let saved = &app.calls_of("updateServerSettings")[0][0]["screen_share"];
-        assert_eq!((saved["who"].clone(), saved["sound"].clone()), (json!("admins"), json!(false)));
+        assert_eq!((saved["on"].clone(), saved["sound"].clone()), (json!(false), json!(false)));
+        assert!(saved.get("who").is_none(), "who may share is each role's, in each channel");
         assert!(saved["max_height"].as_u64().unwrap() > 0 && saved["max_fps"].as_u64().unwrap() > 0 && saved["max_kbps"].as_u64().unwrap() > 0, "{saved}");
     }
 }

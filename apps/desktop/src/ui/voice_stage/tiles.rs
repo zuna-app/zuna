@@ -10,10 +10,10 @@ impl VoiceStage {
         let voice = self.voice.read(cx);
         let self_id = server.self_id().to_string();
         let is_self = user_id == self_id;
-        let role = server.me.as_ref().map(|me| me.role.clone()).unwrap_or_default();
-        let target_role = server.users.get(&user_id).map(|user| user.role.clone()).unwrap_or_default();
-        // In a call, which is between the people in it, admins have no say.
-        let can_moderate = !self.room.call && !is_self && (role == "owner" || (role == "admin" && target_role == "member"));
+        // In a call, which is between the people in it, nobody's role has a say. In a voice channel,
+        // whoever's role may moderate there may, over people whose role is below theirs.
+        let may_moderate = server.channels.iter().any(|channel| channel.id == self.room.id && channel.may("voice.moderate"));
+        let can_moderate = !self.room.call && !is_self && may_moderate && server.users.get(&user_id).is_some_and(|user| user.outranked);
         let stream_sound = voice.videos.iter().any(|video| video.user_id == user_id && video.sound);
         let mut entries = Vec::new();
         let voice_entity = self.voice.clone();

@@ -346,11 +346,13 @@ impl Render for ConversationList {
         };
 
         let header_state = self.state.clone();
-        let is_admin = server.is_admin();
+        let administers = super::server_settings::ServerSettings::administers(&server);
         // The Telegram account linked here has no invites, settings or new groups yet: its menu unlinks it.
         let telegram = server.entry.is_telegram();
         // An opened backup has nothing to invite to, set or make: its menu removes it.
         let archive = server.entry.is_archive();
+        // Making a group is for whoever's role may, on a server of Zuna's; Telegram says for itself.
+        let may_make_group = telegram || archive || server.may("groups.create");
         let server_id = server.entry.id.clone();
         let name_width = {
             let font = gpui::Font { weight: FontWeight::SEMIBOLD, ..crate::theme::font(crate::theme::FONT_UI) };
@@ -406,17 +408,15 @@ impl Render for ConversationList {
                             .danger()];
                             return super::menu::open_menu_from("server-title", gpui::point(at.left(), at.bottom() + px(4.)), entries, cx);
                         }
-                        let mut entries = vec![
-                            {
-                                let state = state.clone();
-                                MenuEntry::new(t("conversations.menu.invite"), "link", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::Invite), cx)))
-                            },
-                            {
-                                let state = state.clone();
-                                MenuEntry::new(t("conversations.newGroup"), "users-round", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::NewGroup), cx)))
-                            },
-                        ];
-                        if is_admin {
+                        let mut entries = vec![{
+                            let state = state.clone();
+                            MenuEntry::new(t("conversations.menu.invite"), "link", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::Invite), cx)))
+                        }];
+                        if may_make_group {
+                            let state = state.clone();
+                            entries.push(MenuEntry::new(t("conversations.newGroup"), "users-round", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::NewGroup), cx))));
+                        }
+                        if administers {
                             let settings = state.clone();
                             entries.push(MenuEntry::new(t("conversations.menu.serverSettings"), "settings", move |_, cx| settings.update(cx, |state, cx| state.set_overlay(Some(Overlay::ServerSettings { section: None }), cx))));
                         }
@@ -444,11 +444,13 @@ impl Render for ConversationList {
             })
             // `.sidebar-head .titlebar-status`.
             .children(status.map(|status| status.flex_none().text_size(px(12.)).pr(px(4.))))
-            .child({
+            .when(may_make_group, |el| {
                 let state = self.state.clone();
-                icon_button("new-group", "square-pen", 17., false, false, cx)
-                    .tip(t("conversations.newGroup"), Side::Bottom)
-                    .on_click(move |_, _, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::NewGroup), cx)))
+                el.child(
+                    icon_button("new-group", "square-pen", 17., false, false, cx)
+                        .tip(t("conversations.newGroup"), Side::Bottom)
+                        .on_click(move |_, _, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::NewGroup), cx))),
+                )
             });
 
         let has_query = !self.search.read(cx).text().is_empty();
@@ -473,7 +475,7 @@ impl Render for ConversationList {
                 }),
         );
 
-        let shows_channels = !server.channels.is_empty() || server.is_admin();
+        let shows_channels = !server.channels.is_empty() || server.may("channels.manage");
         // Each tab's id, which stays the same in every language, and its label.
         let mut filters = vec![(Filter::All, "All", t("conversations.filters.all"))];
         if shows_channels {
@@ -626,7 +628,7 @@ impl Render for ConversationList {
                     .py(px(32.))
                     .text_color(theme.text2)
                     .child(message)
-                    .when(query.is_empty() && self.filter != Filter::Unread && !telegram, |el| {
+                    .when(query.is_empty() && self.filter != Filter::Unread && !telegram && (!groups || may_make_group), |el| {
                         el.child(
                             button("empty-action", ButtonKind::Default, ButtonSize::Small, false, cx)
                                 .child(if groups { t("conversations.empty.createGroup") } else { t("conversations.menu.invite") })

@@ -13,7 +13,7 @@ impl SidePanel {
         if !conversation.description.is_empty() {
             section = section.child(div().px(px(8.)).pb(px(6.)).text_size(px(12.)).text_color(theme.text3).child(conversation.description.clone()));
         }
-        if server.is_admin() {
+        if server.may("channels.manage") {
             let state = self.state.clone();
             let channel_id = conversation.group_id.clone().unwrap_or_default();
             section = section.child(Self::row("edit-channel", "pencil", t("details.channel.edit").into(), None, false, cx).on_click(move |_, _, cx| {
@@ -60,8 +60,8 @@ impl SidePanel {
         parts
     }
 
-    /// The group's picture and name, which its admins can change.
-    pub(super) fn group_card(&mut self, conversation: &ConversationView, is_admin: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// The group's picture and name, which whoever may change its details can change.
+    pub(super) fn group_card(&mut self, conversation: &ConversationView, may_edit: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let group = conversation.group_id.clone().unwrap_or_default();
         let image = conversation.avatar.as_ref().and_then(|avatar| {
@@ -71,7 +71,7 @@ impl SidePanel {
         let picture = div()
             .relative()
             .child(avatar(AvatarProps { name: conversation.title.clone(), seed: group.clone(), image, size: 80., online: false, rounded: false, dot_border: theme.bg1 }, cx))
-            .when(is_admin, |el| {
+            .when(may_edit, |el| {
                 let (state, server_id, group) = (self.state.clone(), self.server_id.clone(), group.clone());
                 el.child(
                     div()
@@ -148,7 +148,7 @@ impl SidePanel {
                     .items_center()
                     .gap(px(6.))
                     .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(conversation.title.clone()))
-                    .when(is_admin, |el| {
+                    .when(may_edit, |el| {
                         el.child(icon_button("edit-group", "pencil", 14., true, false, cx).on_click(cx.listener(move |panel, _, window, cx| {
                             panel.edit_name.update(cx, |input, cx| input.set_text(title.clone(), cx));
                             panel.edit_description.update(cx, |input, cx| input.set_text(description.clone(), cx));
@@ -170,11 +170,14 @@ impl SidePanel {
         let self_id = server.self_id().to_string();
         // Nothing in an opened backup can be changed, whoever was its admin.
         let archive = server.entry.is_archive();
-        let is_admin = conversation.is_admin(&self_id) && !archive;
-        let group = conversation.group_id.clone().unwrap_or_default();
-        let mut parts = vec![self.group_card(conversation, is_admin, cx)];
-        // A Telegram group says where its lock would be that it isn't end-to-end encrypted.
+        // What this person may do here, as the core says; on a linked Telegram account a group's
+        // admins may, as Telegram holds its own rules.
         let telegram = server.entry.is_telegram();
+        let may = |permission: &str| !archive && if telegram { conversation.is_admin(&self_id) } else { conversation.may(permission) };
+        let (may_details, may_add, manages) = (may("group.details"), may("group.add"), may("group.manage"));
+        let group = conversation.group_id.clone().unwrap_or_default();
+        let mut parts = vec![self.group_card(conversation, may_details, cx)];
+        // A Telegram group says where its lock would be that it isn't end-to-end encrypted.
         if telegram {
             parts.push(Self::telegram_card(cx));
         } else if archive {
@@ -197,7 +200,7 @@ impl SidePanel {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text3)
                 .child(tr!("details.group.members", count = count))
-                .when(is_admin, |el| {
+                .when(may_add, |el| {
                     let (state, group) = (self.state.clone(), group.clone());
                     el.child(icon_button("add-people", "user-plus", 15., true, false, cx).tip(t("details.group.addPeople"), Side::Bottom).on_click(move |_, _, cx| {
                         state.update(cx, |state, cx| state.set_overlay(Some(Overlay::AddMembers { group_id: group.clone() }), cx))
@@ -224,7 +227,7 @@ impl SidePanel {
             } else {
                 format!("@{}", user.as_ref().map(|user| user.username.clone()).unwrap_or_default())
             };
-            let menu = self.member_menu(server, conversation, &member.user_id, is_admin);
+            let menu = self.member_menu(server, conversation, &member.user_id, manages);
             members = members.child(
                 named_div(SharedString::from(format!("member-{}", member.user_id)))
                     .w_full()
@@ -271,8 +274,8 @@ impl SidePanel {
             return parts;
         }
         // Telegram's own app sets a group's timer, and who reads what came before.
-        parts.push(self.disappearing_row(conversation, is_admin && !telegram, cx));
-        if telegram && is_admin {
+        parts.push(self.disappearing_row(conversation, manages && !telegram, cx));
+        if telegram && manages {
             let (state, group) = (self.state.clone(), group.clone());
             parts.push(
                 Self::section(cx)
@@ -290,7 +293,7 @@ impl SidePanel {
                     .into_any_element(),
             );
         }
-        if is_admin && !telegram {
+        if manages && !telegram {
             let (state, server_id, group) = (self.state.clone(), self.server_id.clone(), group.clone());
             let on = conversation.history_visible;
             parts.push(
@@ -322,7 +325,7 @@ impl SidePanel {
                         state.select_conversation(None, cx);
                     })
                 }))
-                .when(is_admin && !telegram, |el| {
+                .when(manages && !telegram, |el| {
                     el.child(Self::row("delete-group", "trash", t("details.group.delete").into(), None, true, cx).on_click(move |_, _, cx| {
                         delete_state.update(cx, |state, cx| {
                             state.act("deleteGroup", vec![json!(delete_group)], cx);
@@ -335,8 +338,9 @@ impl SidePanel {
         parts
     }
 
-    /// What can be done to someone in a group, from their row.
-    pub(super) fn member_menu(&self, server: &ServerState, conversation: &ConversationView, user_id: &str, is_admin: bool) -> Vec<MenuEntry> {
+    /// What can be done to someone in a group, from their row: `manages` is whether this person may
+    /// remove people and make admins there.
+    pub(super) fn member_menu(&self, server: &ServerState, conversation: &ConversationView, user_id: &str, manages: bool) -> Vec<MenuEntry> {
         let state = self.state.clone();
         let group = conversation.group_id.clone().unwrap_or_default();
         let user_id = user_id.to_string();
@@ -350,7 +354,7 @@ impl SidePanel {
         // A Telegram group's people have no keys of Zuna's to verify, and its admins are set in Telegram's app.
         let telegram = server.entry.is_telegram();
         if telegram {
-            if is_admin && user_id != server.self_id() {
+            if manages && user_id != server.self_id() {
                 entries.push(MenuEntry::separator());
                 let (s, g, id) = (state.clone(), group.clone(), user_id.clone());
                 entries.push(MenuEntry::new(t("details.member.remove"), "user-minus", move |_, cx| s.update(cx, |state, cx| state.act("removeMember", vec![json!(g), json!(id)], cx))).danger());
@@ -364,7 +368,7 @@ impl SidePanel {
             let (s, id) = (state.clone(), user_id.clone());
             entries.push(MenuEntry::new(if blocked { t("details.member.unblock") } else { t("details.member.block") }, "ban", move |_, cx| s.update(cx, |state, cx| state.act("setBlocked", vec![json!(id), json!(!blocked)], cx))));
         }
-        if is_admin {
+        if manages {
             let admin = conversation.is_admin(&user_id);
             let (s, g, id) = (state.clone(), group.clone(), user_id.clone());
             entries.push(MenuEntry::new(if admin { t("details.member.removeAdmin") } else { t("details.member.makeAdmin") }, "crown", move |_, cx| {

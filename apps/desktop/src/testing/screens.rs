@@ -23,7 +23,7 @@ fn boots_with_its_servers(cx: &mut TestAppContext) {
         let server = state.servers.get(SERVER).expect("the first server loaded");
         assert_eq!(server.conversations.len(), 5);
         assert_eq!(server.channels.len(), 3);
-        assert!(server.is_admin());
+        assert!(server.manages() && server.may("channels.manage"));
         assert!(server.unread() > 0);
     });
 }

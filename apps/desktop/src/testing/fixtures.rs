@@ -18,6 +18,24 @@ pub const NOW: f64 = 1_800_000_000_000.0;
 /// A backup opened here, read-only (docs/BACKUPS_PLAN.md).
 pub const ARCHIVE: &str = "archive-0123456789abcdef0123456789abcdef";
 
+/// What the owner may do on a server (`may` in `getSelf`): everything, and managing roles.
+pub const OWNER_MAY: [&str; 11] = ["server.manage", "channels.manage", "sounds.manage", "emotes.manage", "invites.create", "invites.manage", "members.ban", "reports.view", "groups.create", "bots.create", "roles.manage"];
+/// What Member may do on a new server (`MemberDefault` in the server's store/roles.go).
+pub const MEMBER_MAY: [&str; 1] = ["groups.create"];
+/// What the owner may do in any channel: everything.
+pub const CHANNEL_MAY: [&str; 14] = [
+    "channel.view", "messages.send", "messages.files", "messages.react", "messages.pin", "messages.moderate", "slow.exempt",
+    "voice.join", "voice.speak", "voice.camera", "voice.screen", "voice.sounds", "voice.watch", "voice.moderate",
+];
+/// What Member may do in a channel on a new server.
+pub const MEMBER_CHANNEL_MAY: [&str; 11] = ["channel.view", "messages.send", "messages.files", "messages.react", "messages.pin", "voice.join", "voice.speak", "voice.camera", "voice.screen", "voice.sounds", "voice.watch"];
+/// What the owner may do in a channel's conversation (`inConversation`).
+pub const IN_CHANNEL_MAY: [&str; 6] = ["messages.send", "messages.files", "messages.react", "messages.pin", "messages.moderate", "slow.exempt"];
+/// What everyone may do in a direct message, and a group's members who aren't its admins (`EVERYONE_IN_A_CHAT`).
+pub const IN_A_CHAT_MAY: [&str; 4] = ["messages.send", "messages.files", "messages.react", "messages.pin"];
+/// What a group's admins may do there (`GROUP_ADMIN`).
+pub const GROUP_ADMIN_MAY: [&str; 9] = ["messages.send", "messages.files", "messages.react", "messages.pin", "messages.moderate", "slow.exempt", "group.add", "group.details", "group.manage"];
+
 /// A picture small enough to be a thumbnail, as a data address.
 const THUMB: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -35,7 +53,8 @@ pub struct World {
 }
 
 fn user(id: &str, username: &str, name: &str, extra: Value) -> Value {
-    let mut user = json!({ "id": id, "username": username, "displayName": name, "role": "member", "online": false, "trust": "verified", "lastSeenAt": NOW - 3_600_000.0 });
+    // Alice owns the server, so everyone else's role is below hers.
+    let mut user = json!({ "id": id, "username": username, "displayName": name, "role": "member", "online": false, "trust": "verified", "lastSeenAt": NOW - 3_600_000.0, "outranked": true });
     merge(&mut user, extra);
     user
 }
@@ -53,7 +72,8 @@ pub fn message(id: &str, group: &str, seq: f64, sender: &str, text: &str, extra:
 }
 
 fn conversation(key: &str, kind: &str, group: &str, title: &str, extra: Value) -> Value {
-    let mut conversation = json!({ "key": key, "kind": kind, "groupId": group, "title": title, "ready": true, "lastActivityAt": NOW - 60_000.0, "ownRead": 0 });
+    // What everyone may do in a direct message, which a group's and a channel's say otherwise.
+    let mut conversation = json!({ "key": key, "kind": kind, "groupId": group, "title": title, "ready": true, "lastActivityAt": NOW - 60_000.0, "ownRead": 0, "may": IN_A_CHAT_MAY });
     merge(&mut conversation, extra);
     conversation
 }
@@ -96,27 +116,27 @@ impl World {
         client.insert("listServers".into(), json!([entry(SERVER, "Test Server", json!({ "hasIcon": false })), entry(OTHER, "Elsewhere", json!({ "signedOut": "removed", "role": "member" }))]));
 
         let users = json!([
-            user(ME, "alice", "Alice", json!({ "role": "owner", "isSelf": true, "online": true, "bio": "It's me" })),
+            user(ME, "alice", "Alice", json!({ "role": "owner", "isSelf": true, "online": true, "bio": "It's me", "outranked": false })),
             user(BOB, "bob", "Bob", json!({ "online": true })),
             user(CAROL, "carol", "Carol", json!({ "trust": "changed", "role": "admin", "hidesLastSeen": true })),
             user(BOT, "helper", "Helper", json!({ "bot": { "ownerId": ME, "listed": true, "add": "anyone" }, "commands": [{ "command": "start", "description": "Begin" }, { "command": "help", "description": "Ask" }] })),
-            user("u-gone", "gone", "", json!({ "deleted": true })),
+            user("u-gone", "gone", "", json!({ "deleted": true, "outranked": false })),
         ]);
         let members = |ids: &[&str]| ids.iter().map(|id| json!({ "userId": id, "role": if *id == ME { "admin" } else { "member" }, "joinedAt": NOW - 86_400_000.0 })).collect::<Vec<_>>();
         let last = |id: &str, group: &str, text: &str| message(id, group, 20.0, BOB, text, json!({}));
         let conversations = json!([
             conversation(&format!("user:{BOB}"), "dm", DM, "Bob", json!({ "peerId": BOB, "unread": 2, "pinned": true, "lastMessage": last("l1", DM, "See you"), "members": members(&[ME, BOB]), "readBy": { BOB: 13 } })),
-            conversation(&format!("group:{GROUP}"), "group", GROUP, "The lab", json!({ "muted": true, "unreadMentions": 1, "mentioned": true, "description": "Where we work", "lastMessage": last("l2", GROUP, "Meeting at 5"), "members": members(&[ME, BOB, CAROL]), "historyVisible": true, "disappearAfter": 86400 })),
+            conversation(&format!("group:{GROUP}"), "group", GROUP, "The lab", json!({ "muted": true, "unreadMentions": 1, "mentioned": true, "description": "Where we work", "lastMessage": last("l2", GROUP, "Meeting at 5"), "members": members(&[ME, BOB, CAROL]), "historyVisible": true, "disappearAfter": 86400, "may": GROUP_ADMIN_MAY })),
             conversation(&format!("user:{BOT}"), "dm", BOT_DM, "Helper", json!({ "peerId": BOT, "bot": true, "members": members(&[ME, BOT]) })),
             conversation(&format!("user:{ME}"), "dm", "g-saved", "Saved messages", json!({ "peerId": ME, "members": members(&[ME]) })),
             conversation(&format!("user:{CAROL}"), "dm", "g-dm-carol", "Carol", json!({ "peerId": CAROL, "blocked": true, "markedUnread": true, "members": members(&[ME, CAROL]) })),
         ]);
         let channels = json!([
-            { "id": GENERAL, "type": "text", "key": format!("group:{GENERAL}"), "name": "general", "topic": "Anything goes", "category": "Talk", "position": 0,
-              "conversation": conversation(&format!("group:{GENERAL}"), "channel", GENERAL, "general", json!({ "unread": 3, "members": members(&[ME, BOB, CAROL]) })) },
-            { "id": "c-news", "type": "text", "key": "group:c-news", "name": "news", "category": "Talk", "position": 1, "unreadable": true },
-            { "id": LOUNGE, "type": "voice", "key": format!("group:{LOUNGE}"), "name": "Lounge", "category": "Voice", "position": 2, "bitrate": 64, "userLimit": 10, "sounds": true, "watch": true,
-              "conversation": conversation(&format!("group:{LOUNGE}"), "channel", LOUNGE, "Lounge", json!({ "members": members(&[ME, BOB]) })) },
+            { "id": GENERAL, "type": "text", "key": format!("group:{GENERAL}"), "name": "general", "topic": "Anything goes", "category": "Talk", "position": 0, "permissions": {}, "may": CHANNEL_MAY,
+              "conversation": conversation(&format!("group:{GENERAL}"), "channel", GENERAL, "general", json!({ "unread": 3, "members": members(&[ME, BOB, CAROL]), "may": IN_CHANNEL_MAY })) },
+            { "id": "c-news", "type": "text", "key": "group:c-news", "name": "news", "category": "Talk", "position": 1, "unreadable": true, "permissions": {}, "may": CHANNEL_MAY },
+            { "id": LOUNGE, "type": "voice", "key": format!("group:{LOUNGE}"), "name": "Lounge", "category": "Voice", "position": 2, "bitrate": 64, "userLimit": 10, "sounds": true, "watch": true, "permissions": {}, "may": CHANNEL_MAY,
+              "conversation": conversation(&format!("group:{LOUNGE}"), "channel", LOUNGE, "Lounge", json!({ "members": members(&[ME, BOB]), "may": IN_CHANNEL_MAY })) },
         ]);
         let mut server = serde_json::Map::new();
         server.insert("getUsers".into(), users);
@@ -124,12 +144,12 @@ impl World {
         server.insert("getChannels".into(), channels);
         server.insert("getEmotes".into(), json!({ "set_id": "set", "set_name": "Our set", "emotes": [{ "id": "01KAPPA", "name": "Kappa", "animated": false, "width": 28, "height": 28 }] }));
         server.insert("getPreferences".into(), json!({ "pinned": [format!("user:{BOB}")], "hidden": [], "muted": [format!("group:{GROUP}")], "sendReadReceipts": true, "blocked": [CAROL] }));
-        server.insert("getSelf".into(), json!({ "userId": ME, "username": "alice", "role": "owner", "deviceId": "d-1" }));
+        server.insert("getSelf".into(), json!({ "userId": ME, "username": "alice", "role": "owner", "deviceId": "d-1", "may": OWNER_MAY }));
         server.insert("getConnectionState".into(), json!("online"));
         server.insert(
             "getInfo".into(),
             json!({ "name": "Test Server", "version": "test", "claimed": true, "registration": "invite", "max_upload_mb": 100, "max_bots": 5, "retention_days": 0, "emote_set_id": "set", "emote_set_name": "Our set", "user_count": 4, "voice": 1, "calls": 1,
-                    "screen_share": { "who": "everyone", "sound": true } }),
+                    "screen_share": { "on": true, "sound": true } }),
         );
         server.insert("getVoiceMembers".into(), json!([{ "channelId": LOUNGE, "userId": BOB, "deviceId": "d-bob", "muted": true, "camera": false, "screen": true, "since": NOW - 120_000.0 }]));
         server.insert("getCalls".into(), json!([{ "groupId": DM, "startedBy": BOB, "startedAt": NOW - 30_000.0, "ringing": [ME], "declined": [] }]));
@@ -164,7 +184,7 @@ impl World {
             server.insert(method.into(), Value::Null);
         }
         let mut other = serde_json::Map::new();
-        other.insert("getSelf".into(), json!({ "userId": ME, "username": "alice", "role": "member" }));
+        other.insert("getSelf".into(), json!({ "userId": ME, "username": "alice", "role": "member", "may": MEMBER_MAY }));
         other.insert("getConnectionState".into(), json!("signed_out"));
         World { name: name.to_string(), client, server, other, telegram: serde_json::Map::new(), archive: serde_json::Map::new() }
     }
@@ -178,6 +198,20 @@ impl World {
         }));
         for method in ["getUsers", "getConversations", "getChannels", "getSelf", "loadMessages", "loadPins", "loadMedia", "mediaCounts", "search"] {
             self.archive.insert(method.into(), self.server[method].clone());
+        }
+        // A backup is read, never acted on: nobody may do anything in it, or to anyone.
+        self.archive["getSelf"]["may"] = json!([]);
+        for user in self.archive["getUsers"].as_array_mut().unwrap() {
+            user["outranked"] = json!(false);
+        }
+        for conversation in self.archive["getConversations"].as_array_mut().unwrap() {
+            conversation["may"] = json!([]);
+        }
+        for channel in self.archive["getChannels"].as_array_mut().unwrap() {
+            channel["may"] = json!([]);
+            if let Some(conversation) = channel.get_mut("conversation") {
+                conversation["may"] = json!([]);
+            }
         }
         self.archive.insert("getConnectionState".into(), json!("offline"));
         self.archive.insert("getInfo".into(), Value::Null);

@@ -7,13 +7,14 @@ impl ConversationList {
     /// The server's channels, under headings that fold away, as in Discord (features/voice/ChannelList.tsx).
     pub(super) fn channel_rows(&self, server: &ServerState, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx);
-        let is_admin = server.is_admin();
+        // Making, editing, ordering and deleting channels is for whoever's role may.
+        let may_manage = server.may("channels.manage");
         let mut channels: Vec<ChannelView> = server.channels.clone();
         channels.sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap_or(std::cmp::Ordering::Equal));
         if let Some(dragged) = &self.drag_order {
             channels.sort_by_key(|channel| dragged.iter().position(|id| *id == channel.id).unwrap_or(usize::MAX));
         }
-        if channels.is_empty() && !is_admin {
+        if channels.is_empty() && !may_manage {
             return Vec::new();
         }
         let order: Vec<String> = channels.iter().map(|channel| channel.id.clone()).collect();
@@ -101,7 +102,7 @@ impl ConversationList {
                         .child(crate::ui::motion::transition(icon("chevron-down", 12., theme.text3).group_hover(SharedString::from(format!("section-title-{name}")), move |style| style.text_color(theme.text1)), format!("section-chevron-{name}"), if folded { 1. } else { 0. }, 100, crate::ui::motion::ease_out(), |el, t| el.with_transformation(gpui::Transformation::rotate(gpui::radians(-t * std::f32::consts::FRAC_PI_2)))))
                         .child(div().min_w_0().one_line().child(heading.to_uppercase())),
                 );
-            if is_admin {
+            if may_manage {
                 let (state, kind) = (self.state.clone(), kind.clone());
                 head = head.child(
                     div().opacity(0.).group_hover(group.clone(), |style| style.opacity(1.)).child(
@@ -127,11 +128,11 @@ impl ConversationList {
                 list.iter().collect()
             };
             for channel in visible {
-                section = section.child(self.channel_row(server, channel, is_admin && !folded && query.is_empty(), &order, cx));
+                section = section.child(self.channel_row(server, channel, may_manage && !folded && query.is_empty(), &order, cx));
             }
             container = container.child(section);
         }
-        if server.channels.is_empty() && is_admin && query.is_empty() {
+        if server.channels.is_empty() && may_manage && query.is_empty() {
             let state = self.state.clone();
             container = container.child(
                 div().px(px(14.)).pt(px(8.)).pb(px(10.)).child(
@@ -147,7 +148,8 @@ impl ConversationList {
 
     pub(super) fn channel_row(&self, server: &ServerState, channel: &ChannelView, can_reorder: bool, order: &[String], cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
-        let is_admin = server.is_admin();
+        // Making, editing, ordering and deleting channels is for whoever's role may.
+        let may_manage = server.may("channels.manage");
         let active = server.active_key.as_deref() == Some(channel.key.as_str());
         let conversation = channel.conversation.as_ref();
         // A voice channel is somewhere to go, not something to read, so only a mention marks one.
@@ -193,7 +195,7 @@ impl ConversationList {
                     open_menu(event.position, menu.clone(), false, cx);
                 }
             })
-            .when(is_admin, |el| {
+            .when(may_manage, |el| {
                 let id = channel.id.clone();
                 el.on_hover(cx.listener(move |list, hovered: &bool, _, cx| {
                     if *hovered {
@@ -223,7 +225,7 @@ impl ConversationList {
                         .child(format!("{}/{}", occupants.len(), channel.user_limit as u32)),
                 )
             })
-            .when(is_admin && (active || self.hovered_channel.as_ref() == Some(&channel.id)), |el| {
+            .when(may_manage && (active || self.hovered_channel.as_ref() == Some(&channel.id)), |el| {
                 let (state, id) = (self.state.clone(), channel.id.clone());
                 el.child(
                     named_div(SharedString::from(format!("edit-{}", channel.id)))
@@ -382,7 +384,7 @@ impl ConversationList {
                 entries.push(MenuEntry::submenu(t("conversations.menu.mute"), "volume-x", mute_entries(key, state)));
             }
         }
-        if server.is_admin() {
+        if server.may("channels.manage") {
             let (state, id) = (self.state.clone(), channel.id.clone());
             entries.push(MenuEntry::new(t("channels.edit"), "pencil", move |_, cx| state.update(cx, |state, cx| state.set_overlay(Some(Overlay::Channel { channel_id: Some(id.clone()), category: None }), cx))));
             let (state, id, name) = (self.state.clone(), channel.id.clone(), channel.name.clone());

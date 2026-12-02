@@ -80,7 +80,7 @@ impl Voice {
             (false, "elsewhere") => t("voice.ended.elsewhere"),
             (false, "disconnected") => t("voice.ended.disconnected"),
             (false, "deleted") => t("voice.ended.deleted"),
-            (false, "removed") => t("voice.ended.adminsOnly"),
+            (false, "removed") => t("voice.ended.notForYourRole"),
             (_, "banned") => t("voice.ended.banned"),
             (true, "elsewhere") => t("voice.call.endedElsewhere"),
             (true, "removed") => t("voice.call.endedRemoved"),

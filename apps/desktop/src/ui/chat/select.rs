@@ -152,8 +152,10 @@ impl ChatView {
         // In the chat's order, whatever order they were picked in.
         let picked: Vec<MessageView> = state.lists.get(&list_id).map(|list| list.items.iter().filter(|item| ids.contains(&item.id)).cloned().collect()).unwrap_or_default();
         let self_id = server.self_id().to_string();
-        let is_admin = conversation.is_admin(&self_id);
-        let can_delete = !picked.is_empty() && picked.iter().all(|item| item.sender_id == self_id || (conversation.kind != "dm" && is_admin));
+        // Others' messages, for whoever may moderate here, as the core says, or on a linked Telegram
+        // account a group's admins, as Telegram holds its own rules.
+        let moderates = if server.entry.is_telegram() { conversation.is_admin(&self_id) } else { conversation.may("messages.moderate") };
+        let can_delete = !picked.is_empty() && picked.iter().all(|item| item.sender_id == self_id || (conversation.kind != "dm" && moderates));
         let names: HashMap<String, String> = server.users.iter().map(|(id, user)| (id.clone(), user.display_name.clone())).collect();
         let count = picked.len();
         let group = conversation.group_id.clone();

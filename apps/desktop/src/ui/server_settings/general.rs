@@ -59,25 +59,18 @@ impl ServerSettings {
     pub(super) fn invites_section(&mut self, server: &ServerState, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let info = server.info.clone().unwrap_or_default();
         let open = info.registration == "open";
-        let members_invite = info.allow_member_invites;
-        vec![
-            Self::heading(t("serverSettings.sections.invites")),
-            Self::lead(t("serverSettings.invites.lead"), cx),
-            self.invites.clone().into_any_element(),
-            Self::divider(cx),
-            Self::row(
-                t("serverSettings.invites.memberInvites"),
-                Some(t("serverSettings.invites.memberInvitesHint")),
-                switch("member-invites", members_invite, cx).on_click(cx.listener(move |view, _, _, cx| view.run("updateServerSettings", vec![json!({ "allow_member_invites": !members_invite })], None, cx))).into_any_element(),
-                cx,
-            ),
-            Self::row(
+        let mut parts = vec![Self::heading(t("serverSettings.sections.invites")), Self::lead(t("serverSettings.invites.lead"), cx), self.invites.clone().into_any_element()];
+        // Sign-ups are the server's own settings, for whoever's role may manage it.
+        if server.may("server.manage") {
+            parts.push(Self::divider(cx));
+            parts.push(Self::row(
                 t("serverSettings.invites.openSignUps"),
                 Some(t("serverSettings.invites.openSignUpsHint")),
                 switch("open-signups", open, cx).on_click(cx.listener(move |view, _, _, cx| view.run("updateServerSettings", vec![json!({ "registration": if open { "invite" } else { "open" } })], None, cx))).into_any_element(),
                 cx,
-            ),
-        ]
+            ));
+        }
+        parts
     }
 
     pub(super) fn emotes(&mut self, server: &ServerState, cx: &mut Context<Self>) -> Vec<AnyElement> {

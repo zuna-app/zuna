@@ -388,7 +388,8 @@ fn a_channel_edits_in_place_and_waits_in_slow_mode(cx: &mut TestAppContext) {
     let mut world = World::new("channel");
     let general = &mut world.server["getChannels"][0]["conversation"];
     general["slowMode"] = json!(30);
-    general["members"][0]["role"] = json!("member");
+    // As someone whose role slow mode holds back there sees it.
+    general["may"] = json!(["messages.send", "messages.files", "messages.react", "messages.pin"]);
     let (app, chat) = open_chat(cx, &world, &format!("group:{GENERAL}"));
     app.answer("loadMessages", |args| Ok(json!({ "messages": [message("c1", args[0].as_str().unwrap(), 1.0, ME, "Mine", json!({}))], "hasMore": false })));
     app.update(cx, |state, cx| state.return_to_latest(GENERAL, cx));
@@ -437,17 +438,20 @@ fn a_long_message_in_a_channel_wraps_inside_its_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_admin_only_channel_lists_its_admins_alone(cx: &mut TestAppContext) {
+fn a_channel_member_doesnt_see_lists_its_roster_alone(cx: &mut TestAppContext) {
     let mut world = World::new("admin-only-members");
     world.server["getCalls"] = json!([]);
     world.server["getChannels"][0]["adminOnly"] = json!(true);
+    // Alice owns the server and Carol is an admin, whose roles see it, so the server's roster
+    // names them; Bob is a member, whose role doesn't.
+    let roster: Vec<_> = world.server["getChannels"][0]["conversation"]["members"].as_array().unwrap().iter().filter(|member| member["userId"] != BOB).cloned().collect();
+    world.server["getChannels"][0]["conversation"]["members"] = json!(roster);
     let (app, _) = open_chat(cx, &world, &format!("group:{GENERAL}"));
     app.update(cx, |state, _| state.settings.reduce_motion = true);
     app.settle(cx, |state| state.lists.get(GENERAL).is_some_and(|list| list.loaded));
     app.run(cx);
-    // Alice owns the server and Carol is an admin; Bob is neither.
     assert!(app.drawn(cx, "member-item-u-alice") && app.drawn(cx, "member-item-u-carol"));
-    assert!(!app.drawn(cx, "member-item-u-bob"), "only admins read it");
+    assert!(!app.drawn(cx, "member-item-u-bob"), "only those whose role sees it read it");
     // Where everyone reads it, everyone is listed.
     app.update(cx, |state, cx| {
         state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == GENERAL).unwrap().admin_only = false;

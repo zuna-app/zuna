@@ -69,7 +69,7 @@ fn panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, room_sounds: bo
     let app = state.read(cx);
     let server = app.servers.get(&server_id);
     let sounds = server.map(|server| server.sounds.clone()).unwrap_or_default();
-    let is_admin = server.and_then(|server| server.me.as_ref()).is_some_and(|me| me.role == "owner" || me.role == "admin");
+    let may_manage = server.is_some_and(|server| server.may("sounds.manage"));
     let close = voice_entity.clone();
     let manage = {
         let (state, voice) = (state.clone(), voice_entity.clone());
@@ -137,7 +137,7 @@ fn panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, room_sounds: bo
                 .text_color(theme.text1)
                 .child(icon("audio-lines", 15., theme.text2))
                 .child(div().flex_1().child(t("voice.soundboard.title")))
-                .when(is_admin, |el| el.child(icon_button("soundboard-manage", "settings", 15., true, false, cx).tip(t("voice.soundboard.manage"), Side::Bottom).on_click(move |_, _, cx| manage(cx)))),
+                .when(may_manage, |el| el.child(icon_button("soundboard-manage", "settings", 15., true, false, cx).tip(t("voice.soundboard.manage"), Side::Bottom).on_click(move |_, _, cx| manage(cx)))),
         )
         .when(refusal.is_some() && !sounds.is_empty(), |el| el.child(div().text_size(px(12.5)).text_color(theme.text2).bg(theme.bg2).rounded(RADIUS_S).px(px(9.)).py(px(6.)).child(refusal.unwrap_or_default())))
         .child(if sounds.is_empty() {
@@ -150,7 +150,7 @@ fn panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, room_sounds: bo
                 .text_size(px(13.))
                 .text_color(theme.text2)
                 .child(t("voice.soundboard.empty"))
-                .child(if is_admin {
+                .child(if may_manage {
                     div().id("soundboard-add").font_weight(FontWeight::MEDIUM).text_color(theme.accent_text).cursor_pointer().on_click(move |_, _, cx| manage_link(cx)).child(t("voice.soundboard.addSome")).into_any_element()
                 } else {
                     div().child(t("voice.soundboard.adminsCanAdd")).into_any_element()

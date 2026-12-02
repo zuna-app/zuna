@@ -287,6 +287,12 @@ impl AppState {
                     self.pictures.remove(&icon);
                 }
             }
+            // What this person may do comes with who they are (`getSelf`), and whose role is below
+            // theirs with the users, which the core says changed too.
+            "roles" => {
+                self.refresh_users(&server_id, cx);
+                changed = false;
+            }
             "emotes" => {
                 self.refresh_field(&server_id, "getEmotes", cx, |server, value| server.emotes = from_value(value));
                 changed = false;

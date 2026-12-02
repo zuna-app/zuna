@@ -399,7 +399,8 @@ impl ServerBots {
         let Some((_, name, about)) = self.open.clone() else { return div().into_any_element() };
         let user = server.users.get(&bot.id);
         let own = bot.owner_id == server.self_id();
-        let is_admin = server.is_admin();
+        // The owner and admins list bots, and give listed ones their channels.
+        let manages = server.manages();
         let busy = self.busy;
         let mut settings = card(cx).mb(px(3.));
         if !bot.set_up {
@@ -477,8 +478,8 @@ impl ServerBots {
                         })),
                 );
             let listed = bot.listed;
-            // Only a server's admins list a bot. Anyone may take their own off the list.
-            let may_list = is_admin || listed;
+            // Only the owner and admins list a bot. Anyone may take their own off the list.
+            let may_list = manages || listed;
             let id = bot.id.clone();
             settings = settings.child(ServerSettings::row(
                 t("bots.list"),
@@ -504,7 +505,7 @@ impl ServerBots {
         // A listed bot joins the channels a server admin gives it, and no others.
         // A bot is never one of the server's admins, so admin-only channels aren't for it.
         let channels: Vec<_> = server.channels.iter().filter(|channel| channel.kind == "text" && !channel.unreadable && !channel.admin_only).collect();
-        if bot.set_up && bot.listed && is_admin && !channels.is_empty() {
+        if bot.set_up && bot.listed && manages && !channels.is_empty() {
             let mut given = div().flex().flex_wrap().gap(px(12.)).mt(px(8.));
             for channel in channels {
                 let has = bot.channels.contains(&channel.id);
@@ -560,9 +561,10 @@ impl Render for ServerBots {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx);
         let Some(server) = self.state.read(cx).active().cloned() else { return div() };
-        let is_admin = server.is_admin();
+        // The owner and admins make listed bots, and whoever's role may make private ones.
+        let manages = server.manages();
         let info = server.info.clone().unwrap_or_default();
-        let may_make = is_admin || info.allow_member_bots;
+        let may_make = manages || server.may("bots.create");
         let most = if info.max_bots >= 1. { info.max_bots as usize } else { 5 };
         let bots = self.bots.clone();
         let mine = bots.as_ref().map(|bots| bots.iter().filter(|bot| bot.owner_id == server.self_id()).count()).unwrap_or(0);
@@ -573,7 +575,7 @@ impl Render for ServerBots {
         if let Some(link) = self.link.clone() {
             parts.push(self.setup_link(link, cx));
         } else if self.creating.is_some() {
-            parts.push(self.new_bot(is_admin, cx));
+            parts.push(self.new_bot(manages, cx));
         } else if may_make {
             let full = mine >= most;
             parts.push(
@@ -587,7 +589,7 @@ impl Render for ServerBots {
                     .into_any_element(),
             );
         } else {
-            parts.push(notice("bot", t("bots.adminsOnly"), cx).into_any_element());
+            parts.push(notice("bot", t("bots.notForYourRole"), cx).into_any_element());
         }
         match bots {
             None => parts.push(div().py(px(8.)).child(spinner(18., theme.text3)).into_any_element()),
@@ -603,8 +605,8 @@ impl Render for ServerBots {
                 parts.push(list.into_any_element());
             }
         }
-        if is_admin {
-            let allow = info.allow_member_bots;
+        // How many bots one person may have is the server's own setting.
+        if server.may("server.manage") {
             let mut options: Vec<usize> = vec![1, 3, 5, 10, 25];
             if !options.contains(&most) {
                 options.push(most);
@@ -622,12 +624,6 @@ impl Render for ServerBots {
                 })
                 .collect();
             parts.push(ServerSettings::divider(cx));
-            parts.push(ServerSettings::row(
-                t("bots.memberBots"),
-                Some(t("bots.memberBotsHint")),
-                switch("member-bots", allow, cx).on_click(cx.listener(move |view, _, _, cx| view.call("updateServerSettings", vec![json!({ "allow_member_bots": !allow })], |_, _, _| {}, cx))).into_any_element(),
-                cx,
-            ));
             parts.push(ServerSettings::row(t("bots.perPerson"), None, div().w(px(90.)).flex_none().child(select_box("max-bots", most.to_string(), choices, cx)).into_any_element(), cx));
         }
         div().flex().flex_col().gap(px(14.)).children(parts)
@@ -787,10 +783,9 @@ mod tests {
         let view = bots(&app, cx);
         assert_eq!(cx.read(|cx| view.read(cx).link.clone()).as_deref(), Some("https://server-1.example/bot#again"));
         app.click(cx, "bot-link-done");
-        // The server's rules, an admin's to set.
-        app.click(cx, "member-bots");
+        // The server's rule, for whoever's role may manage it.
         pick(&app, cx, "max-bots", 0);
-        assert_eq!(app.calls_of("updateServerSettings"), vec![vec![json!({ "allow_member_bots": true })], vec![json!({ "max_bots": 1 })]]);
+        assert_eq!(app.calls_of("updateServerSettings"), vec![vec![json!({ "max_bots": 1 })]]);
         // Someone at the limit can't make another, and a member can't make one where only admins may.
         let mut world = World::new("bots-limits");
         world.server["getInfo"]["max_bots"] = json!(1);
@@ -800,9 +795,20 @@ mod tests {
         assert!(cx.read(|cx| view.read(cx).creating.is_none()), "You've reached the per-person bot limit on this server.");
         let mut world = World::new("bots-member");
         world.server["getSelf"]["role"] = json!("member");
+        world.server["getSelf"]["may"] = json!(MEMBER_MAY);
         world.server["getUsers"][0]["role"] = json!("member");
         world.server["getBots"] = json!([]);
         let app = open(cx, &world);
-        assert!(!app.drawn(cx, "new-bot") && !app.drawn(cx, "member-bots"));
+        assert!(!app.drawn(cx, "new-bot") && !app.drawn(cx, "max-bots"));
+        // A member whose role may make bots makes private ones, and lists none.
+        let mut world = World::new("bots-member-may");
+        world.server["getSelf"]["role"] = json!("member");
+        world.server["getSelf"]["may"] = json!(["groups.create", "bots.create"]);
+        world.server["getUsers"][0]["role"] = json!("member");
+        world.server["getBots"] = json!([]);
+        let app = open(cx, &world);
+        assert!(app.drawn(cx, "new-bot") && !app.drawn(cx, "max-bots"));
+        app.click(cx, "new-bot");
+        assert!(!app.drawn(cx, "new-bot-listed"), "only the owner and admins list a bot");
     }
 }

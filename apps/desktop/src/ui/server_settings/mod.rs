@@ -54,7 +54,7 @@ pub struct ServerSettings {
 impl ServerSettings {
     pub fn new(state: Entity<AppState>, section: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let server = state.read(cx).active().cloned();
-        let is_admin = server.as_ref().is_some_and(|server| server.is_admin());
+        let first = server.as_ref().map(|server| Self::sections(server)[0].0).unwrap_or("leave");
         let input = |cx: &mut Context<Self>, placeholder: &str, text: String| {
             cx.new(|cx| {
                 let mut input = TextInput::new(cx, placeholder.to_string());
@@ -89,7 +89,7 @@ impl ServerSettings {
         window.focus(&focus, cx);
         let mut settings = ServerSettings {
             state,
-            section: section.unwrap_or_else(|| if is_admin { "overview".into() } else { "leave".into() }),
+            section: section.unwrap_or_else(|| first.into()),
             name,
             member_search,
             emote_link,
@@ -189,6 +189,52 @@ impl ServerSettings {
 
 }
 
+impl ServerSettings {
+    /// The sections someone sees, by id, with what each is called and its icon: each is for whoever's
+    /// role may do what it's for, as the core says, and leaving and deleting the account are everyone's.
+    pub(crate) fn sections(server: &ServerState) -> Vec<(&'static str, &'static str, &'static str)> {
+        let mut sections = Vec::new();
+        if server.may("server.manage") {
+            sections.push(("overview", t("serverSettings.sections.overview"), "server"));
+        }
+        if server.may("invites.create") || server.may("invites.manage") || server.may("server.manage") {
+            sections.push(("invites", t("serverSettings.sections.invites"), "link"));
+        }
+        if server.may("members.ban") || server.manages() {
+            sections.push(("members", t("serverSettings.sections.members"), "users"));
+        }
+        if server.may("emotes.manage") {
+            sections.push(("emotes", t("serverSettings.sections.emotes"), "face-slightly-smiling"));
+        }
+        if server.may("sounds.manage") {
+            sections.push(("soundboard", t("serverSettings.sections.soundboard"), "audio-lines"));
+        }
+        if server.may("server.manage") {
+            sections.extend([("screen", t("serverSettings.sections.screen"), "monitor-up"), ("storage", t("serverSettings.sections.storage"), "hard-drive")]);
+        }
+        // Bots are there for whoever may make one, the owner and admins, who manage listed ones, and whoever has one.
+        let has_bots = server.may("bots.create") || server.manages() || server.users.values().any(|user| !user.deleted && user.bot.as_ref().is_some_and(|bot| bot.owner_id == server.self_id()));
+        if has_bots {
+            sections.push(("bots", t("serverSettings.sections.bots"), "bot"));
+        }
+        if server.may("reports.view") {
+            sections.push(("reports", t("serverSettings.sections.reports"), "flag"));
+        }
+        if server.may("members.ban") {
+            sections.push(("bans", t("serverSettings.sections.bans"), "ban"));
+        }
+        sections.push(("leave", t("serverSettings.sections.leave"), "log-out"));
+        sections.push(("delete", t("serverSettings.sections.delete"), "trash"));
+        sections
+    }
+
+    /// Whether this person's role may manage something of the server's in its settings, for the
+    /// server's menu: making invites and bots of one's own aren't that, as the menu invites itself.
+    pub(crate) fn administers(server: &ServerState) -> bool {
+        ["server.manage", "invites.manage", "members.ban", "reports.view", "emotes.manage", "sounds.manage", "roles.manage"].iter().any(|permission| server.may(permission))
+    }
+}
+
 #[cfg(test)]
 impl ServerSettings {
     /// The soundboard's page, once it's been opened, for tests outside the settings' own.
@@ -201,39 +247,18 @@ impl Render for ServerSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx);
         let Some(server) = self.state.read(cx).active().cloned() else { return div().into_any_element() };
-        let is_admin = server.is_admin();
-        let mut sections: Vec<(&str, &str, &str)> = Vec::new();
-        if is_admin {
-            sections.extend([
-                ("overview", t("serverSettings.sections.overview"), "server"),
-                ("invites", t("serverSettings.sections.invites"), "link"),
-                ("members", t("serverSettings.sections.members"), "users"),
-                ("emotes", t("serverSettings.sections.emotes"), "face-slightly-smiling"),
-                ("soundboard", t("serverSettings.sections.soundboard"), "audio-lines"),
-                ("screen", t("serverSettings.sections.screen"), "monitor-up"),
-                ("storage", t("serverSettings.sections.storage"), "hard-drive"),
-            ]);
-        }
-        // Bots are there for admins, for members where the server lets them make bots, and for whoever has one.
-        let has_bots = is_admin || server.info.as_ref().is_some_and(|info| info.allow_member_bots) || server.users.values().any(|user| !user.deleted && user.bot.as_ref().is_some_and(|bot| bot.owner_id == server.self_id()));
-        if has_bots {
-            sections.push(("bots", t("serverSettings.sections.bots"), "bot"));
-        }
-        if is_admin {
-            sections.extend([("reports", t("serverSettings.sections.reports"), "flag"), ("bans", t("serverSettings.sections.bans"), "ban")]);
-        }
-        sections.push(("leave", t("serverSettings.sections.leave"), "log-out"));
-        sections.push(("delete", t("serverSettings.sections.delete"), "trash"));
+        let sections = Self::sections(&server);
+        let shows = |id: &str| sections.iter().any(|(shown, _, _)| *shown == id);
         let page = match self.section.as_str() {
-            "overview" if is_admin => self.overview(&server, cx),
-            "invites" if is_admin => self.invites_section(&server, cx),
-            "members" if is_admin => self.members(&server, cx),
-            "reports" if is_admin => self.reports_section(&server, cx),
-            "bans" if is_admin => self.bans_section(&server, cx),
+            "overview" if shows("overview") => self.overview(&server, cx),
+            "invites" if shows("invites") => self.invites_section(&server, cx),
+            "members" if shows("members") => self.members(&server, cx),
+            "reports" if shows("reports") => self.reports_section(&server, cx),
+            "bans" if shows("bans") => self.bans_section(&server, cx),
             "delete" => self.delete_section(&server, cx),
-            "emotes" if is_admin => self.emotes(&server, cx),
-            "storage" if is_admin => self.storage(cx),
-            "soundboard" if is_admin => {
+            "emotes" if shows("emotes") => self.emotes(&server, cx),
+            "storage" if shows("storage") => self.storage(cx),
+            "soundboard" if shows("soundboard") => {
                 let state = self.state.clone();
                 let page = match &self.soundboard {
                     Some(page) => page.clone(),
@@ -245,7 +270,7 @@ impl Render for ServerSettings {
                 };
                 vec![page.into_any_element()]
             }
-            "screen" if is_admin => {
+            "screen" if shows("screen") => {
                 let state = self.state.clone();
                 let page = match &self.screen_rules {
                     Some(page) => page.clone(),
@@ -257,7 +282,7 @@ impl Render for ServerSettings {
                 };
                 vec![page.into_any_element()]
             }
-            "bots" if has_bots => {
+            "bots" if shows("bots") => {
                 let state = self.state.clone();
                 let page = match &self.bots {
                     Some(page) => page.clone(),

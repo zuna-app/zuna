@@ -602,7 +602,6 @@ impl ChatView {
         let key = conversation.key.clone();
         let files: Vec<serde_json::Value> = std::mem::take(&mut self.files).into_iter().map(|staged| staged.file).collect();
         let keep_metadata = !state.settings.remove_metadata;
-        let is_admin = conversation.is_admin(&server.self_id());
         let server_id = self.server_id.clone();
         self.state.update(cx, |state, cx| {
             if files.is_empty() {
@@ -618,8 +617,8 @@ impl ChatView {
                 state.return_to_latest(&list_id, cx);
             }
         });
-        // In slow mode the next one waits from now, unless you're an admin.
-        if conversation.slow_mode > 0. && !is_admin {
+        // In slow mode the next one waits from now, unless your role is exempt there.
+        if conversation.slow_mode > 0. && !conversation.may("slow.exempt") {
             self.sent_until = now_ms() + conversation.slow_mode * 1000.;
         }
         self.link_wanted = None;

@@ -52,8 +52,15 @@ impl InvitePanel {
         panel
     }
 
+    /// Whether this person's role may make invite links, and see and revoke their own.
+    fn can_create(&self, cx: &gpui::App) -> bool {
+        self.state.read(cx).active().is_some_and(|server| server.may("invites.create"))
+    }
+
+    /// Whether this person sees any invites: their own if they may make them, and everyone's if
+    /// their role may manage invites.
     fn can_manage(&self, cx: &gpui::App) -> bool {
-        self.state.read(cx).active().is_some_and(|server| server.me.as_ref().is_some_and(|me| me.role != "member") || server.info.as_ref().is_some_and(|info| info.allow_member_invites))
+        self.can_create(cx) || self.state.read(cx).active().is_some_and(|server| server.may("invites.manage"))
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -126,8 +133,9 @@ impl Render for InvitePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx);
         if !self.can_manage(cx) {
-            return notice("link", t("invites.adminsOnly"), cx).into_any_element();
+            return notice("link", t("invites.notForYourRole"), cx).into_any_element();
         }
+        let can_create = self.can_create(cx);
         let weak = cx.entity().downgrade();
         let choice = |label: String, value: f64, uses: bool| -> (String, Rc<dyn Fn(&mut Window, &mut gpui::App)>) {
             let weak = weak.clone();
@@ -151,24 +159,25 @@ impl Render for InvitePanel {
         let labeled = |label: &str, control: AnyElement| {
             div().flex_1().flex().flex_col().gap(px(5.)).child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(label.to_string())).child(control)
         };
-        let mut column = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(labeled(t("invites.expiresAfter"), select_box("invite-expiry", expiry_label, EXPIRY.iter().map(|seconds| choice(expiry_name(*seconds), *seconds, false)).collect(), cx).into_any_element()))
-                    .child(labeled(t("invites.canBeUsed"), select_box("invite-uses", uses_label, USES.iter().map(|value| choice(uses_name(*value), *value, true)).collect(), cx).into_any_element())),
-            )
-            .child(
-                button("create-invite", ButtonKind::Primary, ButtonSize::Normal, self.busy, cx)
-                    .justify_center()
-                    .child(icon("link", 15., theme.on_accent))
-                    .child(if self.busy { t("invites.creating") } else { t("invites.create") })
-                    .when(!self.busy, |el| el.on_click(cx.listener(|panel, _, _, cx| panel.create(cx)))),
-            );
+        // Someone whose role may only manage others' invites sees them, and makes none.
+        let mut column = div().flex().flex_col().gap(px(14.));
+        if can_create {
+            column = column
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(labeled(t("invites.expiresAfter"), select_box("invite-expiry", expiry_label, EXPIRY.iter().map(|seconds| choice(expiry_name(*seconds), *seconds, false)).collect(), cx).into_any_element()))
+                        .child(labeled(t("invites.canBeUsed"), select_box("invite-uses", uses_label, USES.iter().map(|value| choice(uses_name(*value), *value, true)).collect(), cx).into_any_element())),
+                )
+                .child(
+                    button("create-invite", ButtonKind::Primary, ButtonSize::Normal, self.busy, cx)
+                        .justify_center()
+                        .child(icon("link", 15., theme.on_accent))
+                        .child(if self.busy { t("invites.creating") } else { t("invites.create") })
+                        .when(!self.busy, |el| el.on_click(cx.listener(|panel, _, _, cx| panel.create(cx)))),
+                );
+        }
         if let Some(link) = self.link.clone() {
             let copied = link.clone();
             column = column.child(

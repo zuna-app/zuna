@@ -55,8 +55,22 @@ impl ServerState {
         self.me.as_ref().map(|me| me.user_id.as_str()).unwrap_or("")
     }
 
-    pub fn is_admin(&self) -> bool {
-        self.me.as_ref().is_some_and(|me| me.role == "owner" || me.role == "admin")
+    /// Whether this person may do something on the server, as its core says (`may` in `getSelf`):
+    /// "server.manage", "channels.manage", "members.ban" and the rest, which no app works out itself.
+    pub fn may(&self, permission: &str) -> bool {
+        self.me.as_ref().is_some_and(|me| me.may.iter().any(|held| held == permission))
+    }
+
+    /// Whether this person is the server's owner or one of its admins, who alone manage roles, give
+    /// them, say what a channel says of a role and manage listed bots ("roles.manage").
+    pub fn manages(&self) -> bool {
+        self.may("roles.manage")
+    }
+
+    /// Whether this person is the server's owner, who alone makes and removes admins and shortens
+    /// how long messages are kept.
+    pub fn is_owner(&self) -> bool {
+        self.me.as_ref().is_some_and(|me| me.role == "owner")
     }
 
     /// Whether this person may add someone to a group, which only a bot may say no to: its owner
@@ -64,7 +78,7 @@ impl ServerState {
     /// everyone to it, and the bot itself does too.
     pub fn may_add(&self, user: &UserView) -> bool {
         let Some(bot) = &user.bot else { return true };
-        bot.owner_id == self.self_id() || (bot.listed && (bot.add == "anyone" || (bot.add == "admins" && self.is_admin())))
+        bot.owner_id == self.self_id() || (bot.listed && (bot.add == "anyone" || (bot.add == "admins" && self.manages())))
     }
 
     pub fn find_conversation(&self, key: &str) -> Option<&ConversationView> {

@@ -43,7 +43,9 @@ pub struct ChatContext {
     pub list_id: String,
     pub self_id: String,
     pub is_group: bool,
-    pub is_group_admin: bool,
+    /// Whether this person may delete others' messages here, as the conversation's `may` says
+    /// ("messages.moderate"): a group's admins, and whoever's role may in a channel.
+    pub moderates: bool,
     pub read_up_to: f64,
     pub users: HashMap<String, UserView>,
     pub mentionable: HashMap<String, String>,
@@ -70,10 +72,11 @@ pub struct ChatContext {
     pub channel_description: String,
     /// A voice channel's chat, beside its stage, which a speaker stands for in place of the #.
     pub voice_channel: bool,
-    /// A channel only the server's admins see, which its welcome says only they can read.
+    /// A channel Member doesn't see, which its welcome says only some can read.
     pub admin_only: bool,
     pub channel_id: Option<String>,
-    pub is_server_admin: bool,
+    /// Whether this person's role may edit channels ("channels.manage"), which a channel's welcome offers.
+    pub may_edit_channel: bool,
     /// The message being edited where it is, in a channel, and the field it's edited in.
     pub editing_id: Option<String>,
     pub inline_editor: Option<Entity<super::text_input::TextInput>>,

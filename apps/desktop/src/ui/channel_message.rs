@@ -107,7 +107,7 @@ fn welcome(context: &ChatContext, theme: &Theme, cx: &mut App) -> AnyElement {
                 .child(div().mt(px(2.)).child(icon("lock", 13., theme.channel_muted)))
                 .child(div().flex_1().min_w_0().child(if context.admin_only { t("channels.welcome.encryptedAdmins") } else { t("channels.welcome.encryptedEveryone") })),
         );
-    if let (true, Some(channel_id)) = (context.is_server_admin, context.channel_id.clone()) {
+    if let (true, Some(channel_id)) = (context.may_edit_channel, context.channel_id.clone()) {
         let state = context.state.clone();
         column = column.child(
             div()

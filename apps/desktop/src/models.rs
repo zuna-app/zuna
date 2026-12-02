@@ -15,9 +15,6 @@ pub struct ServerInfo {
     pub claimed: bool,
     pub registration: String,
     pub max_upload_mb: f64,
-    pub allow_member_invites: bool,
-    /// Whether everyone may make private bots. The server's admins always may, and only they make listed ones.
-    pub allow_member_bots: bool,
     /// How many bots one person may have.
     pub max_bots: f64,
     pub retention_days: f64,
@@ -49,13 +46,13 @@ impl StorageStatus {
     }
 }
 
-/// What a server's admins say about sharing a screen. Who may share, with sound, and how
-/// many at once hold whatever an app does. The rest is about media the server can't see,
-/// so apps keep to it themselves.
+/// What a server's admins say about sharing a screen. Whether anyone may share, with sound, and
+/// how many at once hold whatever an app does, and who may in a voice channel is their role's
+/// "voice.screen" there. The rest is about media the server can't see, so apps keep to it themselves.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct ScreenRules {
-    pub who: String,
+    pub on: bool,
     pub sound: bool,
     pub admins_exempt: bool,
     pub max_per_channel: u32,
@@ -67,7 +64,7 @@ pub struct ScreenRules {
 
 impl Default for ScreenRules {
     fn default() -> Self {
-        ScreenRules { who: "everyone".into(), sound: true, admins_exempt: false, max_per_channel: 0, max_per_server: 0, max_height: 0, max_fps: 0, max_kbps: 0 }
+        ScreenRules { on: true, sound: true, admins_exempt: false, max_per_channel: 0, max_per_server: 0, max_height: 0, max_fps: 0, max_kbps: 0 }
     }
 }
 
@@ -121,6 +118,9 @@ pub struct UserView {
     pub deleted: bool,
     pub trust: String,
     pub is_self: bool,
+    /// Whether this person's role is below yours, so that what your role may do to people reaches
+    /// them: banning, muting for everyone, disconnecting, and for the owner and admins giving a role.
+    pub outranked: bool,
     /// Set for a bot, which shows a badge wherever its name does, and never as online or last seen.
     pub bot: Option<BotInfo>,
     /// A bot's commands, which typing "/" in a chat it's in offers. Nobody else has any.
@@ -407,11 +407,22 @@ pub struct ConversationView {
     pub removed: bool,
     pub disappear_after: f64,
     pub slow_mode: f64,
+    /// When slow mode lets you send here again (ms), or 0 if it does now. Always 0 for whoever it doesn't hold back.
     pub slow_until: f64,
+    /// What you may do here (`ConversationPermission` in types.ts), as the core says.
+    pub may: Vec<String>,
 }
 
 impl ConversationView {
-    /// Whether this person is one of the conversation's own admins.
+    /// Whether this person may do something here, as the core says: "messages.moderate",
+    /// "slow.exempt", "group.add", "group.details", "group.manage" and the rest.
+    pub fn may(&self, permission: &str) -> bool {
+        self.may.iter().any(|held| held == permission)
+    }
+
+    /// Whether this person is one of the conversation's own admins, as its members say. Only a
+    /// linked Telegram account's groups are judged by it, as Telegram holds its own rules: what
+    /// someone may do in a conversation of Zuna's is its `may`.
     pub fn is_admin(&self, self_id: &str) -> bool {
         self.members.iter().any(|member| member.user_id == self_id && member.role == "admin")
     }
@@ -454,11 +465,51 @@ pub struct ChannelView {
     pub screen_limit: f64,
     pub sounds: bool,
     pub watch: bool,
-    /// Whether only the server's admins see it and may be in it. Nobody else is told it's there.
+    /// Whether Member doesn't see it, so that only roles it's for see it and may be in it. Nobody else is told it's there.
     pub admin_only: bool,
+    /// What it says of each role, by role.
+    pub permissions: HashMap<String, ChannelOverride>,
+    /// What you may do there (`ChannelPermission` in types.ts), as the core says.
+    pub may: Vec<String>,
     pub slow_mode: f64,
     pub unreadable: bool,
     pub conversation: Option<ConversationView>,
+}
+
+impl ChannelView {
+    /// Whether this person may do something there, as the core says: "voice.screen", "voice.moderate" and the rest.
+    pub fn may(&self, permission: &str) -> bool {
+        self.may.iter().any(|held| held == permission)
+    }
+}
+
+/// What a channel says of a role there: what it allows and refuses beyond the role's own permissions.
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]
+#[serde(default)]
+pub struct ChannelOverride {
+    pub allowed: Vec<String>,
+    pub refused: Vec<String>,
+}
+
+/// One of a server's roles, as anyone on it sees it (`RoleView` in types.ts), which `getRoles` lists.
+/// Nothing shows roles yet, but what a role may do decides through `may` already.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]
+#[serde(default)]
+pub struct RoleView {
+    /// Its ID: "owner", "admin", "member", or one of the server's own.
+    pub id: String,
+    /// Which built-in role it is, or none for one of the server's own.
+    pub builtin: Option<String>,
+    /// What it's called, or empty if what the server gave couldn't be read or checked.
+    pub name: String,
+    /// One of the fixed palette's colours, by number, or 0 for none.
+    pub colour: u32,
+    /// Its place, 0 the highest.
+    pub position: u32,
+    pub permissions: Vec<String>,
+    /// The name and colour couldn't be read or checked, so they aren't shown.
+    pub unreadable: bool,
 }
 
 /// The YouTube video a voice channel or a call watches together, as this device holds it (`WatchView`).
@@ -801,8 +852,12 @@ pub struct TelegramLink {
 pub struct ServerSelf {
     pub user_id: String,
     pub username: String,
+    /// A role's ID: "owner", "admin", "member", or one of the server's own.
     pub role: String,
     pub device_id: String,
+    /// What this person may do on the server (`SelfPermission` in types.ts): their role's
+    /// permissions, and "roles.manage" for its owner and admins.
+    pub may: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]

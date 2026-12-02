@@ -58,7 +58,7 @@ impl ServerSettings {
         let theme = theme(cx);
         let name = &server.entry.name;
         // A server can't be without its owner, whom nobody else can become.
-        if server.me.as_ref().is_some_and(|me| me.role == "owner") {
+        if server.is_owner() {
             return vec![
                 Self::heading(t("serverSettings.sections.delete")),
                 Self::lead(&tr!("serverSettings.delete.ownerLead", server = name), cx),

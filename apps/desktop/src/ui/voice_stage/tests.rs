@@ -161,6 +161,42 @@ fn choose(app: &App, cx: &mut TestAppContext, label: &str) {
 }
 
 #[gpui::test]
+fn only_a_role_that_may_moderate_there_reaches_people_below_it(cx: &mut TestAppContext) {
+    // As a member sees it, whose role may do what Member may in the channel, and is below Carol's.
+    let mut world = World::new("stage-moderation");
+    world.server["getCalls"] = json!([]);
+    world.server["getSelf"]["role"] = json!("member");
+    world.server["getSelf"]["may"] = json!(MEMBER_MAY);
+    world.server["getUsers"][0]["role"] = json!("member");
+    world.server["getUsers"][2]["outranked"] = json!(false);
+    world.server["getChannels"][2]["may"] = json!(MEMBER_CHANNEL_MAY);
+    let app = App::open(cx, &world);
+    crate::ui::motion::set_reduced(true);
+    app.update(cx, |state, cx| {
+        state.settings.reduce_motion = true;
+        state.select_server(SERVER, cx);
+    });
+    join(&app, cx, LOUNGE, false);
+    app.update(cx, |state, cx| state.select_conversation(Some(format!("group:{LOUNGE}")), cx));
+    assert_eq!(right_click(&app, cx, "person-d-carol"), ["Mute for me", "Verify with emoji"]);
+    choose(&app, cx, "Mute for me");
+    // A role that may moderate there still doesn't reach someone whose role isn't below it.
+    app.update(cx, |state, cx| {
+        let lounge = state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == LOUNGE).unwrap();
+        lounge.may.push("voice.moderate".into());
+        cx.notify();
+    });
+    assert_eq!(right_click(&app, cx, "person-d-carol"), ["Unmute for me", "Verify with emoji"]);
+    choose(&app, cx, "Unmute for me");
+    // And reaches someone whose role is.
+    app.update(cx, |state, cx| {
+        state.servers.get_mut(SERVER).unwrap().users.get_mut(CAROL).unwrap().outranked = true;
+        cx.notify();
+    });
+    assert_eq!(right_click(&app, cx, "person-d-carol"), ["Mute for me", "Verify with emoji", "Let them talk", "Disconnect"]);
+}
+
+#[gpui::test]
 fn the_stages_videos_their_menus_focus_and_full_screen(cx: &mut TestAppContext) {
     let mut world = World::new("stage-videos");
     world.server["getCalls"] = json!([]);

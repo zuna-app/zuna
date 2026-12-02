@@ -561,7 +561,7 @@ impl ChatView {
         let list = state.lists.get(&conversation.list_id())?;
         let self_id = server.self_id().to_string();
         let read_up_to = conversation.read_up_to(&self_id);
-        let is_group_admin = conversation.is_admin(&self_id);
+        let moderates = conversation.may("messages.moderate");
         let items = &list.items;
         let selection = state.selection.clone().filter(|(list, _)| *list == conversation.list_id());
         // The pictures already here: decrypted images and people's avatars.
@@ -593,7 +593,7 @@ impl ChatView {
             list_id: conversation.list_id(),
             self_id,
             is_group: conversation.kind != "dm",
-            is_group_admin,
+            moderates,
             read_up_to,
             users: server.users.clone(),
             mentionable: server.mentionable.clone(),
@@ -612,7 +612,7 @@ impl ChatView {
             voice_channel: self.beside_voice.is_some(),
             admin_only: server.channels.iter().any(|channel| Some(&channel.id) == conversation.group_id.as_ref() && channel.admin_only),
             channel_id: conversation.group_id.clone(),
-            is_server_admin: server.is_admin(),
+            may_edit_channel: server.may("channels.manage"),
             editing_id: if conversation.kind == "channel" { state.editing.get(&conversation.list_id()).map(|message| message.id.clone()) } else { None },
             inline_editor: (conversation.kind == "channel").then(|| self.inline_editor.clone()),
             selecting: selection.is_some(),

@@ -22,7 +22,7 @@ impl Dialog {
             .into_any_element()
     }
 
-    /// Making a channel, or changing one, for a server admin (ChannelDialog.tsx).
+    /// Making a channel, or changing one, for whoever's role may manage channels (ChannelDialog.tsx).
     pub(super) fn channel(&mut self, channel_id: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let Some(server) = self.state.read(cx).active().cloned() else { return div().into_any_element() };
@@ -95,8 +95,11 @@ impl Dialog {
         body.push(field(Some(t("channels.form.topic")), form.topic.clone(), None, None, false, None, cx).into_any_element());
         body.push(field(Some(t("channels.form.heading")), form.category.clone(), None, None, false, None, cx).into_any_element());
         let admin_only = form.admin_only;
-        let admin_hint = if admin_only && channel.as_ref().is_some_and(|channel| !channel.admin_only) { t("channels.editor.adminOnlyNow") } else { t("channels.form.adminOnlyHint") };
-        body.push(Self::form_switch("admin-only", t("channels.adminsOnly"), admin_hint, admin_only, |form| &mut form.admin_only, cx));
+        // Whether Member sees it is what it says of a role, which only the owner and admins say.
+        if server.manages() {
+            let admin_hint = if admin_only && channel.as_ref().is_some_and(|channel| !channel.admin_only) { t("channels.editor.adminOnlyNow") } else { t("channels.form.adminOnlyHint") };
+            body.push(Self::form_switch("admin-only", t("channels.adminsOnly"), admin_hint, admin_only, |form| &mut form.admin_only, cx));
+        }
         let (slow_on, slow_mode) = (form.slow_on, form.slow_mode);
         body.push(Self::form_switch("slow-mode", t("channels.form.slowMode"), t("channels.form.slowModeHint"), slow_on, |form| &mut form.slow_on, cx));
         if slow_on {
@@ -256,8 +259,12 @@ impl Dialog {
             "userLimit": if text { 0. } else { form.user_limit },
             "screenLimit": if text { 0. } else { form.screen_limit },
             "slowMode": if form.slow_on { form.slow_mode } else { 0. },
-            "adminOnly": form.admin_only,
         });
+        // Whether Member sees it is what it says of a role, which only the owner and admins say:
+        // the server refuses it from anyone else, even unchanged.
+        if self.state.read(cx).active().is_some_and(|server| server.manages()) {
+            details["adminOnly"] = json!(form.admin_only);
+        }
         if !text && form.bitrate > 0. {
             details["bitrate"] = json!(form.bitrate);
         }

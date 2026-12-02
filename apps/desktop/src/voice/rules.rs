@@ -11,15 +11,16 @@ pub const SCREEN_DEFAULT_FPS: u32 = 60;
 /// What a share's sound sends (`SCREEN_SOUND_KBPS`).
 pub const SCREEN_SOUND_KBPS: u32 = 128;
 
-/// Why someone can't share a screen at all right now, or None if they may try.
-pub fn screen_refusal(rules: Option<&ScreenRules>, role: &str, channel_limit: f64) -> Option<&'static str> {
+/// Why someone can't share a screen at all right now, or None if they may try: `may` is whether
+/// their role may share there, "voice.screen" in the channel's `may`, and always in a call.
+pub fn screen_refusal(rules: Option<&ScreenRules>, may: bool, channel_limit: f64) -> Option<&'static str> {
     let defaults = ScreenRules::default();
     let rules = rules.unwrap_or(&defaults);
-    if rules.who == "nobody" {
+    if !rules.on {
         return Some(t("voice.screen.offOnServer"));
     }
-    if rules.who == "admins" && role != "owner" && role != "admin" {
-        return Some(t("voice.screen.adminsOnly"));
+    if !may {
+        return Some(t("voice.screen.notForYourRole"));
     }
     if channel_limit < 0. {
         return Some(t("voice.screen.offInChannel"));
@@ -106,7 +107,17 @@ mod tests {
         let theirs = screen_terms(&ScreenChoices { height: 0, fps: 60, kbps: None }, Some(&exempt), "admin");
         assert_eq!((theirs.height, theirs.fps, theirs.kbps), (0, 60, SCREEN_AUTO_KBPS));
         assert!(theirs.held.is_empty());
-        assert_eq!(screen_refusal(Some(&ScreenRules { who: "admins".into(), ..ScreenRules::default() }), "member", 0.), Some("Only admins can share a screen on this server"));
+    }
+
+    #[test]
+    fn refuses_a_share_the_server_its_role_or_the_channel_doesn_t_allow() {
+        let off = ScreenRules { on: false, ..ScreenRules::default() };
+        assert_eq!(screen_refusal(Some(&off), true, 0.), Some("Screen sharing is off on this server"));
+        assert_eq!(screen_refusal(Some(&ScreenRules::default()), false, 0.), Some("Your role doesn't let you share a screen here"));
+        assert_eq!(screen_refusal(None, true, -1.), Some("Screen sharing is disabled in this voice channel"));
+        assert_eq!(screen_refusal(None, true, 0.), None);
+        // Off on the server says so before anything about the role.
+        assert_eq!(screen_refusal(Some(&off), false, -1.), Some("Screen sharing is off on this server"));
     }
 
     #[test]

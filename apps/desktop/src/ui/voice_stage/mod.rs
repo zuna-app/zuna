@@ -263,8 +263,9 @@ impl Render for VoiceStage {
         let ringing: Vec<String> = call.as_ref().map(|call| call.ringing.iter().filter(|user| !members.iter().any(|member| &member.user_id == *user)).cloned().collect()).unwrap_or_default();
         // Someone in the group who isn't in the call, and isn't being rung, can be rung again.
         let not_here = self.room.call && conversation.as_ref().is_some_and(|conversation| conversation.kind == "group" && conversation.members.iter().any(|member| !members.iter().any(|other| other.user_id == member.user_id) && !ringing.contains(&member.user_id)));
-        let role = server.me.as_ref().map(|me| me.role.clone()).unwrap_or_default();
-        let share_refusal = voice::rules::screen_refusal(server.info.as_ref().and_then(|info| info.screen_share.as_ref()), &role, if self.room.call { 0. } else { channel.as_ref().map(|channel| channel.screen_limit).unwrap_or(0.) });
+        // Anyone in a call may share, and in a voice channel whoever's role may there.
+        let may_share = self.room.call || channel.as_ref().is_some_and(|channel| channel.may("voice.screen"));
+        let share_refusal = voice::rules::screen_refusal(server.info.as_ref().and_then(|info| info.screen_share.as_ref()), may_share, if self.room.call { 0. } else { channel.as_ref().map(|channel| channel.screen_limit).unwrap_or(0.) });
         let cameras: HashMap<String, VideoTile> = videos.iter().filter(|video| video.source == VideoSource::Camera).map(|video| (video.user_id.clone(), video.clone())).collect();
         let screens: Vec<VideoTile> = videos.iter().filter(|video| video.source == VideoSource::Screen).cloned().collect();
         let focused = focus.as_ref().and_then(|key| videos.iter().find(|video| &video.key == key).cloned());

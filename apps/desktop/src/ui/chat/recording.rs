@@ -68,8 +68,7 @@ impl ChatView {
         let list_id = conversation.list_id();
         let reply = self.state.read(cx).reply_to.get(&list_id).map(|message| message.id.clone());
         let server_id = self.server_id.clone();
-        let is_admin = self.state.read(cx).servers.get(&self.server_id).is_some_and(|server| conversation.is_admin(&server.self_id()));
-        if conversation.slow_mode > 0. && !is_admin {
+        if conversation.slow_mode > 0. && !conversation.may("slow.exempt") {
             self.sent_until = now_ms() + conversation.slow_mode * 1000.;
         }
         self.state.update(cx, |state, cx| state.set_reply(&list_id, None, cx));

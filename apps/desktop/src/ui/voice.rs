@@ -52,7 +52,9 @@ pub fn voice_panel(state: &Entity<AppState>, voice_entity: &Entity<Voice>, cx: &
     let channel = server.channels.iter().find(|item| item.id == channel_id).cloned();
     let conversation = if voice.call { voice::conversation_of_group(server, &channel_id).cloned() } else { None };
     let me = server.users.get(server.self_id()).cloned();
-    let share_refusal = voice::rules::screen_refusal(server.info.as_ref().and_then(|info| info.screen_share.as_ref()), server.me.as_ref().map(|me| me.role.as_str()).unwrap_or(""), if voice.call { 0. } else { channel.as_ref().map(|channel| channel.screen_limit).unwrap_or(0.) });
+    // Anyone in a call may share, and in a voice channel whoever's role may there.
+    let may_share = voice.call || channel.as_ref().is_some_and(|channel| channel.may("voice.screen"));
+    let share_refusal = voice::rules::screen_refusal(server.info.as_ref().and_then(|info| info.screen_share.as_ref()), may_share, if voice.call { 0. } else { channel.as_ref().map(|channel| channel.screen_limit).unwrap_or(0.) });
     let mic_off = voice.mic_off();
     let speaking = voice.self_speaking();
     let status_text = match voice.status {
