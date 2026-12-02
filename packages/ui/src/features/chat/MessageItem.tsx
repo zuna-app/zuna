@@ -26,6 +26,7 @@ import { Avatar, Confirm, PopupMenu, Spinner, Tooltip, useAction, useContextMenu
 import { copyText } from "@/lib/clipboard";
 import { formatFull, formatStamp, formatTime, nameColor } from "@/lib/format";
 import { emoteFor, jumboSize, renderMarkup } from "@/lib/markup";
+import { roleColour, roleOf } from "@/lib/roles";
 import { useActiveField, useApp } from "@/state/store";
 import { canActOn } from "./use-drag-pick";
 import { useMarkupContext } from "./use-markup-context";
@@ -51,6 +52,8 @@ interface MessageItemProps {
   own: boolean;
   /** Laid out as in a Discord channel, rather than in bubbles. */
   channel: boolean;
+  /** What this person's role lets them do to messages here, as the core says. */
+  may: { react: boolean; pin: boolean; write: boolean };
 }
 
 /** Who in a group has read a message, as far as their read receipts say. People who turned them off never show. */
@@ -66,7 +69,7 @@ function readersOf(serverId: string, message: MessageView): UserView[] {
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-export const MessageItem = memo(function MessageItem({ message, listId, isGroup, isGroupAdmin, readUpTo, grouped, lastInGroup, fresh, highlighted, own, channel }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem({ message, listId, isGroup, isGroupAdmin, readUpTo, grouped, lastInGroup, fresh, highlighted, own, channel, may }: MessageItemProps) {
   const session = useApp((state) => state.session);
   const setReply = useApp((state) => state.setReply);
   const setEditing = useApp((state) => state.setEditing);
@@ -78,6 +81,8 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
   const senderName = useActiveField((server) => (known ? (server.users[message.senderId]?.displayName ?? t("chat.unknown")) : t("message.senderNotKnown")), t("chat.unknown"));
   const senderIsBot = useActiveField((server) => !!server.users[message.senderId]?.bot, false);
   const senderAvatar = useActiveField((server) => server.users[message.senderId]?.avatar ?? null, null);
+  // In a channel, a name is in its role's colour, if the role has one.
+  const roleTint = useActiveField((server) => (channel ? roleColour(roleOf(server, server.users[message.senderId])?.colour) : undefined), undefined);
   const replyName = useActiveField((server) => {
     const id = message.reply?.senderId;
     if (!id) return t("message.reply.earlier");
@@ -230,8 +235,8 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
             },
           ]
         : []),
-      ...(canAct && own && message.text && !message.forwarded ? [{ label: t("common.edit"), icon: <Pencil size={15} />, onSelect: () => setEditing(listId, message) }] : []),
-      ...(canAct
+      ...(canAct && may.write && own && message.text && !message.forwarded ? [{ label: t("common.edit"), icon: <Pencil size={15} />, onSelect: () => setEditing(listId, message) }] : []),
+      ...(canAct && may.pin
         ? [
             {
               label: message.pinnedAt ? t("message.action.unpin") : t("message.action.pin"),
@@ -265,7 +270,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
     ];
   };
 
-  const quickReactions = canAct ? (
+  const quickReactions = canAct && may.react ? (
     <div className="menu-react">
       {QUICK_REACTIONS.map((emoji) => (
         <button
@@ -375,7 +380,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
   // row with its time beside the name, or on the left on hover further down the run.
   if (channel) {
     const mentionsMe = !own && (message.mentions.includes(selfId) || message.reply?.senderId === selfId);
-    const canEdit = canAct && own && !!message.text && !message.forwarded;
+    const canEdit = canAct && may.write && own && !!message.text && !message.forwarded;
     const classes = [
       className,
       "is-channel",
@@ -407,7 +412,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
                 <Avatar name={senderName} seed={message.senderId} avatar={senderAvatar} size={40} />
               </button>
               <h3 className="cmsg-head">
-                <button className="cmsg-author" style={known ? { color: nameColor(message.senderId) } : undefined} onClick={() => known && openProfile(message.senderId)} disabled={!known}>
+                <button className="cmsg-author" style={known ? { color: roleTint ?? nameColor(message.senderId) } : undefined} onClick={() => known && openProfile(message.senderId)} disabled={!known}>
                   {senderName}
                 </button>
                 {senderIsBot && <BotBadge />}
@@ -440,7 +445,7 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
                 {message.reactions.map((reaction) => (
                   <ReactionChip key={reaction.key} reaction={reaction} selfId={selfId} serverUrl={context.serverUrl} showPeople={false} onToggle={() => toggleReaction(reaction.key, reaction.emote)} />
                 ))}
-                {canAct && (
+                {canAct && may.react && (
                   <Tooltip text={t("message.action.addReaction")} side="top">
                     <button className="reaction reaction-add" onClick={pickReaction} aria-label={t("message.action.addReaction")}>
                       <SmilePlus size={16} />
@@ -454,17 +459,21 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
         </div>
         {canAct && !selecting && !editingHere && (
           <div className="cmsg-toolbar">
-            {QUICK_REACTIONS.slice(0, 3).map((emoji) => (
-              <button key={emoji} className="cmsg-tool is-emoji" onClick={() => toggleReaction(emoji)} aria-label={t("message.action.reactWith", { emoji })}>
-                {emoji}
-              </button>
-            ))}
-            <span className="cmsg-tool-divider" />
-            <Tooltip text={t("message.action.addReaction")} side="top">
-              <button className="cmsg-tool" onClick={pickReaction} aria-label={t("message.action.addReaction")}>
-                <SmilePlus size={19} />
-              </button>
-            </Tooltip>
+            {may.react && (
+              <>
+                {QUICK_REACTIONS.slice(0, 3).map((emoji) => (
+                  <button key={emoji} className="cmsg-tool is-emoji" onClick={() => toggleReaction(emoji)} aria-label={t("message.action.reactWith", { emoji })}>
+                    {emoji}
+                  </button>
+                ))}
+                <span className="cmsg-tool-divider" />
+                <Tooltip text={t("message.action.addReaction")} side="top">
+                  <button className="cmsg-tool" onClick={pickReaction} aria-label={t("message.action.addReaction")}>
+                    <SmilePlus size={19} />
+                  </button>
+                </Tooltip>
+              </>
+            )}
             {canEdit && (
               <Tooltip text={t("common.edit")} side="top">
                 <button className="cmsg-tool" onClick={() => setEditing(listId, message)} aria-label={t("common.edit")}>
@@ -555,11 +564,13 @@ export const MessageItem = memo(function MessageItem({ message, listId, isGroup,
       </div>
       {canAct && !selecting && (
         <div className="msg-actions">
-          <Tooltip text={t("message.action.react")} side="top">
-            <button className="icon-btn is-small" aria-label={t("message.action.react")} onClick={pickReaction}>
-              <SmilePlus size={15} />
-            </button>
-          </Tooltip>
+          {may.react && (
+            <Tooltip text={t("message.action.react")} side="top">
+              <button className="icon-btn is-small" aria-label={t("message.action.react")} onClick={pickReaction}>
+                <SmilePlus size={15} />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip text={t("message.action.reply")} side="top">
             <button className="icon-btn is-small" onClick={() => setReply(listId, message)} aria-label={t("message.action.reply")}>
               <CornerUpLeft size={15} />

@@ -37,7 +37,8 @@ import { useActiveServer, useApp } from "@/state/store";
 import { SharedMediaContent, SharedMediaRows, sharedTitle } from "./SharedMedia";
 import { PinsContent, SearchContent } from "./SidePanelMessages";
 import { t } from "@/lib/i18n";
-import { mayIn, mayOn } from "@/lib/roles";
+import { mayIn, mayOn, roleColour, roleName, roleOf } from "@/lib/roles";
+import { RoleDot } from "@/features/overlays/RolesSection";
 
 export function SidePanel({ conversation }: { conversation: ConversationView }) {
   const panel = useApp((state) => state.panel);
@@ -208,6 +209,15 @@ function InfoContent({ conversation }: { conversation: ConversationView }) {
         <Avatar name={conversation.title} seed={conversation.peerId ?? ""} avatar={conversation.avatar} size={80} online={peer?.online} />
         <h2>{isSelf ? peer?.displayName : conversation.title}</h2>
         {peer && !peer.deleted && <p className="muted">@{peer.username}</p>}
+        {peer && !peer.deleted && server && (() => {
+          // Their role, but Member's, which everyone without another holds.
+          const role = roleOf(server, peer);
+          return role && role.builtin !== "member" && (
+            <span className="role-chip" style={{ color: roleColour(role.colour) }}>
+              <RoleDot colour={role.colour} size={8} /> {roleName(role)}
+            </span>
+          );
+        })()}
         {peer && !isSelf && (
           <p className={peer.online ? "profile-online" : "faint"} style={{ fontSize: 12.5 }}>
             {peer.deleted ? t("chat.header.deleted") : peer.bot ? <BotBadge /> : peer.online ? t("chat.header.online") : <LastSeen at={peer.lastSeenAt} hidden={peer.hidesLastSeen} full />}

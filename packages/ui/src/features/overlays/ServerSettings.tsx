@@ -1,5 +1,5 @@
 import type { BanView, ReportView, SelfPermission, UserView } from "@zuna/core";
-import { AudioLines, Ban, Bot, Crown, Flag, HardDrive, Image as ImageIcon, Link as LinkIcon, LogOut, MonitorUp, Search, Server as ServerIcon, Smile, Trash2, UserRound, Users } from "lucide-react";
+import { AudioLines, Ban, Bot, Check, Crown, Flag, HardDrive, Image as ImageIcon, Link as LinkIcon, LogOut, MonitorUp, Search, Server as ServerIcon, Shield, Smile, Trash2, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Emote } from "@/components/Emote";
 import { Avatar, BotBadge, Confirm, Field, PasswordField, PopupMenu, Spinner, Switch, useAction } from "@/components/ui";
@@ -13,7 +13,8 @@ import { ServerSoundboardSection } from "@/features/voice/Soundboard";
 import { useActiveServer, useApp } from "@/state/store";
 import { InvitePanel } from "./Overlays";
 import { SettingRow, SettingsFrame } from "./Settings";
-import { mayOn } from "@/lib/roles";
+import { mayOn, roleColour, roleName, roleOf } from "@/lib/roles";
+import { RoleDot, RolesSection } from "./RolesSection";
 
 function OverviewSection() {
   const server = useActiveServer();
@@ -256,6 +257,7 @@ function MembersSection() {
   const [banning, setBanning] = useState<UserView | null>(null);
   if (!server) return null;
   const selfRole = server.self?.role;
+  const givesRoles = mayOn(server, "roles.manage");
   const needle = query.trim().toLowerCase();
   // Nothing can be done about an account that's gone, and someone banned is in Bans.
   const members = Object.values(server.users).filter((user) => !user.deleted && !user.banned);
@@ -277,8 +279,8 @@ function MembersSection() {
             key={user.id}
             className="device-row is-button"
             onClick={(event) => {
-              // From a role above theirs: Admin is the owner's to give, and banning is for those whose role may.
-              const canAct = user.outranked && ((selfRole === "owner" && !user.bot) || mayOn(server, "members.ban"));
+              // From a role above theirs: roles are the owner's and admins' to give, and banning is for those whose role may.
+              const canAct = user.outranked && ((givesRoles && !user.bot) || mayOn(server, "members.ban"));
               if (canAct) setMenu({ x: event.clientX, y: event.clientY, userId: user.id });
             }}
           >
@@ -287,11 +289,17 @@ function MembersSection() {
               <span style={{ display: "block", fontWeight: 500 }}>{user.displayName}{user.bot && <> <BotBadge /></>}</span>
               <span className="faint" style={{ fontSize: 12 }}>@{user.username}</span>
             </span>
-            {user.role !== "member" && (
-              <span className="role-chip">
-                <Crown size={12} /> {user.role === "owner" ? t("serverSettings.members.owner") : t("serverSettings.members.admin")}
-              </span>
-            )}
+            {(() => {
+              const role = roleOf(server, user);
+              return (
+                role &&
+                role.builtin !== "member" && (
+                  <span className="role-chip" style={{ color: roleColour(role.colour) }}>
+                    {role.builtin === "owner" ? <Crown size={12} /> : <RoleDot colour={role.colour} size={8} />} {roleName(role)}
+                  </span>
+                )
+              );
+            })()}
           </button>
         ))}
       </div>
@@ -301,12 +309,18 @@ function MembersSection() {
           y={menu.y}
           onClose={() => setMenu(null)}
           entries={[
-            // A bot is never one of the server's admins.
-            ...(selfRole === "owner" && !target.bot
+            // A bot holds no role. Admin is the owner's alone to give, and never the owner's own.
+            ...(givesRoles && !target.bot
               ? [{
-                  label: target.role === "admin" ? t("serverSettings.members.removeAdmin") : t("serverSettings.members.makeAdmin"),
-                  icon: <Crown size={15} />,
-                  onSelect: () => void run(() => session().setServerRole(target.id, target.role === "admin" ? "member" : "admin")),
+                  label: t("serverSettings.members.role"),
+                  icon: <Shield size={15} />,
+                  submenu: server.roles
+                    .filter((role) => role.builtin !== "owner" && (role.builtin !== "admin" || selfRole === "owner"))
+                    .map((role) => ({
+                      label: roleName(role),
+                      icon: role.id === roleOf(server, target)?.id ? <Check size={15} /> : <RoleDot colour={role.colour} />,
+                      onSelect: () => void run(() => session().setServerRole(target.id, role.id)),
+                    })),
                 }]
               : []),
             ...(mayOn(server, "members.ban") ? [{ label: t("serverSettings.ban.action"), icon: <Ban size={15} />, danger: true, onSelect: () => setBanning(target) }] : []),
@@ -532,6 +546,7 @@ export function ServerSettings({ initialSection, onClose }: { initialSection?: s
   const sections = [
     ...(may("server.manage") ? [{ id: "overview", label: t("serverSettings.sections.overview"), icon: ServerIcon }] : []),
     ...(may("invites.create") || may("invites.manage") || may("server.manage") ? [{ id: "invites", label: t("serverSettings.sections.invites"), icon: LinkIcon }] : []),
+    ...(may("roles.manage") ? [{ id: "roles", label: t("serverSettings.sections.roles"), icon: Shield }] : []),
     ...(may("members.ban") || may("roles.manage") ? [{ id: "members", label: t("serverSettings.sections.members"), icon: Users }] : []),
     ...(may("reports.view") ? [{ id: "reports", label: t("serverSettings.sections.reports"), icon: Flag }] : []),
     ...(may("members.ban") ? [{ id: "bans", label: t("serverSettings.sections.bans"), icon: Ban }] : []),
@@ -552,6 +567,7 @@ export function ServerSettings({ initialSection, onClose }: { initialSection?: s
     <SettingsFrame title={server?.entry.name ?? t("serverSettings.overview.title")} sections={sections} section={section} onSection={setSection} onClose={onClose}>
       {section === "overview" && <OverviewSection />}
       {section === "invites" && <InvitesSection />}
+      {section === "roles" && <RolesSection />}
       {section === "members" && <MembersSection />}
       {section === "reports" && <ReportsSection />}
       {section === "bans" && <BansSection />}

@@ -8,7 +8,7 @@ import { Avatar, BotBadge, Confirm, Field, Modal, Spinner, Switch, useAction } f
 import { botReads, mayAddBot } from "@/lib/bots";
 import { t } from "@/lib/i18n";
 import { useActiveServer, useApp } from "@/state/store";
-import { manages } from "@/lib/roles";
+import { manages, mayIn } from "@/lib/roles";
 
 /** What adding a bot means, asked before it's added, each time one is. */
 function AddBotConfirm({ bots, onCancel, onConfirm }: { bots: UserView[]; onCancel: () => void; onConfirm: () => void }) {
@@ -30,13 +30,18 @@ export function ForwardPicker({ serverId, groupId, ids, onClose }: { serverId: s
   const toast = useApp((state) => state.toast);
   const [query, setQuery] = useState("");
   const [sending, setSending] = useState<string | null>(null);
+  // Whether what goes carries files, which only go where this person's role may send them.
+  const withFiles = useApp((state) => Object.values(state.lists).some((list) => list.items.some((item) => ids.includes(item.id) && item.attachments.length > 0)));
   const needle = query.trim().toLowerCase();
   const sections = [serverId, ...order.filter((id) => id !== serverId)]
     .map((id) => servers[id])
     .filter((server): server is NonNullable<typeof server> => !!server)
     .map((server) => ({
       server,
-      chats: [...server.conversations, ...server.channels.flatMap((channel) => channel.conversation ?? [])].filter((chat) => !server.prefs.hidden.includes(chat.key) && (!needle || chat.title.toLowerCase().includes(needle))),
+      // Only where this person's role lets them write, and with files where what goes carries some.
+      chats: [...server.conversations, ...server.channels.flatMap((channel) => channel.conversation ?? [])].filter(
+        (chat) => !server.prefs.hidden.includes(chat.key) && (!needle || chat.title.toLowerCase().includes(needle)) && (chat.kind !== "channel" || (mayIn(chat, "messages.send") && (!withFiles || mayIn(chat, "messages.files")))),
+      ),
     }))
     .filter((section) => section.chats.length > 0);
 

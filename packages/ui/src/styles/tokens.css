@@ -46,6 +46,20 @@
   --font-ui: "Inter Variable", -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   --message-size: 14.5px;
+
+  /* Roles' colours, by number, as every app draws them (docs/PERMISSIONS_PLAN.md): readable on the dark surfaces. */
+  --role-1: #f2555a;
+  --role-2: #f78a3e;
+  --role-3: #f2b33d;
+  --role-4: #4cc38a;
+  --role-5: #3dbfb0;
+  --role-6: #4ab8e0;
+  --role-7: #5b8def;
+  --role-8: #8b8ef5;
+  --role-9: #b57ef0;
+  --role-10: #ec6fb0;
+  --role-11: #c59a76;
+  --role-12: #a0a7b4;
 }
 
 /* The one emphasis color. Neutral by default, replaceable in Appearance, whose

@@ -84,6 +84,8 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
   const [sent, setSent] = useState<{ key: string; until: number } | null>(null);
   /** How long the channel's slow mode still holds back the next message, in seconds. Editing one isn't held back. */
   const slowWait = useSlowWait(conversation, sent?.key === conversation.key ? sent.until : 0);
+  // Files, and voice and video messages, which are files, only where this person's role may send them.
+  const mayFiles = mayIn(conversation, "messages.files");
   /** A message is on its way, so in slow mode the next one waits from now, unless your role is exempt. */
   const startSlowWait = () => {
     if (conversation.slowMode > 0 && !mayIn(conversation, "slow.exempt")) setSent({ key: conversation.key, until: Date.now() + conversation.slowMode * 1000 });
@@ -511,7 +513,7 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
 
   const onPaste = (event: React.ClipboardEvent) => {
     const pasted = [...event.clipboardData.files];
-    if (pasted.length > 0) {
+    if (pasted.length > 0 && mayFiles) {
       event.preventDefault();
       void addFiles(pasted);
     }
@@ -706,7 +708,7 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
                 y={attachAt.y}
                 onClose={() => setAttachAt(null)}
                 entries={[
-                  { label: t("composer.attach.photoOrFile"), icon: <FileIcon size={15} />, onSelect: () => fileInput.current?.click() },
+                  ...(mayFiles ? [{ label: t("composer.attach.photoOrFile"), icon: <FileIcon size={15} />, onSelect: () => fileInput.current?.click() }] : []),
                   { label: t("location.title"), icon: <MapPin size={15} />, onSelect: () => useApp.getState().setOverlay({ type: "share-location", conversationKey: conversation.key }) },
                 ]}
               />
@@ -743,7 +745,7 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
                 <Smile size={18} />
               </button>
             </Tooltip>
-            {!canSend && !editing && !waiting && (
+            {!canSend && !editing && !waiting && mayFiles && (
               <Tooltip text={t("composer.recordRound")} side="top">
                 <button className="icon-btn" onClick={() => void startRound()} aria-label={t("composer.recordRound")}>
                   <Video size={18} />
@@ -754,7 +756,7 @@ export const Composer = forwardRef<ComposerHandle, { conversation: ConversationV
               <span className="send-button is-waiting" role="timer" aria-label={t("composer.slowWait", { time: waitText(slowWait) })}>
                 {waitText(slowWait)}
               </span>
-            ) : !canSend && !editing ? (
+            ) : !canSend && !editing && mayFiles ? (
               <Tooltip text={t("composer.recordVoice")} side="top">
                 <button className="send-button is-ready" onClick={() => void startRecording()} aria-label={t("composer.recordVoice")}>
                   <Mic size={18} />

@@ -192,6 +192,11 @@ export function MessageList({
   const isChannel = conversation.kind === "channel";
   // Deleting others' messages: a group's admins, or whoever's role may moderate a channel.
   const isAdmin = mayIn(conversation, "messages.moderate");
+  // What this person's role lets them do to messages here, kept the same object while it's the same.
+  const may = useMemo(
+    () => ({ react: mayIn(conversation, "messages.react"), pin: mayIn(conversation, "messages.pin"), write: mayIn(conversation, "messages.send") }),
+    [conversation.may.join(" ")],
+  );
   const readUpTo = useMemo(() => readUpToOf(conversation, selfId), [conversation.kind, conversation.readBy, selfId]);
 
   // Only messages arriving at the end while the chat is open animate in, so older
@@ -570,12 +575,13 @@ export function MessageList({
               highlighted={highlightId === message.id}
               own={message.senderId === selfId}
               channel={isChannel}
+              may={may}
             />
           </ErrorBoundary>
         </div>
       );
     },
-    [items, firstIndex, hasMore, detached, listId, isGroup, isChannel, isAdmin, readUpTo, highlightId, selfId, startOfChat],
+    [items, firstIndex, hasMore, detached, listId, isGroup, isChannel, isAdmin, may, readUpTo, highlightId, selfId, startOfChat],
   );
 
   if (!list?.loaded && items.length === 0) {

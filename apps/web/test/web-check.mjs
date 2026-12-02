@@ -1271,6 +1271,56 @@ async function runIn(name) {
     await gone.locator(".conv-row", { hasText: "Priya Nair" }).waitFor({ timeout: 45_000 });
     check("someone unbanned signs in again", true);
 
+    // A role of the server's own: made, named, coloured and given what it may do, given from Members, which shows
+    // on their chip, and whoever holds it may then do what it lets them, and no more.
+    await again.locator(".server-title").click();
+    await again.getByRole("menuitem", { name: "Server settings" }).click();
+    await again.locator(".settings-nav-item", { hasText: "Roles" }).click();
+    await again.getByRole("button", { name: "Create role" }).click();
+    const roleField = again.getByLabel("Name", { exact: true });
+    await roleField.waitFor({ timeout: 10_000 });
+    await fill(roleField, "Moderators");
+    await again.getByRole("button", { name: "Save changes" }).click();
+    await again.getByRole("heading", { name: "Moderators" }).waitFor({ timeout: 10_000 });
+    await again.getByRole("radio", { name: "Violet" }).click();
+    await again.getByRole("radio", { name: "Violet", checked: true }).waitFor({ timeout: 10_000 });
+    await again.getByRole("switch", { name: "See reports" }).click();
+    await again.getByRole("switch", { name: "See reports", checked: true }).waitFor({ timeout: 10_000 });
+    check("a role is made, named, coloured and given what it may do", true);
+    await sleep(300);
+    await again.screenshot({ path: prefix("08d-role-editor") });
+    await again.locator(".role-back").click();
+    await again.locator(".role-row", { hasText: "Moderators" }).waitFor({ timeout: 10_000 });
+    await sleep(300);
+    await again.screenshot({ path: prefix("08d-roles") });
+    await again.locator(".settings-nav-item", { hasText: "Members" }).click();
+    await again.locator(".device-row.is-button", { hasText: "Lee Leaving" }).click();
+    await again.getByRole("menuitem", { name: "Role" }).click();
+    await again.getByRole("menuitem", { name: "Moderators" }).click();
+    await again.locator(".device-row", { hasText: "Lee Leaving" }).locator(".role-chip", { hasText: "Moderators" }).waitFor({ timeout: 10_000 });
+    check("a role given from Members shows on their chip", true);
+    await sleep(300);
+    await again.screenshot({ path: prefix("08d-role-given") });
+    await again.keyboard.press("Escape");
+    await gone.locator(".server-title").click();
+    await gone.getByRole("menuitem", { name: "Server settings" }).click();
+    await gone.locator(".settings-nav-item", { hasText: "Reports" }).waitFor({ timeout: 15_000 });
+    check("whoever holds it may do what it lets them, and no more", (await gone.locator(".settings-nav-item", { hasText: "Roles" }).count()) === 0 && (await gone.locator(".settings-nav-item", { hasText: "Bans" }).count()) === 0);
+    await gone.keyboard.press("Escape");
+    // A role that may not send has a line where the message box was, in every channel.
+    await again.locator(".server-title").click();
+    await again.getByRole("menuitem", { name: "Server settings" }).click();
+    await again.locator(".settings-nav-item", { hasText: "Roles" }).click();
+    await again.locator(".role-row", { hasText: "Moderators" }).click();
+    await again.getByRole("switch", { name: "Send messages" }).click();
+    await again.getByRole("switch", { name: "Send messages", checked: false }).waitFor({ timeout: 10_000 });
+    await again.keyboard.press("Escape");
+    await gone.locator(".channel-row", { hasText: "general" }).click();
+    await gone.locator(".composer-disabled", { hasText: "Your role doesn't let you send messages in this channel." }).waitFor({ timeout: 15_000 });
+    check("a role that may not send has a line in place of the message box", (await gone.locator(".composer-input").count()) === 0);
+    await sleep(300);
+    await gone.screenshot({ path: prefix("08d-read-only") });
+
     await gone.getByLabel("Settings", { exact: true }).click();
     await gone.getByRole("button", { name: "Delete account" }).click();
     await gone.getByRole("button", { name: "Delete my account" }).waitFor({ timeout: 10_000 });
