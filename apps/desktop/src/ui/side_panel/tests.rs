@@ -50,6 +50,18 @@ fn panel(app: &Running, cx: &mut TestAppContext) -> Entity<SidePanel> {
 }
 
 #[gpui::test]
+fn someones_role_is_on_their_profile(cx: &mut TestAppContext) {
+    let app = open(cx, "panel-role", &format!("user:{CAROL}"), |_| {});
+    assert!(app.drawn(cx, "profile-role"), "Carol is an admin");
+    // Nothing for Member's, which everyone without another holds.
+    app.update(cx, |state, cx| {
+        state.servers.get_mut(SERVER).unwrap().users.get_mut(CAROL).unwrap().role = "member".into();
+        cx.notify();
+    });
+    assert!(!app.drawn(cx, "profile-role"));
+}
+
+#[gpui::test]
 fn someones_chat_reports_them_and_times_its_messages(cx: &mut TestAppContext) {
     let app = open(cx, "panel-dm", &format!("user:{BOB}"), |_| {});
     // Notifications: muted for a while from the switch.

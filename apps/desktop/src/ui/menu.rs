@@ -24,21 +24,30 @@ pub struct MenuEntry {
     pub submenu: Option<Vec<MenuEntry>>,
     /// A person's picture in place of the icon: their name, seed and photo.
     pub avatar: Option<(String, String, Option<std::sync::Arc<gpui::Image>>)>,
+    /// A role's colour, as its dot, in place of the icon.
+    pub dot: Option<u32>,
 }
 
 impl MenuEntry {
     pub fn new(label: impl Into<String>, icon: &'static str, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        MenuEntry { label: label.into(), icon: Some(icon), danger: false, separator: false, action: Some(Rc::new(action)), submenu: None, avatar: None }
+        MenuEntry { label: label.into(), icon: Some(icon), danger: false, separator: false, action: Some(Rc::new(action)), submenu: None, avatar: None, dot: None }
     }
 
     /// A choice with no icon, as in a list of options.
     pub fn plain(label: impl Into<String>, action: Action) -> Self {
-        MenuEntry { label: label.into(), icon: None, danger: false, separator: false, action: Some(action), submenu: None, avatar: None }
+        MenuEntry { label: label.into(), icon: None, danger: false, separator: false, action: Some(action), submenu: None, avatar: None, dot: None }
     }
 
     pub fn with_avatar(mut self, name: String, seed: String, image: Option<std::sync::Arc<gpui::Image>>) -> Self {
         self.icon = None;
         self.avatar = Some((name, seed, image));
+        self
+    }
+
+    /// A role's dot in place of the icon, as a role is picked by its colour.
+    pub fn with_dot(mut self, colour: u32) -> Self {
+        self.icon = None;
+        self.dot = Some(colour);
         self
     }
 
@@ -48,11 +57,11 @@ impl MenuEntry {
     }
 
     pub fn separator() -> Self {
-        MenuEntry { label: String::new(), icon: None, danger: false, separator: true, action: None, submenu: None, avatar: None }
+        MenuEntry { label: String::new(), icon: None, danger: false, separator: true, action: None, submenu: None, avatar: None, dot: None }
     }
 
     pub fn submenu(label: impl Into<String>, icon: &'static str, entries: Vec<MenuEntry>) -> Self {
-        MenuEntry { label: label.into(), icon: Some(icon), danger: false, separator: false, action: None, submenu: Some(entries), avatar: None }
+        MenuEntry { label: label.into(), icon: Some(icon), danger: false, separator: false, action: None, submenu: Some(entries), avatar: None, dot: None }
     }
 }
 
@@ -332,6 +341,10 @@ impl MenuLayer {
             if let Some((name, seed, image)) = entry.avatar.clone() {
                 row = row.child(avatar(AvatarProps { name, seed, image, size: 20., online: false, rounded: false, dot_border: theme.bg3 }, cx));
             }
+            if let Some(colour) = entry.dot {
+                // Where an icon would be, as wide, so the labels line up.
+                row = row.child(div().flex_none().size(px(15.)).flex().items_center().justify_center().child(role_dot(colour, 10., cx)));
+            }
             row = row.child(div().flex_1().min_w_0().child(entry.label.clone()));
             if entry.submenu.is_some() {
                 row = row.child(icon("chevron-right", 14., theme.text3));
@@ -377,6 +390,15 @@ impl MenuLayer {
 pub fn open_labels(cx: &App) -> Vec<String> {
     cx.try_global::<MenuGlobal>()
         .and_then(|global| global.0.read(cx).open.as_ref().map(|open| open.entries.iter().filter(|entry| !entry.separator).map(|entry| entry.label.clone()).collect()))
+        .unwrap_or_default()
+}
+
+/// What the open menu's entries show beside their labels, for tests: each one's icon, or the
+/// role's colour its dot is.
+#[cfg(test)]
+pub fn open_marks(cx: &App) -> Vec<(String, Option<&'static str>, Option<u32>)> {
+    cx.try_global::<MenuGlobal>()
+        .and_then(|global| global.0.read(cx).open.as_ref().map(|open| open.entries.iter().filter(|entry| !entry.separator).map(|entry| (entry.label.clone(), entry.icon, entry.dot)).collect()))
         .unwrap_or_default()
 }
 

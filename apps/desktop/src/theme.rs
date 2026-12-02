@@ -37,6 +37,15 @@ pub fn css(value: &str) -> Hsla {
     u32::from_str_radix(digits, 16).map(|v| color(hex(v))).unwrap_or_else(|_| color(hex(0x5b6b7a)))
 }
 
+/// Roles' colours, numbered from 1 as the core keeps them, as every app draws them
+/// (`--role-1` to `--role-12` in tokens.css, docs/PERMISSIONS_PLAN.md): readable on the dark surfaces.
+pub const ROLE_COLOURS: [u32; 12] = [0xf2555a, 0xf78a3e, 0xf2b33d, 0x4cc38a, 0x3dbfb0, 0x4ab8e0, 0x5b8def, 0x8b8ef5, 0xb57ef0, 0xec6fb0, 0xc59a76, 0xa0a7b4];
+
+/// A role's colour by its number, or nothing for none (0) or one the palette doesn't have.
+pub fn role_colour(colour: u32) -> Option<Hsla> {
+    (colour as usize).checked_sub(1).and_then(|index| ROLE_COLOURS.get(index)).map(|value| color(hex(*value)))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Accent {
@@ -283,6 +292,18 @@ mod tests {
     fn the_text_size_is_how_large_messages_are() {
         let [small, medium, large] = [TextSize::Small, TextSize::Medium, TextSize::Large].map(|size| Theme::new(Accent::Blue, size).message_size);
         assert!(small < medium && medium < large);
+    }
+
+    #[test]
+    fn roles_colours_are_the_webs_by_number() {
+        let tokens = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/ui/src/styles/tokens.css")).expect("the web's tokens");
+        for (index, value) in ROLE_COLOURS.iter().enumerate() {
+            let number = index + 1;
+            assert!(tokens.contains(&format!("--role-{number}: #{value:06x};")), "--role-{number} isn't #{value:06x} on the web");
+            assert_eq!(role_colour(number as u32), Some(color(hex(*value))));
+        }
+        assert_eq!(role_colour(0), None, "0 is none");
+        assert_eq!(role_colour(13), None, "the palette has twelve");
     }
 
     #[test]

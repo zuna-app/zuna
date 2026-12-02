@@ -399,6 +399,37 @@ pub fn bot_badge(cx: &App) -> Div {
         .child(t("bots.badgeText"))
 }
 
+/// A role's colour as a dot, or a ring for none (`RoleDot`, `.role-dot`).
+pub fn role_dot(colour: u32, size: f32, cx: &App) -> Div {
+    let dot = div().flex_none().size(px(size)).rounded_full();
+    match theme::role_colour(colour) {
+        Some(colour) => dot.bg(colour),
+        None => dot.border_1().border_color(theme(cx).text3),
+    }
+}
+
+/// Someone's role beside their name, its name in its colour (`.role-chip`): a crown for the
+/// owner's where the web draws one, and the role's dot otherwise.
+pub fn role_chip(role: &crate::models::RoleView, crown: bool, cx: &App) -> Div {
+    let theme = theme(cx);
+    let color = theme::role_colour(role.colour).unwrap_or(theme.text2);
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .px(px(7.))
+        .py(px(1.))
+        .rounded(px(10.))
+        .text_size(px(11.5))
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .bg(theme.bg4)
+        .text_color(color)
+        .child(if crown && role.is("owner") { icon("crown", 12., color).into_any_element() } else { role_dot(role.colour, 8., cx).into_any_element() })
+        .child(role.shown_name())
+}
+
 /// A line of information in a soft box, with its icon (`.notice`).
 pub fn notice(icon_name: &str, text: impl Into<SharedString>, cx: &App) -> Div {
     let theme = theme(cx);

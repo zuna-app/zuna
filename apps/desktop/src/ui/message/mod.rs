@@ -48,6 +48,13 @@ pub struct ChatContext {
     pub moderates: bool,
     pub read_up_to: f64,
     pub users: HashMap<String, UserView>,
+    /// In a channel, each author's role's colour, by their ID, for those whose role has one.
+    pub role_colours: HashMap<String, u32>,
+    /// What this person's role lets them do to messages here, as the conversation's `may` says:
+    /// react to them, pin and unpin them, and write, which editing one's own is too.
+    pub may_react: bool,
+    pub may_pin: bool,
+    pub may_write: bool,
     pub mentionable: HashMap<String, String>,
     pub blocked: Vec<String>,
     pub unread_line: Option<String>,
@@ -475,7 +482,7 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
     if can_act {
         entries.extend(crate::ui::plugins::message_entries(&context.server_id, message, cx));
     }
-    let menu = MessageMenu { entries: entries.clone(), can_act, telegram: context.server_id == crate::telegram::SERVER_ID, state: context.state.clone(), group: message.group_id.clone(), id: message.id.clone() };
+    let menu = MessageMenu { entries: entries.clone(), reacts: can_act && context.may_react, telegram: context.server_id == crate::telegram::SERVER_ID, state: context.state.clone(), group: message.group_id.clone(), id: message.id.clone() };
 
     let mut bubble = div()
         .relative()
@@ -646,8 +653,7 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
     let selecting = context.selecting;
     let selected = context.selected.contains(&message.id);
     let telegram = menu.telegram;
-    let mut row = div()
-        .id(SharedString::from(format!("msg-row-{id}")))
+    let mut row = named_div(SharedString::from(format!("msg-row-{id}")))
         .group(group.clone())
         .when(can_act && !selecting, |el| el.on_click(reply_on_double_click(message, context)))
         .relative()
@@ -692,6 +698,7 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
         let picker_state = context.state.clone();
         let (picker_group, picker_id) = (message.group_id.clone(), message.id.clone());
         let plugin_actions = crate::ui::plugins::hover_actions(&context.server_id, message, cx);
+        let reacts = context.may_react;
         row = row.child(
             div()
                 .flex()
@@ -701,7 +708,7 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
                 .group_hover(group, |style| style.opacity(1.))
                 .when(own, |el| el.flex_row_reverse())
                 .children(plugin_actions)
-                .child(icon_button_in(SharedString::from(format!("react-{id}")), "face-slightly-smiling-plus", 15., true, false, theme.text3, cx).tip(t("message.action.react"), Side::Top).on_click(move |event, window, cx| {
+                .when(reacts, |el| el.child(icon_button_in(SharedString::from(format!("react-{id}")), "face-slightly-smiling-plus", 15., true, false, theme.text3, cx).tip(t("message.action.react"), Side::Top).on_click(move |event, window, cx| {
                     let state = picker_state.clone();
                     let (group, id) = (picker_group.clone(), picker_id.clone());
                     let on_pick = {
@@ -725,14 +732,14 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
                     } else {
                         super::picker::open_picker(event.position(), false, on_pick, window, cx);
                     }
-                }))
+                })))
                 .child(
                     icon_button_in(SharedString::from(format!("reply-btn-{id}")), "corner-up-left", 15., true, false, theme.text3, cx)
                         .tip(t("message.action.reply"), Side::Top)
                         .on_click(move |_, _, cx| state.update(cx, |state, cx| state.set_reply(&list_id, Some(reply_message.clone()), cx))),
                 )
                 .child(icon_button_in(SharedString::from(format!("more-{id}")), "ellipsis", 15., true, false, theme.text3, cx).tip(t("message.action.more"), Side::Top).on_click(move |event, _, cx| {
-                    open_message_menu(event.position(), more_entries.clone(), true, telegram, more_state.clone(), more_group.clone(), more_id.clone(), own, cx);
+                    open_message_menu(event.position(), more_entries.clone(), reacts, telegram, more_state.clone(), more_group.clone(), more_id.clone(), own, cx);
                 })),
         );
     }
@@ -744,7 +751,8 @@ fn render_message_as(message: &MessageView, grouped: bool, last_in_group: bool, 
 #[derive(Clone)]
 pub(in crate::ui) struct MessageMenu {
     pub entries: Vec<MenuEntry>,
-    pub can_act: bool,
+    /// Whether its quick reactions are over it: the message can be acted on, and this person's role may react here.
+    pub reacts: bool,
     pub telegram: bool,
     pub state: Entity<AppState>,
     pub group: String,
@@ -761,7 +769,7 @@ impl MessageMenu {
         if first.is_empty() {
             return;
         }
-        open_message_menu(position, first, self.can_act, self.telegram, self.state.clone(), self.group.clone(), self.id.clone(), false, cx);
+        open_message_menu(position, first, self.reacts, self.telegram, self.state.clone(), self.group.clone(), self.id.clone(), false, cx);
     }
 }
 
@@ -769,11 +777,11 @@ impl MessageMenu {
 /// Telegram they're the first of those it takes on the message, asked for first, as most emoji
 /// aren't reactions there.
 #[allow(clippy::too_many_arguments)]
-fn open_message_menu(position: gpui::Point<Pixels>, entries: Vec<MenuEntry>, can_act: bool, telegram: bool, state: Entity<AppState>, group: String, id: String, align_right: bool, cx: &mut App) {
-    let ask = (can_act && telegram).then(|| state.read(cx).core.call(Some(crate::telegram::SERVER_ID), "reactionsFor", vec![json!(group), json!(id)]));
+fn open_message_menu(position: gpui::Point<Pixels>, entries: Vec<MenuEntry>, reacts: bool, telegram: bool, state: Entity<AppState>, group: String, id: String, align_right: bool, cx: &mut App) {
+    let ask = (reacts && telegram).then(|| state.read(cx).core.call(Some(crate::telegram::SERVER_ID), "reactionsFor", vec![json!(group), json!(id)]));
     let react = move |emoji: &str, _: &mut Window, cx: &mut App| state.update(cx, |state, cx| state.act("toggleReaction", vec![json!(group), json!(id), json!(emoji)], cx));
     let Some(ask) = ask else {
-        let reactions = if can_act { QUICK_REACTIONS.to_vec() } else { Vec::new() };
+        let reactions = if reacts { QUICK_REACTIONS.to_vec() } else { Vec::new() };
         open_menu_with_reactions(position, entries, reactions, react, align_right, cx);
         return;
     };

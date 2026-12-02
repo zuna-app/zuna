@@ -596,6 +596,15 @@ impl ChatView {
             moderates,
             read_up_to,
             users: server.users.clone(),
+            // In a channel, a name is in its role's colour, if the role has one.
+            role_colours: if conversation.kind == "channel" {
+                server.users.values().filter_map(|user| server.shown_role(user).filter(|role| role.colour > 0).map(|role| (user.id.clone(), role.colour))).collect()
+            } else {
+                HashMap::new()
+            },
+            may_react: conversation.may("messages.react"),
+            may_pin: conversation.may("messages.pin"),
+            may_write: conversation.may("messages.send"),
             mentionable: server.mentionable.clone(),
             blocked: server.prefs.blocked().to_vec(),
             unread_line: self.unread_line.clone().flatten(),

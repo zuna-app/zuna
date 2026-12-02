@@ -37,7 +37,7 @@ use super::text_input::{InputEvent, TextInput};
 use crate::format::{format_bytes, format_last_seen, now_ms, timer_text, wait_text};
 use crate::i18n::t;
 use crate::markup::{find_link, mentions_in, plain_text};
-use crate::models::{ConversationView, Emote, LinkPreview, MessageView, UserView};
+use crate::models::{ConversationView, Emote, LinkPreview, MessageView, RoleView, UserView};
 use crate::state::{AppState, Panel, Picture, ToastKind, is_unread};
 use crate::theme::{self, RADIUS_M, RADIUS_S};
 
@@ -255,9 +255,10 @@ impl Render for MemberList {
 }
 
 /// Who can read a channel, which is everyone on the server, or, when Member doesn't see it, those
-/// whose role does, who are its roster, as Discord lists a channel's members: online first, then
-/// the rest, faded. A bot only reads the channels it was given, so the bots listed are the ones in
-/// the channel that's open, in a group of their own.
+/// whose role does, who are its roster, as Discord lists a channel's members: online first, under
+/// their roles in the roles' order and Member's under Online, then the rest, faded, each name in
+/// its role's colour. A bot only reads the channels it was given, so the bots listed are the ones
+/// in the channel that's open, in a group of their own.
 fn member_list(state_entity: &Entity<AppState>, server_id: &str, cx: &mut gpui::App) -> AnyElement {
     let theme = theme(cx);
     let state = state_entity.read(cx);
@@ -271,15 +272,32 @@ fn member_list(state_entity: &Entity<AppState>, server_id: &str, cx: &mut gpui::
     let (bots, users): (Vec<&UserView>, Vec<&UserView>) = users.into_iter().partition(|user| user.bot.is_some());
     let bots: Vec<UserView> = bots.into_iter().filter(|bot| in_channel.contains(&bot.id)).cloned().collect();
     let (online, offline): (Vec<UserView>, Vec<UserView>) = users.into_iter().cloned().partition(|user| user.online || user.is_self);
+    // Those online stand under their role, in the roles' order, as Discord's do, and Member's under Online.
+    let mut by_role: Vec<(String, Vec<UserView>)> = server.roles.iter().filter(|role| !role.is("member")).map(|role| (role.id.clone(), Vec::new())).collect();
+    let mut rest = Vec::new();
+    for user in online {
+        match server.shown_role(&user).and_then(|role| by_role.iter_mut().find(|(id, _)| *id == role.id)) {
+            Some((_, people)) => people.push(user),
+            None => rest.push(user),
+        }
+    }
+    let mut sections = vec![("bots".to_string(), tr!("channels.members.bots", count = bots.len()), bots, true)];
+    for (id, people) in by_role.into_iter().filter(|(_, people)| !people.is_empty()) {
+        let name = server.roles.iter().find(|role| role.id == id).map(RoleView::shown_name).unwrap_or_default();
+        sections.push((format!("role-{id}"), tr!("channels.members.role", name = name, count = people.len()), people, true));
+    }
+    sections.push(("online".into(), tr!("channels.members.online", count = rest.len()), rest, true));
+    sections.push(("offline".into(), tr!("channels.members.offline", count = offline.len()), offline, false));
+    // A name is in its role's colour, if the role has one.
+    let tints: HashMap<String, gpui::Hsla> = server.users.values().filter_map(|user| server.shown_role(user).and_then(|role| theme::role_colour(role.colour)).map(|colour| (user.id.clone(), colour))).collect();
     let server_id = server_id.to_string();
     let members_scroll = scroll_handle("member-list");
     let mut list = div().id("member-list").size_full().overflow_y_scroll().track_scroll(&members_scroll).pr(gutter(&members_scroll)).pb(px(20.)).bg(theme.bg1).border_l_1().border_color(theme.line);
-    let headings = [tr!("channels.members.bots", count = bots.len()), tr!("channels.members.online", count = online.len()), tr!("channels.members.offline", count = offline.len())];
-    for (title, (people, here)) in headings.into_iter().zip([(bots, true), (online, true), (offline, false)]) {
+    for (key, title, people, here) in sections {
         if people.is_empty() {
             continue;
         }
-        list = list.child(div().h(px(40.)).pt(px(24.)).pr(px(8.)).pl(px(16.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.channel_muted).child(title.to_uppercase()));
+        list = list.child(named_div(SharedString::from(format!("member-group-{key}"))).h(px(40.)).pt(px(24.)).pr(px(8.)).pl(px(16.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.channel_muted).child(title.to_uppercase()));
         for user in people {
             let image = user.avatar.as_ref().and_then(|avatar| state_entity.update(cx, |state, cx| state.decrypted_picture(&server_id, avatar, cx)));
             let (open_state, profile_id) = (state_entity.clone(), user.id.clone());
@@ -311,7 +329,7 @@ fn member_list(state_entity: &Entity<AppState>, server_id: &str, cx: &mut gpui::
                         super::menu::open_menu(event.position, entries, false, cx);
                     })
                     .child(avatar(AvatarProps { name: user.display_name.clone(), seed: user.id.clone(), image, size: 32., online: user.bot.is_none() && (here && !user.is_self || user.online), rounded: false, dot_border: theme.bg1 }, cx))
-                    .child(div().flex_none().max_w(px(if user.role == "owner" { 140. } else { 164. })).one_line().text_size(px(16.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).text_color(theme::css(crate::format::name_color(&user.id))).child(user.display_name.clone()))
+                    .child(div().flex_none().max_w(px(if user.role == "owner" { 140. } else { 164. })).one_line().text_size(px(16.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).text_color(tints.get(&user.id).copied().unwrap_or_else(|| theme::css(crate::format::name_color(&user.id)))).child(user.display_name.clone()))
                     .when(user.bot.is_some(), |el| el.child(div().flex_none().ml(px(-4.)).child(bot_badge(cx))))
                     .when(user.role == "owner", |el| el.child(div().id(SharedString::from(format!("crown-{}", user.id))).flex_none().ml(px(-6.)).tip(t("channels.members.owner"), Side::Bottom).child(icon("crown", 14., theme::color(theme::hex(0xf0b232)))))),
             );
@@ -503,6 +521,11 @@ impl ChatView {
             }
         });
         true
+    }
+
+    /// Whether this person's role may send files here, which voice and video messages are too.
+    fn may_send_files(&self, cx: &gpui::App) -> bool {
+        self.conversation(cx).is_some_and(|conversation| conversation.may("messages.files"))
     }
 
     fn conversation(&self, cx: &gpui::App) -> Option<Rc<ConversationView>> {
@@ -725,7 +748,8 @@ impl Render for ChatView {
                 }
             }))
             .on_drag_move(cx.listener(|view, event: &gpui::DragMoveEvent<ExternalPaths>, _, cx| {
-                let over = event.bounds.contains(&event.event.position);
+                // Files dropped where they can't be sent aren't asked for.
+                let over = event.bounds.contains(&event.event.position) && view.may_send_files(cx);
                 if over != view.drop_over {
                     view.drop_over = over;
                     cx.notify();

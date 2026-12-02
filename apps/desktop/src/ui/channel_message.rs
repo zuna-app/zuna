@@ -198,7 +198,7 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
     let is_deleted = message.deleted_at.is_some();
     let can_act = can_act_on(message, context);
     let mentions_me = !own && (message.mentions.contains(&context.self_id) || message.reply.as_ref().is_some_and(|reply| reply.sender_id == context.self_id));
-    let can_edit = can_act && own && !message.text.is_empty() && message.forwarded.is_none();
+    let can_edit = can_act && context.may_write && own && !message.text.is_empty() && message.forwarded.is_none();
     let selecting = context.selecting;
     let selected = context.selected.contains(&message.id);
     let editing_here = context.editing_id.as_deref() == Some(message.id.as_str());
@@ -227,7 +227,7 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
         .hover(move |style| style.bg(if mentions_me { theme::color(theme::rgba(229, 165, 10, 0.11)) } else { theme::color(theme::white_a(0.025)) }))
         .when(mentions_me, |el| el.bg(theme::color(theme::rgba(229, 165, 10, 0.08))).child(div().absolute().left_0().top_0().bottom_0().w(px(2.)).bg(theme.amber)))
         .when(highlighted || selected, |el| el.bg(theme.accent_soft));
-    let menu = MessageMenu { entries: entries.clone(), can_act, telegram: false, state: context.state.clone(), group: message.group_id.clone(), id: message.id.clone() };
+    let menu = MessageMenu { entries: entries.clone(), reacts: can_act && context.may_react, telegram: false, state: context.state.clone(), group: message.group_id.clone(), id: message.id.clone() };
     if !selecting {
         let menu = menu.clone();
         row = row.on_mouse_down(MouseButton::Right, move |event, _, cx| menu.open(event.position, Vec::new(), cx));
@@ -291,7 +291,11 @@ fn render_message_as(message: &MessageView, grouped: bool, after_line: bool, con
                         div()
                             .id(SharedString::from(format!("cmsg-author-{}", message.id)))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(if known { theme::css(name_color(&message.sender_id)) } else { theme.channel_muted })
+                            .text_color(match context.role_colours.get(&message.sender_id).and_then(|colour| theme::role_colour(*colour)) {
+                                _ if !known => theme.channel_muted,
+                                Some(colour) => colour,
+                                None => theme::css(name_color(&message.sender_id)),
+                            })
                             .when(known, |el| {
                                 el.cursor_pointer()
                                     .hover(|style| style.underline())
@@ -511,12 +515,13 @@ fn toolbar(message: &MessageView, can_edit: bool, entries: Vec<super::menu::Menu
         .invisible()
         .group_hover(group, |style| style.visible());
     bar = bar.children(crate::ui::plugins::hover_actions(&context.server_id, message, cx));
-    for emoji in QUICK_REACTIONS.iter().take(3).copied() {
+    // Reactions only where this person's role may react.
+    let reactions: &[&str] = if context.may_react { &QUICK_REACTIONS[..3] } else { &[] };
+    for emoji in reactions.iter().copied() {
         let state = context.state.clone();
         let (group_id, id) = (message.group_id.clone(), message.id.clone());
         bar = bar.child(
-            div()
-                .id(SharedString::from(format!("quick-{}-{emoji}", message.id)))
+            named_div(SharedString::from(format!("quick-{}-{emoji}", message.id)))
                 .size(px(32.))
                 .flex()
                 .items_center()
@@ -527,8 +532,8 @@ fn toolbar(message: &MessageView, can_edit: bool, entries: Vec<super::menu::Menu
                 .child(emoji),
         );
     }
-    bar = bar.child(div().w(px(1.)).h(px(20.)).mx(px(4.)).bg(theme.line_strong));
-    {
+    if context.may_react {
+        bar = bar.child(div().w(px(1.)).h(px(20.)).mx(px(4.)).bg(theme.line_strong));
         let state = context.state.clone();
         let (group_id, id) = (message.group_id.clone(), message.id.clone());
         bar = bar.child(tool(format!("react-{}", message.id), "face-slightly-smiling-plus", 19., t("message.action.addReaction")).on_click(move |event, window, cx| {
@@ -571,10 +576,11 @@ fn toolbar(message: &MessageView, can_edit: bool, entries: Vec<super::menu::Menu
     {
         let state = context.state.clone();
         let (group_id, id) = (message.group_id.clone(), message.id.clone());
+        let reactions = if context.may_react { QUICK_REACTIONS.to_vec() } else { Vec::new() };
         bar = bar.child(tool(format!("more-{}", message.id), "ellipsis", 19., t("message.action.more")).on_click(move |event, _, cx| {
             let state = state.clone();
             let (group_id, id) = (group_id.clone(), id.clone());
-            open_menu_with_reactions(event.position(), entries.clone(), QUICK_REACTIONS.to_vec(), move |emoji, _, cx| state.update(cx, |state, cx| state.act("toggleReaction", vec![json!(group_id), json!(id), json!(emoji)], cx)), true, cx);
+            open_menu_with_reactions(event.position(), entries.clone(), reactions.clone(), move |emoji, _, cx| state.update(cx, |state, cx| state.act("toggleReaction", vec![json!(group_id), json!(id), json!(emoji)], cx)), true, cx);
         }));
     }
     let _ = cx;

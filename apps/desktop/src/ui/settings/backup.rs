@@ -585,9 +585,9 @@ mod tests {
     use crate::testing::{App as Running, World};
 
     /// What an `ArchiveSession` has, which is all the app may ask of one.
-    const READS: [&str; 20] = [
+    const READS: [&str; 21] = [
         "getConversations", "getUsers", "getEmotes", "getPreferences", "getSelf", "getConnectionState", "getInfo", "getChannels", "getVoiceMembers",
-        "getCalls", "getSounds", "getNewDevices", "getStorage", "loadMessages", "loadAround", "loadNewer", "messageById", "loadPins", "search", "unreadMentions",
+        "getCalls", "getSounds", "getNewDevices", "getStorage", "getRoles", "loadMessages", "loadAround", "loadNewer", "messageById", "loadPins", "search", "unreadMentions",
     ];
     const READS_TOO: [&str; 5] = ["searchCoverage", "mediaCounts", "loadMedia", "downloadFile", "downloadChunk"];
 

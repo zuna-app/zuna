@@ -73,6 +73,12 @@ impl ChatView {
             }
         }
         let is_channel = conversation.kind == "channel";
+        // Where this person's role may not write, a line says so in place of the message box.
+        if is_channel && !conversation.may("messages.send") {
+            return disabled(named_div("read-only").flex().items_center().gap(px(8.)).child(icon("lock", 15., theme.text2)).child(t("composer.disabled.readOnly")).into_any_element());
+        }
+        // Files, and voice and video messages, which are files, only where this person's role may send them.
+        let may_files = conversation.may("messages.files");
         // The Telegram account linked here takes text for now, and no plugin reaches it.
         let telegram = state.servers.get(&self.server_id).is_some_and(|server| server.entry.is_telegram());
         let editing = if is_channel { None } else { state.editing.get(&list_id).cloned() };
@@ -273,7 +279,7 @@ impl ChatView {
         }
         let wait = if editing.is_none() { self.slow_wait(conversation, cx) } else { 0 };
         // With nothing written, the camera and the microphone are where the send button was.
-        let show_record = !can_send && editing.is_none() && wait == 0;
+        let show_record = !can_send && editing.is_none() && wait == 0 && may_files;
         let send_ready = can_send;
         // A channel's waiting send button is text-2, a chat's text-3.
         let send_color = if send_ready { theme.text1 } else if is_channel { theme.text2 } else { theme.text3 };
@@ -302,8 +308,7 @@ impl ChatView {
                 .min_h(px(44.))
                 .pr(px(6.))
                 .child(
-                    div()
-                        .id("attach")
+                    named_div("attach")
                         .w(px(56.))
                         .h(px(44.))
                         .flex_none()
@@ -400,8 +405,7 @@ impl ChatView {
                 .when(show_record, |el| {
                     el.child(composer_button("record-round", "video", cx).tip(t("composer.recordRound"), Side::Top).on_click(cx.listener(|view, _, _, cx| view.start_round(cx))))
                         .child(
-                            div()
-                                .id("record-voice")
+                            named_div("record-voice")
                                 .when(is_channel, |el| el.w(px(36.)).h(px(44.)))
                                 .when(!is_channel, |el| el.size(px(32.)).rounded(RADIUS_M).hover(move |style| style.bg(theme.hover_strong)))
                                 .flex_none()

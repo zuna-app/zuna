@@ -94,7 +94,9 @@ impl ServerSettings {
     pub(super) fn members(&mut self, server: &ServerState, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx);
         let needle = self.member_search.read(cx).text().trim().to_lowercase();
-        let (is_owner, may_ban) = (server.is_owner(), server.may("members.ban"));
+        let (gives_roles, may_ban) = (server.manages(), server.may("members.ban"));
+        // The roles one may give: every role but the owner's, and Admin only from the owner.
+        let givable: Vec<RoleView> = server.roles.iter().filter(|role| !role.is("owner") && (!role.is("admin") || server.is_owner())).cloned().collect();
         // Nothing can be done about an account that's gone, and someone banned is in Bans.
         let mut users: Vec<_> = server.users.values().filter(|user| !user.deleted && !user.banned).filter(|user| needle.is_empty() || user.display_name.to_lowercase().contains(&needle) || user.username.to_lowercase().contains(&needle)).cloned().collect();
         users.sort_by_cached_key(|user| user.display_name.to_lowercase());
@@ -106,12 +108,18 @@ impl ServerSettings {
             });
             // What a role may do to people reaches only those whose role is below it, as the core says.
             let mut entries = Vec::new();
-            // Only the owner makes and removes admins, and a bot is never one.
-            if is_owner && user.outranked && user.bot.is_none() {
-                let (state, id, admin) = (self.state.clone(), user.id.clone(), user.role == "admin");
-                entries.push(MenuEntry::new(if admin { t("serverSettings.members.removeAdmin") } else { t("serverSettings.members.makeAdmin") }, "crown", move |_, cx| {
-                    state.update(cx, |state, cx| state.act("setServerRole", vec![json!(id), json!(if admin { "member" } else { "admin" })], cx))
-                }));
+            // Roles are the owner's and admins' to give, and a bot holds none.
+            if gives_roles && user.outranked && user.bot.is_none() && !givable.is_empty() {
+                let current = server.role_of(&user).map(|role| role.id.clone());
+                let choices = givable
+                    .iter()
+                    .map(|role| {
+                        let (state, id, role_id) = (self.state.clone(), user.id.clone(), role.id.clone());
+                        let choice = MenuEntry::new(role.shown_name(), "check", move |_, cx| state.update(cx, |state, cx| state.act("setServerRole", vec![json!(id), json!(role_id)], cx)));
+                        if current.as_deref() == Some(role.id.as_str()) { choice } else { choice.with_dot(role.colour) }
+                    })
+                    .collect();
+                entries.push(MenuEntry::submenu(t("serverSettings.members.role"), "shield", choices));
             }
             if may_ban && user.outranked {
                 let (view, id, name) = (cx.entity().downgrade(), user.id.clone(), user.display_name.clone());
@@ -120,21 +128,7 @@ impl ServerSettings {
                 }).danger());
             }
             let can_act = !entries.is_empty();
-            let chip = |text: String| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .px(px(7.))
-                    .py(px(2.))
-                    .rounded(px(10.))
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .bg(theme.bg3)
-                    .text_color(theme.text2)
-                    .child(icon("crown", 12., theme.text2))
-                    .child(text)
-            };
+            let role = server.shown_role(&user).cloned();
             list = list.child(
                 named_div(SharedString::from(format!("server-member-{}", user.id)))
                     .w_full()
@@ -154,7 +148,7 @@ impl ServerSettings {
                     })
                     .child(avatar(AvatarProps { name: user.display_name.clone(), seed: user.id.clone(), image, size: 36., online: user.online, rounded: false, dot_border: theme.bg2 }, cx))
                     .child(div().flex_1().min_w_0().flex().flex_col().child(div().flex().items_center().gap(px(6.)).child(div().min_w_0().one_line().font_weight(FontWeight::MEDIUM).child(user.display_name.clone())).when(user.bot.is_some(), |el| el.child(bot_badge(cx)))).child(div().text_size(px(12.)).text_color(theme.text3).child(format!("@{}", user.username))))
-                    .when(user.role == "owner" || user.role == "admin", |el| el.child(chip(if user.role == "owner" { t("serverSettings.members.owner").into() } else { t("serverSettings.members.admin").into() }))),
+                    .when_some(role, |el, role| el.child(named(role_chip(&role, true, cx), &SharedString::from(format!("role-chip-{}", user.id)).into()))),
             );
         }
         vec![
@@ -309,7 +303,7 @@ impl ServerSettings {
 #[cfg(test)]
 mod tests {
     //! A server's members, reports and bans in its settings, as its owner uses them: someone
-    //! made an admin and banned after the question, found by a search; a report dismissed or
+    //! given a role and banned after the question, found by a search; a report dismissed or
     //! its person banned; and someone banned let back in.
 
     use gpui::TestAppContext;
@@ -346,16 +340,25 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_member_is_made_an_admin_found_and_banned(cx: &mut TestAppContext) {
+    fn a_member_is_given_a_role_found_and_banned(cx: &mut TestAppContext) {
         let app = open(cx, "server-members", "members", |_| {});
+        // Whoever's role isn't Member's has it beside their name.
+        assert!(app.drawn(cx, &format!("role-chip-{ME}")) && app.drawn(cx, &format!("role-chip-{CAROL}")));
+        assert!(!app.drawn(cx, &format!("role-chip-{BOB}")) && !app.drawn(cx, &format!("role-chip-{BOT}")), "nothing beside Member's, which a bot's is too");
         app.click(cx, &format!("server-member-{BOB}"));
-        assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Make admin".to_string(), "Ban from server".to_string()]);
-        choose(&app, cx, "Make admin");
-        assert_eq!(app.calls_of("setServerRole"), vec![vec![json!(BOB), json!("admin")]]);
-        // Carol is an admin already, and a bot never is one.
+        assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Role".to_string(), "Ban from server".to_string()]);
+        // Every role but the owner's, with a check by Bob's own and the others' dots.
+        choose(&app, cx, "Role");
+        let marks = cx.read(|cx| crate::ui::menu::open_marks(cx));
+        assert_eq!(marks, vec![("Admin".to_string(), None, Some(0)), ("Moderators".to_string(), None, Some(4)), ("Member".to_string(), Some("check"), None)]);
+        choose(&app, cx, "Moderators");
+        assert_eq!(app.calls_of("setServerRole"), vec![vec![json!(BOB), json!(MODS)]]);
+        // Carol is an admin, and the owner takes it from her by giving her another.
         app.click(cx, &format!("server-member-{CAROL}"));
-        choose(&app, cx, "Remove admin");
+        choose(&app, cx, "Role");
+        choose(&app, cx, "Member");
         assert_eq!(app.calls_of("setServerRole")[1], vec![json!(CAROL), json!("member")]);
+        // A bot holds no role.
         app.click(cx, &format!("server-member-{BOT}"));
         assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Ban from server".to_string()]);
         // Banned only once the question is answered.
@@ -384,7 +387,22 @@ mod tests {
         app.click(cx, &format!("server-member-{CAROL}"));
         assert!(cx.read(|cx| crate::ui::menu::open_labels(cx)).is_empty(), "nothing reaches a role that isn't below theirs");
         app.click(cx, &format!("server-member-{BOB}"));
-        assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Ban from server".to_string()], "only the owner makes admins");
+        assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Role".to_string(), "Ban from server".to_string()]);
+        choose(&app, cx, "Role");
+        assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Moderators".to_string(), "Member".to_string()], "only the owner makes admins");
+    }
+
+    #[gpui::test]
+    fn only_the_owner_and_admins_give_roles(cx: &mut TestAppContext) {
+        // Someone whose role may ban, but not manage roles.
+        let app = open(cx, "server-members-moderator", "members", |world| {
+            world.server["getSelf"]["role"] = json!(MODS);
+            world.server["getSelf"]["may"] = json!(["members.ban"]);
+        });
+        app.click(cx, &format!("server-member-{BOB}"));
+        assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Ban from server".to_string()]);
+        let sections = app.read(cx, |state| ServerSettings::sections(&state.servers[SERVER]).iter().map(|(id, _, _)| *id).collect::<Vec<_>>());
+        assert!(!sections.contains(&"roles") && sections.contains(&"members"));
     }
 
     #[gpui::test]

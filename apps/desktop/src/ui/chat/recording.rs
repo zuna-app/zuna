@@ -3,7 +3,11 @@
 use super::*;
 
 impl ChatView {
+    /// Records a voice message, which is a file, so only where this person's role may send files.
     pub(super) fn start_voice(&mut self, cx: &mut Context<Self>) {
+        if !self.may_send_files(cx) {
+            return;
+        }
         match crate::media::record::Microphone::start() {
             Ok(microphone) => {
                 self.recording = Some(Recording::Voice(microphone));
@@ -14,7 +18,11 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Records a round video message, which is a file too.
     pub(super) fn start_round(&mut self, cx: &mut Context<Self>) {
+        if !self.may_send_files(cx) {
+            return;
+        }
         let path = crate::host::cache_dir().join("media").join(format!("round-{}.mp4", now_ms() as u64));
         std::fs::create_dir_all(path.parent().unwrap()).ok();
         match crate::media::record::RoundRecorder::start(path) {

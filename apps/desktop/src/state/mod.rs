@@ -48,6 +48,8 @@ pub struct ServerState {
     pub new_devices: Vec<NewDevice>,
     /// Where the server's disk stands, which only its admins are told.
     pub storage: Option<StorageStatus>,
+    /// The server's roles in their order (`getRoles`), read again whenever the core says they changed.
+    pub roles: Vec<RoleView>,
 }
 
 impl ServerState {
@@ -79,6 +81,18 @@ impl ServerState {
     pub fn may_add(&self, user: &UserView) -> bool {
         let Some(bot) = &user.bot else { return true };
         bot.owner_id == self.self_id() || (bot.listed && (bot.add == "anyone" || (bot.add == "admins" && self.manages())))
+    }
+
+    /// Someone's role, as the server lists it (`roleOf`): Member's for a bot, which holds none, and
+    /// for a role that isn't there any more. Nothing where there are no roles, as on Telegram.
+    pub fn role_of(&self, user: &UserView) -> Option<&RoleView> {
+        let id = if user.bot.is_some() { "member" } else { user.role.as_str() };
+        self.roles.iter().find(|role| role.id == id).or_else(|| self.roles.iter().find(|role| role.id == "member"))
+    }
+
+    /// Someone's role, but Member's, which everyone without another holds, for what shows a role beside them.
+    pub fn shown_role(&self, user: &UserView) -> Option<&RoleView> {
+        self.role_of(user).filter(|role| !role.is("member"))
     }
 
     pub fn find_conversation(&self, key: &str) -> Option<&ConversationView> {
@@ -1096,7 +1110,7 @@ pub struct MediaClock;
 async fn load_server(core: &Core, entry: ServerEntry) -> ServerState {
     let id = entry.id.clone();
     let get = |method: &'static str| core.call(Some(&id), method, vec![]);
-    let (conversations, users, emotes, prefs, me, connection, info, channels, voice, calls, sounds, new_devices, storage) = futures::join!(
+    let (conversations, users, emotes, prefs, me, connection, info, channels, voice, calls, sounds, new_devices, storage, roles) = futures::join!(
         get("getConversations"),
         get("getUsers"),
         get("getEmotes"),
@@ -1110,6 +1124,7 @@ async fn load_server(core: &Core, entry: ServerEntry) -> ServerState {
         get("getSounds"),
         get("getNewDevices"),
         get("getStorage"),
+        get("getRoles"),
     );
     let mut server = ServerState {
         entry,
@@ -1134,6 +1149,7 @@ async fn load_server(core: &Core, entry: ServerEntry) -> ServerState {
         typing: HashMap::new(),
         new_devices: new_devices.map(from_value).unwrap_or_default(),
         storage: storage.ok().filter(|value| !value.is_null()).map(from_value),
+        roles: roles.map(from_value).unwrap_or_default(),
     };
     server.set_users(users.map(from_value).unwrap_or_default());
     server

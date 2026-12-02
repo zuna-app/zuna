@@ -71,7 +71,7 @@ fn mentions_people_on_telegram_by_name(cx: &mut TestAppContext) {
         ]),
     );
     let members: Vec<Value> = ["1", "2", "3", "chat:9"].iter().map(|id| json!({ "userId": id, "role": "member", "joinedAt": NOW })).collect();
-    world.telegram.insert("getConversations".into(), json!([{ "key": "group:77", "kind": "group", "groupId": "77", "title": "Hackers", "ready": true, "lastActivityAt": NOW, "ownRead": 0, "members": members }]));
+    world.telegram.insert("getConversations".into(), json!([{ "key": "group:77", "kind": "group", "groupId": "77", "title": "Hackers", "ready": true, "lastActivityAt": NOW, "ownRead": 0, "members": members, "may": IN_A_CHAT_MAY }]));
     world.telegram.insert("getChannels".into(), json!([]));
     world.telegram.insert("loadMessages".into(), json!({ "messages": [], "hasMore": false }));
     world.telegram.insert("getDraft".into(), json!(""));
@@ -131,7 +131,7 @@ fn reacts_on_telegram_only_with_what_telegram_takes(cx: &mut TestAppContext) {
     world.telegram.insert("getSelf".into(), json!({ "userId": "1", "username": "alice", "role": "member", "deviceId": "" }));
     world.telegram.insert("getUsers".into(), json!([{ "id": "2", "username": "", "displayName": "Grace Hopper", "role": "member", "trust": "unverified" }]));
     let members: Vec<Value> = ["1", "2"].iter().map(|id| json!({ "userId": id, "role": "member", "joinedAt": NOW })).collect();
-    world.telegram.insert("getConversations".into(), json!([{ "key": "group:77", "kind": "group", "groupId": "77", "title": "Hackers", "ready": true, "lastActivityAt": NOW, "ownRead": 0, "members": members }]));
+    world.telegram.insert("getConversations".into(), json!([{ "key": "group:77", "kind": "group", "groupId": "77", "title": "Hackers", "ready": true, "lastActivityAt": NOW, "ownRead": 0, "members": members, "may": IN_A_CHAT_MAY }]));
     world.telegram.insert("getChannels".into(), json!([]));
     world.telegram.insert("loadMessages".into(), json!({ "messages": [message("m1", "77", 5.0, "2", "Lunch?", json!({})), message("m2", "77", 6.0, "2", "Quiet here", json!({}))], "hasMore": false }));
     world.telegram.insert("getDraft".into(), json!(""));
@@ -459,6 +459,133 @@ fn a_channel_member_doesnt_see_lists_its_roster_alone(cx: &mut TestAppContext) {
     });
     app.run(cx);
     assert!(app.drawn(cx, "member-item-u-bob"));
+}
+
+#[gpui::test]
+fn a_channels_people_stand_under_their_roles(cx: &mut TestAppContext) {
+    let mut world = World::new("channel-roles");
+    world.server["getCalls"] = json!([]);
+    // Bob is one of the moderators, and Carol, an admin, is online too.
+    world.server["getUsers"][1]["role"] = json!(MODS);
+    world.server["getUsers"][2]["online"] = json!(true);
+    let key = format!("group:{GENERAL}");
+    let (app, chat) = open_chat(cx, &world, &key);
+    app.update(cx, |state, _| state.settings.reduce_motion = true);
+    app.settle(cx, |state| state.lists.get(GENERAL).is_some_and(|list| list.loaded));
+    app.run(cx);
+    let top = |app: &App, cx: &mut TestAppContext, id: &str| VisualTestContext::from_window(app.window.into(), cx).debug_bounds(Box::leak(id.to_string().into_boxed_str())).unwrap_or_else(|| panic!("{id} is drawn")).top();
+    // Under the owner's, Admin and Moderators, in the roles' order, each above its people.
+    let order: Vec<_> = ["member-group-role-owner", "member-item-u-alice", "member-group-role-admin", "member-item-u-carol", &format!("member-group-role-{MODS}"), "member-item-u-bob"].iter().map(|id| top(&app, cx, id)).collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    assert!(!app.drawn(cx, "member-group-online"), "nobody online holds Member's");
+    // An author's name is in their role's colour, if it has one, in a channel alone.
+    let conversation = app.read(cx, |state| state.servers[SERVER].find_conversation(&key).cloned()).expect("the channel");
+    let colours = chat.update(cx, |chat, cx| chat.chat_context(&conversation, cx)).expect("a context").role_colours;
+    assert_eq!(colours, HashMap::from([(BOB.to_string(), 4)]), "Moderators are green, and the built-in roles have no colour");
+    // Bob a member again: he's under Online.
+    app.update(cx, |state, cx| {
+        state.servers.get_mut(SERVER).unwrap().users.get_mut(BOB).unwrap().role = "member".into();
+        cx.notify();
+    });
+    assert!(app.drawn(cx, "member-group-online") && !app.drawn(cx, &format!("member-group-role-{MODS}")));
+    assert!(top(&app, cx, "member-group-online") < top(&app, cx, "member-item-u-bob"));
+}
+
+/// Sets what this person may do in the general channel, as the core would say after their role changed.
+fn may_in_general(app: &App, cx: &mut TestAppContext, may: &[&str]) {
+    let may: Vec<String> = may.iter().map(|permission| permission.to_string()).collect();
+    app.update(cx, |state, cx| {
+        let channel = state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == GENERAL).unwrap();
+        channel.conversation.as_mut().unwrap().may = may;
+        cx.notify();
+    });
+}
+
+/// Moves the pointer over something drawn, as hovering a message shows what's over it.
+fn hover(app: &App, cx: &mut TestAppContext, id: &str) {
+    let mut window = VisualTestContext::from_window(app.window.into(), cx);
+    let at = window.debug_bounds(Box::leak(id.to_string().into_boxed_str())).unwrap_or_else(|| panic!("{id} is drawn")).center();
+    window.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    app.run(cx);
+}
+
+#[gpui::test]
+fn a_channel_holds_this_person_to_their_role(cx: &mut TestAppContext) {
+    let mut world = World::new("channel-may");
+    world.server["getCalls"] = json!([]);
+    world.server.insert("loadMessages".into(), json!({ "messages": [message("c1", GENERAL, 1.0, ME, "Mine", json!({})), message("c2", GENERAL, 2.0, BOB, "Theirs", json!({}))], "hasMore": false }));
+    let (app, chat) = open_chat(cx, &world, &format!("group:{GENERAL}"));
+    app.update(cx, |state, _| state.settings.reduce_motion = true);
+    app.settle(cx, |state| state.lists.get(GENERAL).is_some_and(|list| list.loaded));
+    app.run(cx);
+    // With everything, as the owner: files, voice and video messages, reactions, editing and pins.
+    assert!(app.drawn(cx, "record-voice") && app.drawn(cx, "record-round") && !app.drawn(cx, "read-only"));
+    hover(&app, cx, "cmsg-row-c1");
+    assert!(app.drawn(cx, "react-c1") && app.drawn(cx, "quick-c1-👍") && app.drawn(cx, "edit-c1"));
+    app.click(cx, "more-c1");
+    let labels = cx.read(|cx| crate::ui::menu::open_labels(cx));
+    assert!(labels.contains(&"Edit".to_string()) && labels.contains(&"Pin".to_string()), "{labels:?}");
+    assert_eq!(cx.read(|cx| crate::ui::menu::open_reactions(cx)).len(), crate::ui::message::QUICK_REACTIONS.len());
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+
+    // A role that may write, and nothing more: no files, recordings, reactions or pins.
+    may_in_general(&app, cx, &["messages.send"]);
+    assert!(!app.drawn(cx, "record-voice") && !app.drawn(cx, "record-round"), "voice and video messages are files");
+    app.click(cx, "attach");
+    assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Location".to_string()]);
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    // Nor are files pasted or dropped taken, nor dragged over the chat asked for.
+    let file = crate::testing::data_dir().join("role-may.txt");
+    std::fs::write(&file, "words").unwrap();
+    chat.update(cx, |chat, cx| chat.add_files(vec![file.clone()], cx));
+    app.run(cx);
+    assert!(cx.read(|cx| chat.read(cx).files.is_empty()), "nothing staged");
+    hover(&app, cx, "cmsg-row-c1");
+    assert!(!app.drawn(cx, "react-c1") && !app.drawn(cx, "quick-c1-👍"), "no reactions to add");
+    assert!(app.drawn(cx, "edit-c1"), "writing is editing too");
+    app.click(cx, "more-c1");
+    let labels = cx.read(|cx| crate::ui::menu::open_labels(cx));
+    assert!(labels.contains(&"Edit".to_string()) && !labels.contains(&"Pin".to_string()), "{labels:?}");
+    assert!(cx.read(|cx| crate::ui::menu::open_reactions(cx)).is_empty(), "no quick reactions over the menu");
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    // Pinning, by itself.
+    may_in_general(&app, cx, &["messages.send", "messages.pin"]);
+    hover(&app, cx, "cmsg-row-c2");
+    app.click(cx, "more-c2");
+    assert!(cx.read(|cx| crate::ui::menu::open_labels(cx)).contains(&"Pin".to_string()));
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+
+    // A role that may not write: a line where the message box was, and no editing.
+    may_in_general(&app, cx, &["messages.react"]);
+    assert!(app.drawn(cx, "read-only") && !app.drawn(cx, "attach") && !app.drawn(cx, "emoji"));
+    hover(&app, cx, "cmsg-row-c1");
+    assert!(!app.drawn(cx, "edit-c1") && app.drawn(cx, "react-c1"));
+    app.click(cx, "more-c1");
+    assert!(!cx.read(|cx| crate::ui::menu::open_labels(cx)).contains(&"Edit".to_string()));
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+}
+
+#[gpui::test]
+fn a_direct_message_keeps_everything(cx: &mut TestAppContext) {
+    let mut world = World::new("dm-may");
+    world.server["getCalls"] = json!([]);
+    let (app, _) = open_chat(cx, &world, &format!("user:{BOB}"));
+    app.settle(cx, |state| state.lists.get(DM).is_some_and(|list| list.loaded));
+    app.run(cx);
+    assert!(app.drawn(cx, "record-voice") && !app.drawn(cx, "read-only"));
+    app.click(cx, "attach");
+    assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Photo or file".to_string(), "Location".to_string()]);
+    app.update(cx, |_, cx| crate::ui::menu::close_menu(cx));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    hover(&app, cx, "msg-row-m03");
+    assert!(app.drawn(cx, "react-m03"));
+    app.click(cx, "more-m03");
+    assert!(cx.read(|cx| crate::ui::menu::open_labels(cx)).contains(&"Pin".to_string()));
+    assert!(!cx.read(|cx| crate::ui::menu::open_reactions(cx)).is_empty());
 }
 
 #[gpui::test]

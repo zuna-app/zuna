@@ -112,6 +112,10 @@ impl SidePanel {
             if !peer.deleted && !peer.username.is_empty() {
                 card = card.child(div().text_color(theme.text2).child(format!("@{}", peer.username)));
             }
+            // Their role, but Member's, which everyone without another holds.
+            if let Some(role) = server.shown_role(peer).filter(|_| !peer.deleted) {
+                card = card.child(named(div().my(px(3.)), &"profile-role".into()).child(role_chip(role, false, cx)));
+            }
             if let (Some(bot), false) = (&peer.bot, peer.deleted) {
                 // Nobody is using a bot, so it's never online and was never last seen. Whose it is
                 // and what it reads stand there instead.

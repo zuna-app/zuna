@@ -7,6 +7,7 @@ use gpui::TestAppContext;
 use serde_json::{Value, json};
 
 use super::TELEGRAM;
+use crate::testing::fixtures::IN_A_CHAT_MAY;
 use crate::testing::{App, World};
 use crate::voice::{Voice, VoiceStatus};
 
@@ -30,7 +31,7 @@ fn world() -> World {
         { "id": GRACE, "username": "grace", "displayName": "Grace Hopper", "role": "member" },
     ]));
     world.telegram.insert("loadMessages".into(), json!({ "messages": [], "hasMore": false }));
-    world.telegram.insert("getConversations".into(), json!([{ "key": format!("user:{GRACE}"), "kind": "dm", "groupId": GRACE, "peerId": GRACE, "title": "Grace Hopper", "ready": true, "lastActivityAt": 0, "members": [] }]));
+    world.telegram.insert("getConversations".into(), json!([{ "key": format!("user:{GRACE}"), "kind": "dm", "groupId": GRACE, "peerId": GRACE, "title": "Grace Hopper", "ready": true, "lastActivityAt": 0, "members": [], "may": IN_A_CHAT_MAY }]));
     world
 }
 

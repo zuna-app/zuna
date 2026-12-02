@@ -287,9 +287,11 @@ impl AppState {
                     self.pictures.remove(&icon);
                 }
             }
-            // What this person may do comes with who they are (`getSelf`), and whose role is below
-            // theirs with the users, which the core says changed too.
+            // The roles themselves, their names, colours, order and permissions; what this person
+            // may do comes with who they are (`getSelf`), and whose role is below theirs with the
+            // users, which the core says changed too.
             "roles" => {
+                self.refresh_field(&server_id, "getRoles", cx, |server, value| server.roles = from_value(value));
                 self.refresh_users(&server_id, cx);
                 changed = false;
             }

@@ -249,14 +249,14 @@ fn what_plugins_put_in_the_app_is_drawn_where_they_put_it(cx: &mut TestAppContex
 /// A world with a linked Telegram account, its one chat open.
 fn telegram_world() -> World {
     use crate::telegram::SERVER_ID as TELEGRAM;
-    use crate::testing::fixtures::{NOW, message};
+    use crate::testing::fixtures::{IN_A_CHAT_MAY, NOW, message};
     let mut world = World::new("plugins-telegram");
     world.client["listServers"].as_array_mut().unwrap().push(json!({ "id": TELEGRAM, "kind": "telegram", "name": "Telegram", "username": "alice", "userId": "1" }));
     world.telegram = world.server.clone();
     world.telegram.insert("getSelf".into(), json!({ "userId": "1", "username": "alice", "role": "member", "deviceId": "" }));
     world.telegram.insert("getUsers".into(), json!([{ "id": "2", "username": "", "displayName": "Grace Hopper", "role": "member", "trust": "unverified" }]));
     let members: Vec<serde_json::Value> = ["1", "2"].iter().map(|id| json!({ "userId": id, "role": "member", "joinedAt": NOW })).collect();
-    world.telegram.insert("getConversations".into(), json!([{ "key": "group:77", "kind": "group", "groupId": "77", "title": "Hackers", "ready": true, "lastActivityAt": NOW, "ownRead": 0, "members": members }]));
+    world.telegram.insert("getConversations".into(), json!([{ "key": "group:77", "kind": "group", "groupId": "77", "title": "Hackers", "ready": true, "lastActivityAt": NOW, "ownRead": 0, "members": members, "may": IN_A_CHAT_MAY }]));
     world.telegram.insert("getChannels".into(), json!([]));
     world.telegram.insert("loadMessages".into(), json!({ "messages": [message("m1", "77", 5.0, "2", "Lunch?", json!({}))], "hasMore": false }));
     world.telegram.insert("getDraft".into(), json!(""));

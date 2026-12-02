@@ -5,6 +5,7 @@ mod general;
 mod members;
 mod account;
 mod bots;
+mod roles;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div, img, prelude::*, px};
 use serde_json::json;
@@ -16,7 +17,7 @@ use super::menu::{MenuEntry, open_menu};
 use super::text_input::{InputEvent, TabScope, TextInput};
 use crate::format::format_full;
 use crate::i18n::t;
-use crate::models::{BanView, ReportView, from_value, report_reason_label};
+use crate::models::{BanView, ReportView, RoleView, from_value, report_reason_label};
 use crate::state::{AppState, ServerState, ToastKind};
 use crate::theme::{FONT_MONO, RADIUS_M, RADIUS_XL};
 
@@ -38,6 +39,7 @@ pub struct ServerSettings {
     soundboard: Option<Entity<super::server_voice::ServerSoundboard>>,
     screen_rules: Option<Entity<super::server_voice::ServerScreenRules>>,
     bots: Option<Entity<bots::ServerBots>>,
+    roles: Option<Entity<roles::ServerRoles>>,
     /// Who was reported, read each time Reports is opened, or nothing while it's read.
     reports: Option<Vec<ReportView>>,
     /// Who is banned, read each time Bans is opened and whenever who is changes, or nothing while it's read.
@@ -104,6 +106,7 @@ impl ServerSettings {
             soundboard: None,
             screen_rules: None,
             bots: None,
+            roles: None,
             reports: None,
             bans: None,
             banned_seen: Vec::new(),
@@ -124,9 +127,12 @@ impl ServerSettings {
         self.state.update(cx, |state, cx| state.set_overlay(None, cx));
     }
 
-    /// Escape says no to a ban, or to deleting a bot or the account, being asked about, and otherwise closes the settings.
+    /// Escape says no to a ban, or to deleting a bot, a role or the account, being asked about, and otherwise closes the settings.
     fn escape(&mut self, cx: &mut Context<Self>) {
         if self.bots.as_ref().is_some_and(|bots| bots.update(cx, |bots, cx| bots.cancel_delete(cx))) {
+            return;
+        }
+        if self.roles.as_ref().is_some_and(|roles| roles.update(cx, |roles, cx| roles.cancel_delete(cx))) {
             return;
         }
         if self.banning.is_some() || self.deleting {
@@ -200,6 +206,10 @@ impl ServerSettings {
         if server.may("invites.create") || server.may("invites.manage") || server.may("server.manage") {
             sections.push(("invites", t("serverSettings.sections.invites"), "link"));
         }
+        // Roles are the owner's and admins' alone to manage.
+        if server.manages() {
+            sections.push(("roles", t("serverSettings.sections.roles"), "shield"));
+        }
         if server.may("members.ban") || server.manages() {
             sections.push(("members", t("serverSettings.sections.members"), "users"));
         }
@@ -241,6 +251,11 @@ impl ServerSettings {
     pub fn soundboard(&self) -> Option<Entity<super::server_voice::ServerSoundboard>> {
         self.soundboard.clone()
     }
+
+    /// The roles' page, once it's been opened.
+    pub fn roles(&self) -> Option<Entity<roles::ServerRoles>> {
+        self.roles.clone()
+    }
 }
 
 impl Render for ServerSettings {
@@ -277,6 +292,21 @@ impl Render for ServerSettings {
                     None => {
                         let page = cx.new(|cx| super::server_voice::ServerScreenRules::new(state, window, cx));
                         self.screen_rules = Some(page.clone());
+                        page
+                    }
+                };
+                vec![page.into_any_element()]
+            }
+            "roles" if shows("roles") => {
+                let state = self.state.clone();
+                let page = match &self.roles {
+                    Some(page) => page.clone(),
+                    None => {
+                        let page = cx.new(|cx| roles::ServerRoles::new(state, cx));
+                        // Its question before a role is deleted is drawn here, over everything.
+                        self._subscriptions.push(cx.observe(&page, |_, _, cx| cx.notify()));
+                        self._subscriptions.push(cx.subscribe(&page, |view, _, _: &roles::Escaped, cx| view.escape(cx)));
+                        self.roles = Some(page.clone());
                         page
                     }
                 };
@@ -338,12 +368,22 @@ impl Render for ServerSettings {
                             view.bans = None;
                             view.load_bans(cx);
                         }
+                        // Roles open on their list, as they do each time on the web.
+                        if id == "roles" {
+                            if let Some(roles) = &view.roles {
+                                roles.update(cx, |roles, cx| roles.back(cx));
+                            }
+                        }
                         cx.notify();
                     }))
                     .child(icon(icon_name, 17., color))
                     .child(label.to_string())
             }));
-        let confirm = self.ban_confirm(cx).or_else(|| self.delete_confirm(&server.entry.name, cx)).or_else(|| self.bots.clone().and_then(|bots| bots.update(cx, |bots, cx| bots.delete_confirm(cx))));
+        let confirm = self
+            .ban_confirm(cx)
+            .or_else(|| self.delete_confirm(&server.entry.name, cx))
+            .or_else(|| self.bots.clone().and_then(|bots| bots.update(cx, |bots, cx| bots.delete_confirm(cx))))
+            .or_else(|| self.roles.clone().and_then(|roles| roles.update(cx, |roles, cx| roles.delete_confirm(cx))));
         div()
             .id("server-settings-layer")
             .relative()

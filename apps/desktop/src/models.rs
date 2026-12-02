@@ -491,9 +491,8 @@ pub struct ChannelOverride {
     pub refused: Vec<String>,
 }
 
-/// One of a server's roles, as anyone on it sees it (`RoleView` in types.ts), which `getRoles` lists.
-/// Nothing shows roles yet, but what a role may do decides through `may` already.
-#[allow(dead_code)]
+/// One of a server's roles, as anyone on it sees it (`RoleView` in types.ts), which `getRoles` lists
+/// in their order: the owner's, Admin, the server's own as its admins put them, then Member.
 #[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq)]
 #[serde(default)]
 pub struct RoleView {
@@ -506,10 +505,24 @@ pub struct RoleView {
     /// One of the fixed palette's colours, by number, or 0 for none.
     pub colour: u32,
     /// Its place, 0 the highest.
+    #[allow(dead_code)]
     pub position: u32,
     pub permissions: Vec<String>,
     /// The name and colour couldn't be read or checked, so they aren't shown.
+    #[allow(dead_code)]
     pub unreadable: bool,
+}
+
+impl RoleView {
+    /// Whether it's this built-in role: "owner", "admin" or "member".
+    pub fn is(&self, builtin: &str) -> bool {
+        self.builtin.as_deref() == Some(builtin)
+    }
+
+    /// What it's called, or that it's unnamed when what the server gave couldn't be read or checked (`roleName`).
+    pub fn shown_name(&self) -> String {
+        if self.name.is_empty() { crate::i18n::t("serverSettings.roles.unreadable").to_string() } else { self.name.clone() }
+    }
 }
 
 /// The YouTube video a voice channel or a call watches together, as this device holds it (`WatchView`).

@@ -437,6 +437,10 @@ impl ChatView {
 
     /// Adds files to go with the next message, up to ten, read for their chips away from the window.
     pub(super) fn add_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // Pasted, dropped or picked, files go only where this person's role may send them.
+        if !self.may_send_files(cx) {
+            return;
+        }
         let room = MAX_FILES.saturating_sub(self.files.len());
         let paths: Vec<PathBuf> = paths.into_iter().filter(|path| path.is_file()).take(room).collect();
         if paths.is_empty() {
@@ -633,21 +637,25 @@ impl ChatView {
         self.composer.focus_handle(cx).focus(window, cx);
     }
 
-    /// What the attach button offers: a photo or file, or where this device is.
+    /// What the attach button offers: a photo or file, where this person's role may send files,
+    /// or where this device is.
     pub(super) fn attach_menu(&mut self, position: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         let Some(conversation) = self.conversation(cx) else { return };
         let view = cx.entity().downgrade();
         let state = self.state.clone();
         let key = conversation.key.clone();
-        let entries = vec![
-            crate::ui::menu::MenuEntry::new(t("composer.attach.photoOrFile"), "file", move |window, cx| {
+        let mut entries = Vec::new();
+        if conversation.may("messages.files") {
+            entries.push(crate::ui::menu::MenuEntry::new(t("composer.attach.photoOrFile"), "file", move |window, cx| {
                 view.update(cx, |view, cx| view.attach(window, cx)).ok();
-            }),
-            crate::ui::menu::MenuEntry::new(t("composer.attach.location"), "map-pin", move |_, cx| {
-                state.update(cx, |state, cx| state.set_overlay(Some(crate::state::Overlay::ShareLocation { conversation_key: key.clone() }), cx))
-            }),
-        ];
-        crate::ui::menu::open_menu(gpui::point(position.x - px(10.), position.y - px(96.)), entries, false, cx);
+            }));
+        }
+        entries.push(crate::ui::menu::MenuEntry::new(t("composer.attach.location"), "map-pin", move |_, cx| {
+            state.update(cx, |state, cx| state.set_overlay(Some(crate::state::Overlay::ShareLocation { conversation_key: key.clone() }), cx))
+        }));
+        // Above the button, by as many entries as it has.
+        let above = px(26. + 35. * entries.len() as f32);
+        crate::ui::menu::open_menu(gpui::point(position.x - px(10.), position.y - above), entries, false, cx);
     }
 
     /// Picks files to go with the next message, as the web's attach button does.

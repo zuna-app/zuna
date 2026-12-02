@@ -14,6 +14,8 @@ pub const GROUP: &str = "g-lab";
 pub const BOT_DM: &str = "g-dm-helper";
 pub const GENERAL: &str = "c-general";
 pub const LOUNGE: &str = "c-lounge";
+/// One of the server's own roles, which nobody holds until a test gives it.
+pub const MODS: &str = "r-mods";
 pub const NOW: f64 = 1_800_000_000_000.0;
 /// A backup opened here, read-only (docs/BACKUPS_PLAN.md).
 pub const ARCHIVE: &str = "archive-0123456789abcdef0123456789abcdef";
@@ -35,6 +37,26 @@ pub const IN_CHANNEL_MAY: [&str; 6] = ["messages.send", "messages.files", "messa
 pub const IN_A_CHAT_MAY: [&str; 4] = ["messages.send", "messages.files", "messages.react", "messages.pin"];
 /// What a group's admins may do there (`GROUP_ADMIN`).
 pub const GROUP_ADMIN_MAY: [&str; 9] = ["messages.send", "messages.files", "messages.react", "messages.pin", "messages.moderate", "slow.exempt", "group.add", "group.details", "group.manage"];
+
+/// Every permission a role can hold (`PERMISSIONS` in the core), which the owner's and Admin hold.
+pub const PERMISSIONS: [&str; 24] = [
+    "server.manage", "channels.manage", "sounds.manage", "emotes.manage", "invites.create", "invites.manage", "members.ban", "reports.view", "groups.create", "bots.create",
+    "channel.view", "messages.send", "messages.files", "messages.react", "messages.pin", "messages.moderate", "slow.exempt",
+    "voice.join", "voice.speak", "voice.camera", "voice.screen", "voice.sounds", "voice.watch", "voice.moderate",
+];
+
+/// The server's roles in their order, as `getRoles` gives them: the built-in ones, named in the
+/// person's language, and Moderators, of the server's own, in green, which may also moderate messages.
+pub fn roles() -> Value {
+    let member: Vec<&str> = MEMBER_MAY.iter().chain(MEMBER_CHANNEL_MAY.iter()).copied().collect();
+    let moderators: Vec<&str> = member.iter().copied().chain(["messages.moderate"]).collect();
+    json!([
+        { "id": "owner", "builtin": "owner", "name": "Owner", "colour": 0, "position": 0, "permissions": PERMISSIONS, "unreadable": false },
+        { "id": "admin", "builtin": "admin", "name": "Admin", "colour": 0, "position": 1, "permissions": PERMISSIONS, "unreadable": false },
+        { "id": MODS, "builtin": null, "name": "Moderators", "colour": 4, "position": 2, "permissions": moderators, "unreadable": false },
+        { "id": "member", "builtin": "member", "name": "Member", "colour": 0, "position": 3, "permissions": member, "unreadable": false },
+    ])
+}
 
 /// A picture small enough to be a thumbnail, as a data address.
 const THUMB: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -156,6 +178,7 @@ impl World {
         server.insert("getSounds".into(), json!([{ "id": "s1", "name": "Boom", "emoji": "💥", "durationMs": 1200 }]));
         server.insert("getNewDevices".into(), json!([]));
         server.insert("getStorage".into(), Value::Null);
+        server.insert("getRoles".into(), roles());
         server.insert("loadMessages".into(), json!({ "messages": messages(DM), "hasMore": false }));
         server.insert("loadPins".into(), json!([message("m13", DM, 13.0, ME, "Pinned", json!({ "pinnedAt": NOW }))]));
         server.insert("loadMedia".into(), json!({ "messages": [messages(DM)[3].clone(), messages(DM)[4].clone()], "hasMore": false }));
@@ -218,7 +241,8 @@ impl World {
         self.archive.insert("getStorage".into(), Value::Null);
         self.archive.insert("getPreferences".into(), json!({ "pinned": [], "hidden": [], "muted": [], "sendReadReceipts": false }));
         self.archive.insert("getEmotes".into(), json!({ "set_id": "", "set_name": "", "emotes": [] }));
-        for method in ["getVoiceMembers", "getCalls", "getSounds", "getNewDevices", "unreadMentions"] {
+        // Nor are there roles, which come from the server.
+        for method in ["getVoiceMembers", "getCalls", "getSounds", "getNewDevices", "unreadMentions", "getRoles"] {
             self.archive.insert(method.into(), json!([]));
         }
         self

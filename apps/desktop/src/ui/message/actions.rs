@@ -102,11 +102,12 @@ pub(in crate::ui) fn menu_entries(message: &MessageView, own: bool, can_act: boo
             state.update(cx, |state, cx| state.toast(t("common.copied"), ToastKind::Info, cx));
         }));
     }
-    if can_act && own && !message.text.is_empty() && message.forwarded.is_none() {
+    // Editing is writing, which this person's role may not do in every channel.
+    if can_act && context.may_write && own && !message.text.is_empty() && message.forwarded.is_none() {
         let (state, list_id, message) = (state.clone(), list_id.clone(), message.clone());
         entries.push(MenuEntry::new(t("common.edit"), "pencil", move |_, cx| state.update(cx, |state, cx| state.set_editing(&list_id, Some(message.clone()), cx))));
     }
-    if can_act {
+    if can_act && context.may_pin {
         let pinned = message.pinned_at.is_some();
         let (state, group, id) = (state.clone(), group.clone(), id.clone());
         entries.push(MenuEntry::new(if pinned { t("message.action.unpin") } else { t("message.action.pin") }, if pinned { "pin-off" } else { "pin" }, move |_, cx| {
