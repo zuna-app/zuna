@@ -470,9 +470,16 @@ func TestMessageLifecycle(t *testing.T) {
 
 	var pinned store.PinChange
 	h.sealedMust("PUT", path+"/"+id+"/pin", bob.sealedAs(group.ID, 1, nil), map[string]any{"pin": []byte("signed")}, &pinned)
-	if pinned.PinnedAt == nil || string(pinned.Pin) != "signed" {
+	if pinned.PinnedAt == nil || string(pinned.Pin) != "signed" || pinned.PinAt == nil || *pinned.PinAt != *pinned.PinnedAt {
 		t.Fatalf("pin: %+v", pinned)
 	}
+	// An unpin is stamped too, which whoever made it is judged by.
+	var unpinned store.PinChange
+	h.sealedMust("DELETE", path+"/"+id+"/pin", bob.sealedAs(group.ID, 1, nil), map[string]any{"pin": []byte("unsigned")}, &unpinned)
+	if unpinned.PinnedAt != nil || unpinned.PinAt == nil || *unpinned.PinAt < *pinned.PinAt {
+		t.Fatalf("unpin: %+v", unpinned)
+	}
+	h.sealedMust("PUT", path+"/"+id+"/pin", bob.sealedAs(group.ID, 1, nil), map[string]any{"pin": []byte("signed")}, &pinned)
 	var pins struct {
 		Messages []store.Message `json:"messages"`
 	}

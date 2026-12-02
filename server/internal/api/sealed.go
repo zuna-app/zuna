@@ -368,6 +368,7 @@ func (s *Server) handleSealedPin(pinned bool) sealedHandler {
 			UpdatedSeq: message.UpdatedSeq,
 			PinnedAt:   message.PinnedAt,
 			Pin:        message.Pin,
+			PinAt:      message.PinAt,
 		})
 	}
 }

@@ -743,4 +743,7 @@ DELETE FROM settings WHERE key IN ('allow_member_invites', 'allow_member_bots');
 UPDATE settings SET value = REPLACE(REPLACE(REPLACE(value, '"who":"everyone"', '"on":true'), '"who":"admins"', '"on":true'), '"who":"nobody"', '"on":false')
 	WHERE key = 'screen_share';
 ALTER TABLE channels DROP COLUMN admin_only;
+`, `
+ALTER TABLE messages ADD COLUMN pin_at BIGINT;
+UPDATE messages SET pin_at = pinned_at WHERE pinned_at IS NOT NULL;
 `}

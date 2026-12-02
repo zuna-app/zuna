@@ -34,6 +34,8 @@ type Message struct {
 	Deletion []byte `json:"deletion,omitempty"`
 	// What the device that last pinned or unpinned it signed.
 	Pin []byte `json:"pin,omitempty"`
+	// When it was last pinned or unpinned, which the apps judge whoever did it by.
+	PinAt *int64 `json:"pin_at,omitempty"`
 	// When it disappears, as its sender's app asked, if it does.
 	ExpiresAt *int64     `json:"expires_at,omitempty"`
 	Reactions []Reaction `json:"reactions"`
@@ -69,6 +71,7 @@ type PinChange struct {
 	UpdatedSeq int64  `json:"updated_seq"`
 	PinnedAt   *int64 `json:"pinned_at"`
 	Pin        []byte `json:"pin,omitempty"`
+	PinAt      *int64 `json:"pin_at,omitempty"`
 }
 
 // FileShare is a file a message carries, with the secret its uploader made it with,
@@ -82,15 +85,16 @@ type FileShare struct {
 const ShareSecretLen = 32
 
 const messageColumns = `group_id, id, seq, updated_seq, epoch, envelope, item_key,
-	created_at, edited_at, deleted_at, pinned_at, deletion, pin, expires_at`
+	created_at, edited_at, deleted_at, pinned_at, deletion, pin, expires_at, pin_at`
 
 func scanMessage(row interface{ Scan(...any) error }) (*Message, error) {
 	var m Message
-	var edited, deleted, pinned, expires sql.NullInt64
+	var edited, deleted, pinned, expires, pinAt sql.NullInt64
 	if err := row.Scan(&m.GroupID, &m.ID, &m.Seq, &m.UpdatedSeq, &m.Epoch, &m.Envelope, &m.ItemKey,
-		&m.CreatedAt, &edited, &deleted, &pinned, &m.Deletion, &m.Pin, &expires); err != nil {
+		&m.CreatedAt, &edited, &deleted, &pinned, &m.Deletion, &m.Pin, &expires, &pinAt); err != nil {
 		return nil, err
 	}
+	m.PinAt = nullableInt(pinAt)
 	m.ExpiresAt = nullableInt(expires)
 	m.EditedAt = nullableInt(edited)
 	m.DeletedAt = nullableInt(deleted)
@@ -352,7 +356,7 @@ func (d *DB) DeleteMessage(ctx context.Context, groupID, id string, deletion Del
 		if _, err := tx.ExecContext(ctx, `DELETE FROM file_refs WHERE group_id = ? AND message_id = ?`, groupID, id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE messages SET envelope = NULL, deleted_at = ?, pinned_at = NULL, pin = NULL, updated_seq = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET envelope = NULL, deleted_at = ?, pinned_at = NULL, pin = NULL, pin_at = NULL, updated_seq = ?,
 			deletion = ? WHERE group_id = ? AND id = ?`, Now(), seq, deletion.Proof, groupID, id); err != nil {
 			return err
 		}
@@ -590,10 +594,12 @@ func (d *DB) SetPinned(ctx context.Context, groupID, messageID string, pinned bo
 		if err != nil {
 			return err
 		}
+		// Each change is stamped, an unpin too, so that whoever made it is judged by the rules of its time.
+		now := Now()
 		if pinned {
-			_, err = tx.ExecContext(ctx, `UPDATE messages SET pinned_at = ?, pin = ?, updated_seq = ? WHERE group_id = ? AND id = ?`, Now(), pin.Proof, seq, groupID, messageID)
+			_, err = tx.ExecContext(ctx, `UPDATE messages SET pinned_at = ?, pin = ?, pin_at = ?, updated_seq = ? WHERE group_id = ? AND id = ?`, now, pin.Proof, now, seq, groupID, messageID)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE messages SET pinned_at = NULL, pin = ?, updated_seq = ? WHERE group_id = ? AND id = ?`, pin.Proof, seq, groupID, messageID)
+			_, err = tx.ExecContext(ctx, `UPDATE messages SET pinned_at = NULL, pin = ?, pin_at = ?, updated_seq = ? WHERE group_id = ? AND id = ?`, pin.Proof, now, seq, groupID, messageID)
 		}
 		return err
 	})

@@ -335,6 +335,14 @@ func (s *Server) tellRules() {
 	s.hub.ToAll(Event{Type: "rules", Data: map[string]int64{"seq": head}})
 }
 
+// sayRulesHead says, on an answer that carries messages, how far the rules log had come once
+// they were read, so that an app judges them by no less of it: it reads the rest first.
+func (s *Server) sayRulesHead(w http.ResponseWriter, r *http.Request) {
+	if head, err := s.db.RulesHead(r.Context()); err == nil {
+		w.Header().Set("X-Zuna-Rules", strconv.FormatInt(head, 10))
+	}
+}
+
 // handleRules is the rules log after a place, but what's about channels someone doesn't see.
 // Someone who comes to see one asks for its part of it (handleChannelRules).
 func (s *Server) handleRules(w http.ResponseWriter, r *http.Request, sess *store.Session) {

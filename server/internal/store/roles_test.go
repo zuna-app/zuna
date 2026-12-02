@@ -51,7 +51,7 @@ func TestAServerFromBeforeRolesKeepsWhatEveryoneCouldDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := len(migrations) - 1
+	before := slices.IndexFunc(migrations, func(m string) bool { return strings.Contains(m, "CREATE TABLE roles") })
 	user := func(id, role string) string {
 		return `INSERT INTO users(id, username, username_key, role, kdf_salt, kdf_memory, kdf_iterations, kdf_parallelism, auth_hash, auth_salt,
 			recovery_hash, recovery_salt, identity_key, hpke_key, hpke_key_sig, vault_core, created_at, updated_at)

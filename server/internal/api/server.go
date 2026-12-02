@@ -629,6 +629,7 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 		headers.Set("Access-Control-Allow-Origin", "*")
 		headers.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		headers.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Zuna-Proof, X-Zuna-Time, X-Zuna-Seal, X-Zuna-Epoch, X-Zuna-Token, X-Zuna-Item")
+		headers.Set("Access-Control-Expose-Headers", "X-Zuna-Rules")
 		headers.Set("Access-Control-Max-Age", "86400")
 		headers.Set("X-Content-Type-Options", "nosniff")
 		headers.Set("Referrer-Policy", "no-referrer")

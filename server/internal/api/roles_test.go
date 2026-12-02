@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"zuna/server/internal/store"
@@ -298,5 +299,30 @@ func TestABotHasNoRole(t *testing.T) {
 	}
 	if given, err := h.db.BotChannels(t.Context(), bot.userID); err != nil || len(given) != 0 {
 		t.Fatalf("a bot still has %v, %v", given, err)
+	}
+}
+
+// An answer that carries messages says how far the rules log had come, so that an app reads that far
+// before it judges them.
+func TestAnswersWithMessagesSayHowFarTheRulesLogHasCome(t *testing.T) {
+	h := newHarness(t)
+	owner := h.owner()
+	channel := owner.createChannel("text", 0)
+	owner.newRole("channel.view")
+	head, err := h.db.RulesHead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/messages", "/changes?after=0", "/pins"} {
+		req, _ := http.NewRequest("GET", h.url+"/api/groups/"+channel.ID+path, nil)
+		req.Header.Set("Authorization", "Bearer "+owner.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || res.Header.Get("X-Zuna-Rules") != strconv.FormatInt(head, 10) || !strings.Contains(res.Header.Get("Access-Control-Expose-Headers"), "X-Zuna-Rules") {
+			t.Fatalf("%s: %d, rules %q of %d", path, res.StatusCode, res.Header.Get("X-Zuna-Rules"), head)
+		}
 	}
 }

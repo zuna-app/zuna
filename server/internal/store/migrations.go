@@ -680,4 +680,9 @@ DELETE FROM settings WHERE key IN ('allow_member_invites', 'allow_member_bots');
 UPDATE settings SET value = REPLACE(REPLACE(REPLACE(value, '"who":"everyone"', '"on":true'), '"who":"admins"', '"on":true'), '"who":"nobody"', '"on":false')
 	WHERE key = 'screen_share';
 ALTER TABLE channels DROP COLUMN admin_only;
+`, `
+-- When a message was last pinned or unpinned, which the apps judge whoever did it by
+-- (docs/PERMISSIONS_PLAN.md, "The rules, as they were"). A pin from before has its pin's time.
+ALTER TABLE messages ADD COLUMN pin_at INTEGER;
+UPDATE messages SET pin_at = pinned_at WHERE pinned_at IS NOT NULL;
 `}

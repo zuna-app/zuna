@@ -434,6 +434,7 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request, _ *store.
 		writeFailure(w, err)
 		return
 	}
+	s.sayRulesHead(w, r)
 	writeJSON(w, http.StatusOK, changes)
 }
 
@@ -494,11 +495,13 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request, _ *store
 		writeFailure(w, err)
 		return
 	}
+	s.sayRulesHead(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"messages": messages})
 }
 
 func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request, _ *store.Session, member *store.GroupMember) {
 	if message := s.visibleMessage(w, r, member); message != nil {
+		s.sayRulesHead(w, r)
 		writeJSON(w, http.StatusOK, message)
 	}
 }
@@ -637,5 +640,6 @@ func (s *Server) handlePins(w http.ResponseWriter, r *http.Request, _ *store.Ses
 		writeFailure(w, err)
 		return
 	}
+	s.sayRulesHead(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"messages": pins})
 }
