@@ -22,7 +22,7 @@ use super::motion::{Enter, Motion};
 use super::scrollbar::{RevealsFocus, Scrolls, gutter, scroll_handle, scrollbar};
 use super::onboarding::Onboarding;
 use super::text_input::{InputEvent, TabScope, TextInput};
-use crate::models::{SafetyCheck, from_value};
+use crate::models::{ChannelOverride, SafetyCheck, from_value};
 use crate::state::{AppState, Overlay, ToastKind};
 use crate::i18n::t;
 use crate::theme::{self, RADIUS_L, RADIUS_M, RADIUS_XL};
@@ -156,7 +156,11 @@ struct ChannelForm {
     screen_limit: f64,
     sounds: bool,
     watch: bool,
-    admin_only: bool,
+    /// What the channel says of each role, by role: what it allows and refuses beyond the role's
+    /// own permissions, set by the owner and admins alone.
+    overrides: std::collections::HashMap<String, ChannelOverride>,
+    /// The role whose permissions here are shown: Member's first.
+    permission_role: String,
     slow_on: bool,
     slow_mode: f64,
 }
@@ -279,7 +283,8 @@ impl Dialog {
                 screen_limit: channel.as_ref().map(|c| c.screen_limit).unwrap_or(0.),
                 sounds: channel.as_ref().map(|c| c.sounds).unwrap_or(true),
                 watch: channel.as_ref().map(|c| c.watch).unwrap_or(true),
-                admin_only: channel.as_ref().is_some_and(|c| c.admin_only),
+                overrides: channel.as_ref().map(|c| c.permissions.clone()).unwrap_or_default(),
+                permission_role: "member".into(),
                 slow_on: channel.as_ref().is_some_and(|c| c.slow_mode > 0.),
                 slow_mode: channel.as_ref().map(|c| c.slow_mode).filter(|value| *value > 0.).unwrap_or(30.),
             });

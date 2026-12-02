@@ -79,8 +79,8 @@ pub struct ChatContext {
     pub channel_description: String,
     /// A voice channel's chat, beside its stage, which a speaker stands for in place of the #.
     pub voice_channel: bool,
-    /// A channel Member doesn't see, which its welcome says only some can read.
-    pub admin_only: bool,
+    /// A channel Member doesn't see, which its welcome says only some roles can read.
+    pub restricted: bool,
     pub channel_id: Option<String>,
     /// Whether this person's role may edit channels ("channels.manage"), which a channel's welcome offers.
     pub may_edit_channel: bool,

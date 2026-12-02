@@ -1,8 +1,184 @@
-//! Making a channel, or changing one.
+//! Making a channel, or changing one, with what it says of each role for the owner and admins.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::*;
+use crate::i18n::mark;
+use crate::models::{ChannelView, RoleView};
+use crate::state::ServerState;
+
+/// What a channel can change for a role, in the order its editor shows them (`CHANNEL_PERMISSIONS`
+/// in ChannelPermissions.tsx), with the keys of what each is called and lets someone do there.
+const CHANNEL_PERMISSIONS: [(&str, &str, &str); 14] = [
+    ("channel.view", mark("roles.permissions.channelView"), mark("roles.permissions.channelViewHint")),
+    ("messages.send", mark("roles.permissions.messagesSend"), mark("roles.permissions.messagesSendHint")),
+    ("messages.files", mark("roles.permissions.messagesFiles"), mark("roles.permissions.messagesFilesHint")),
+    ("messages.react", mark("roles.permissions.messagesReact"), mark("roles.permissions.messagesReactHint")),
+    ("messages.pin", mark("roles.permissions.messagesPin"), mark("roles.permissions.messagesPinHint")),
+    ("messages.moderate", mark("roles.permissions.messagesModerate"), mark("roles.permissions.messagesModerateHint")),
+    ("slow.exempt", mark("roles.permissions.slowExempt"), mark("roles.permissions.slowExemptHint")),
+    ("voice.join", mark("roles.permissions.voiceJoin"), mark("roles.permissions.voiceJoinHint")),
+    ("voice.speak", mark("roles.permissions.voiceSpeak"), mark("roles.permissions.voiceSpeakHint")),
+    ("voice.camera", mark("roles.permissions.voiceCamera"), mark("roles.permissions.voiceCameraHint")),
+    ("voice.screen", mark("roles.permissions.voiceScreen"), mark("roles.permissions.voiceScreenHint")),
+    ("voice.sounds", mark("roles.permissions.voiceSounds"), mark("roles.permissions.voiceSoundsHint")),
+    ("voice.watch", mark("roles.permissions.voiceWatch"), mark("roles.permissions.voiceWatchHint")),
+    ("voice.moderate", mark("roles.permissions.voiceModerate"), mark("roles.permissions.voiceModerateHint")),
+];
+
+/// The three things a channel can say of a permission for a role, by the id each is chosen by,
+/// with its icon, the icon's size and the key of what it's called.
+const CHOICES: [(&str, &str, f32, &str); 3] = [
+    ("refuse", "x", 14., mark("channels.permissions.refuse")),
+    ("inherit", "slash", 13., mark("channels.permissions.inherit")),
+    ("allow", "check", 14., mark("channels.permissions.allow")),
+];
+
+/// What a channel says of roles, keeping only those it says something of (`cleanOverrides`).
+fn cleaned(overrides: &HashMap<String, ChannelOverride>) -> BTreeMap<String, ChannelOverride> {
+    overrides.iter().filter(|(_, said)| !said.allowed.is_empty() || !said.refused.is_empty()).map(|(role, said)| (role.clone(), said.clone())).collect()
+}
+
+/// Whether two channels' say of roles is the same, in whatever order it was put (`sameOverrides`).
+fn same_overrides(a: &HashMap<String, ChannelOverride>, b: &HashMap<String, ChannelOverride>) -> bool {
+    let key = |overrides: &HashMap<String, ChannelOverride>| -> BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)> {
+        cleaned(overrides).into_iter().map(|(role, said)| (role, (said.allowed.into_iter().collect(), said.refused.into_iter().collect()))).collect()
+    };
+    key(a) == key(b)
+}
+
+/// Whether what's said of a role refuses it a permission there.
+fn refuses(overrides: &HashMap<String, ChannelOverride>, role: &str, permission: &str) -> bool {
+    overrides.get(role).is_some_and(|said| said.refused.iter().any(|held| held == permission))
+}
 
 impl Dialog {
+    /// A channel's own permissions, for the owner and admins, who alone set them
+    /// (ChannelPermissionsField): pick a role, then each of what a channel can change as allowed,
+    /// refused, or as the role has it everywhere. The owner and Admin may everything anywhere, so
+    /// they aren't offered. Under it, that saving takes people out, when it would.
+    fn channel_permissions(&mut self, server: &ServerState, channel: Option<&ChannelView>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = theme(cx);
+        let Some(form) = &self.channel_form else { return Vec::new() };
+        let editable: Vec<RoleView> = server.roles.iter().filter(|role| !role.is("owner") && !role.is("admin")).cloned().collect();
+        let Some(first) = editable.first() else { return Vec::new() };
+        let role_id = if editable.iter().any(|role| role.id == form.permission_role) { form.permission_role.clone() } else { first.id.clone() };
+        // A role the channel says something of is marked in the list.
+        let said = cleaned(&form.overrides);
+        let label_of = |role: &RoleView| if said.contains_key(&role.id) { format!("{} •", role.shown_name()) } else { role.shown_name() };
+        let current = editable.iter().find(|role| role.id == role_id).map(label_of).unwrap_or_default();
+        let weak = cx.entity().downgrade();
+        let roles = editable
+            .iter()
+            .map(|role| {
+                let (weak, id) = (weak.clone(), role.id.clone());
+                let action: std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App)> = std::rc::Rc::new(move |_, cx| {
+                    weak.update(cx, |dialog, cx| {
+                        if let Some(form) = &mut dialog.channel_form {
+                            form.permission_role = id.clone();
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                });
+                (label_of(role), action)
+            })
+            .collect();
+        let held = form.overrides.get(&role_id).cloned().unwrap_or_default();
+        // A text channel has no voice, so what it would say of voice says nothing.
+        let voice = form.kind == "voice";
+        let dark = theme::color(theme::hex(0x111111));
+        let mut list = div().mt(px(6.)).flex().flex_col();
+        for (name, label, hint) in CHANNEL_PERMISSIONS.into_iter().filter(|(name, _, _)| voice || !name.starts_with("voice.")) {
+            let chosen = if held.allowed.iter().any(|item| item == name) {
+                "allow"
+            } else if held.refused.iter().any(|item| item == name) {
+                "refuse"
+            } else {
+                "inherit"
+            };
+            let mut choices = div().flex().flex_none().gap(px(2.)).p(px(2.)).rounded(theme::RADIUS_S).bg(theme.bg3);
+            for (choice, icon_name, size, tip) in CHOICES {
+                let on = chosen == choice;
+                let (bg, color) = match choice {
+                    _ if !on => (gpui::transparent_black(), theme.text3),
+                    "refuse" => (theme::role_colour(1).unwrap_or(theme.red), dark),
+                    "allow" => (theme::role_colour(4).unwrap_or(theme.green), dark),
+                    _ => (theme.bg5, theme.text1),
+                };
+                let id = SharedString::from(format!("perm-{name}-{choice}"));
+                let role = role_id.clone();
+                choices = choices.child(
+                    named_div(id.clone())
+                        .group(id.clone())
+                        .w(px(28.))
+                        .h(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .bg(bg)
+                        .cursor_pointer()
+                        .tooltip(tooltip(t(tip)))
+                        .on_click(cx.listener(move |dialog, _, _, cx| dialog.choose_permission(&role, name, choice, cx)))
+                        .child(icon(icon_name, size, color).when(!on, |el| el.group_hover(id.clone(), move |style| style.text_color(theme.text1)))),
+                );
+            }
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .py(px(7.))
+                    .border_b_1()
+                    .border_color(theme.line)
+                    .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(t(label))).child(div().text_size(px(12.5)).text_color(theme.text3).child(t(hint))))
+                    .child(choices),
+            );
+        }
+        let mut parts = vec![
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(5.))
+                .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text2).child(t("channels.permissions.title")))
+                .child(div().text_size(px(12.5)).text_color(theme.text3).child(t("channels.permissions.hint")))
+                .child(div().mt(px(4.)).child(labeled(t("channels.permissions.role"), select_box("permission-role", current, roles, cx).into_any_element(), cx)))
+                .child(list)
+                .into_any_element(),
+        ];
+        // Whoever's role sees the channel now and wouldn't is taken out of it.
+        let takes_out = channel.is_some_and(|channel| form.overrides.keys().any(|role| refuses(&form.overrides, role, "channel.view") && !refuses(&channel.permissions, role, "channel.view")));
+        if takes_out {
+            parts.push(
+                named_div("takes-out")
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(RADIUS_M)
+                    .bg(theme.amber_soft)
+                    .text_size(px(13.))
+                    .text_color(theme.amber)
+                    .child(t("channels.permissions.takesOut"))
+                    .into_any_element(),
+            );
+        }
+        parts
+    }
+
+    /// Says a permission is refused, allowed, or as the role has it everywhere, for a role in this channel.
+    fn choose_permission(&mut self, role: &str, permission: &'static str, choice: &str, cx: &mut Context<Self>) {
+        let Some(form) = &mut self.channel_form else { return };
+        let said = form.overrides.entry(role.to_string()).or_default();
+        said.allowed.retain(|item| item != permission);
+        said.refused.retain(|item| item != permission);
+        match choice {
+            "allow" => said.allowed.push(permission.to_string()),
+            "refuse" => said.refused.push(permission.to_string()),
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// One of the channel form's switches, under what it's for: a click flips what `field`
     /// picks of the form.
     fn form_switch(id: &'static str, label: &'static str, hint: &'static str, on: bool, field: fn(&mut ChannelForm) -> &mut bool, cx: &mut Context<Self>) -> AnyElement {
@@ -94,14 +270,15 @@ impl Dialog {
         body.push(field(Some(t("channels.form.name")), self.name.clone(), None, None, self.focused == Some(0), None, cx).into_any_element());
         body.push(field(Some(t("channels.form.topic")), form.topic.clone(), None, None, false, None, cx).into_any_element());
         body.push(field(Some(t("channels.form.heading")), form.category.clone(), None, None, false, None, cx).into_any_element());
-        let admin_only = form.admin_only;
-        // Whether Member sees it is what it says of a role, which only the owner and admins say.
+        // Who sees it, and what each role may do there, is what it says of roles, which only the owner and admins say.
+        let restricted = refuses(&form.overrides, "member", "channel.view");
         if server.manages() {
-            let admin_hint = if admin_only && channel.as_ref().is_some_and(|channel| !channel.admin_only) { t("channels.editor.adminOnlyNow") } else { t("channels.form.adminOnlyHint") };
-            body.push(Self::form_switch("admin-only", t("channels.adminsOnly"), admin_hint, admin_only, |form| &mut form.admin_only, cx));
+            let parts = self.channel_permissions(&server, channel.as_ref(), cx);
+            body.extend(parts);
         }
+        let form = self.channel_form.as_ref().unwrap();
         let (slow_on, slow_mode) = (form.slow_on, form.slow_mode);
-        body.push(Self::form_switch("slow-mode", t("channels.form.slowMode"), t("channels.form.slowModeHint"), slow_on, |form| &mut form.slow_on, cx));
+        body.push(Self::form_switch("slow-mode", t("channels.form.slowMode"), t("channels.form.slowModeRoles"), slow_on, |form| &mut form.slow_on, cx));
         if slow_on {
             let mut times: Vec<f64> = SLOW_MODE_TIMES.to_vec();
             if !times.contains(&slow_mode) {
@@ -179,8 +356,8 @@ impl Dialog {
             let watch = form.watch;
             body.push(Self::form_switch("watch-together", t("channels.form.watch"), t("channels.form.watchHint"), watch, |form| &mut form.watch, cx));
         }
-        let who = if admin_only { t("channels.form.adminsOnlyNote") } else { t("channels.form.everyoneNote") };
-        body.push(div().text_size(px(12.5)).text_color(theme.text3).child(who).into_any_element());
+        let who = if restricted { t("channels.form.privateNote") } else { t("channels.form.everyoneNote") };
+        body.push(named_div("channel-note").text_size(px(12.5)).text_color(theme.text3).child(who).into_any_element());
         let busy = self.busy;
         let ready = !final_name.is_empty() && !busy;
         let editing = channel.is_some();
@@ -260,10 +437,18 @@ impl Dialog {
             "screenLimit": if text { 0. } else { form.screen_limit },
             "slowMode": if form.slow_on { form.slow_mode } else { 0. },
         });
-        // Whether Member sees it is what it says of a role, which only the owner and admins say:
-        // the server refuses it from anyone else, even unchanged.
-        if self.state.read(cx).active().is_some_and(|server| server.manages()) {
-            details["adminOnly"] = json!(form.admin_only);
+        // What it says of roles is the owner's and admins' alone to say: the server refuses it
+        // from anyone else, even unchanged. A new channel takes it as it's made, with the roles it
+        // says nothing of left out; an existing one is told after it's changed, if it changed.
+        let manages = self.state.read(cx).active().is_some_and(|server| server.manages());
+        let said = json!(cleaned(&form.overrides));
+        let permissions_changed = manages
+            && channel_id.as_ref().is_some_and(|id| {
+                let before = self.state.read(cx).active().and_then(|server| server.channels.iter().find(|channel| channel.id == *id)).map(|channel| channel.permissions.clone()).unwrap_or_default();
+                !same_overrides(&form.overrides, &before)
+            });
+        if manages && channel_id.is_none() {
+            details["permissions"] = said.clone();
         }
         if !text && form.bitrate > 0. {
             details["bitrate"] = json!(form.bitrate);
@@ -272,14 +457,20 @@ impl Dialog {
             details["sounds"] = json!(form.sounds);
             details["watch"] = json!(form.watch);
         }
-        let call = {
+        let (call, permissions) = {
             let state = self.state.read(cx);
             let server = state.active_server.clone();
             match &channel_id {
-                Some(id) => state.core.call(server.as_deref(), "updateChannel", vec![json!(id), details]),
+                Some(id) => {
+                    let update = state.core.call(server.as_deref(), "updateChannel", vec![json!(id), details]);
+                    // What it says of roles goes once the rest of it is saved, if it changed.
+                    let (core, server, id) = (state.core.clone(), server.clone(), id.clone());
+                    let then = permissions_changed.then(|| move || core.call(server.as_deref(), "setChannelPermissions", vec![json!(id), said]));
+                    (update, then)
+                }
                 None => {
                     details["type"] = json!(if text { "text" } else { "voice" });
-                    state.core.call(server.as_deref(), "createChannel", vec![details])
+                    (state.core.call(server.as_deref(), "createChannel", vec![details]), None)
                 }
             }
         };
@@ -287,7 +478,13 @@ impl Dialog {
         cx.notify();
         let created = channel_id.is_none();
         cx.spawn(async move |dialog, cx| {
-            let result = call.await;
+            let mut result = call.await;
+            // What it says of roles, once the rest of it is saved.
+            if let (Ok(_), Some(permissions)) = (&result, permissions) {
+                if let Err(error) = permissions().await {
+                    result = Err(error);
+                }
+            }
             dialog
                 .update(cx, |dialog, cx| match result {
                     Ok(id) => dialog.state.update(cx, |state, cx| {

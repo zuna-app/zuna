@@ -264,7 +264,7 @@ fn member_list(state_entity: &Entity<AppState>, server_id: &str, cx: &mut gpui::
     let state = state_entity.read(cx);
     let Some(server) = state.servers.get(server_id) else { return div().into_any_element() };
     let chat = server.active_key.as_deref().and_then(|key| server.find_conversation(key));
-    let for_some = chat.and_then(|chat| chat.group_id.as_ref()).is_some_and(|group| server.channels.iter().any(|channel| &channel.id == group && channel.admin_only));
+    let for_some = chat.and_then(|chat| chat.group_id.as_ref()).is_some_and(|group| server.channels.iter().any(|channel| &channel.id == group && channel.restricted));
     let in_channel: std::collections::HashSet<&String> = chat.map(|chat| chat.members.iter().map(|member| &member.user_id).collect()).unwrap_or_default();
     // Each name lowercased once rather than at every comparison, and sorted before being copied.
     let mut users: Vec<&UserView> = server.users.values().filter(|user| !user.banned && !user.deleted && (!for_some || in_channel.contains(&user.id))).collect();

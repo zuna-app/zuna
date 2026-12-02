@@ -439,9 +439,9 @@ fn a_long_message_in_a_channel_wraps_inside_its_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_channel_member_doesnt_see_lists_its_roster_alone(cx: &mut TestAppContext) {
-    let mut world = World::new("admin-only-members");
+    let mut world = World::new("restricted-members");
     world.server["getCalls"] = json!([]);
-    world.server["getChannels"][0]["adminOnly"] = json!(true);
+    world.server["getChannels"][0]["restricted"] = json!(true);
     // Alice owns the server and Carol is an admin, whose roles see it, so the server's roster
     // names them; Bob is a member, whose role doesn't.
     let roster: Vec<_> = world.server["getChannels"][0]["conversation"]["members"].as_array().unwrap().iter().filter(|member| member["userId"] != BOB).cloned().collect();
@@ -454,7 +454,7 @@ fn a_channel_member_doesnt_see_lists_its_roster_alone(cx: &mut TestAppContext) {
     assert!(!app.drawn(cx, "member-item-u-bob"), "only those whose role sees it read it");
     // Where everyone reads it, everyone is listed.
     app.update(cx, |state, cx| {
-        state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == GENERAL).unwrap().admin_only = false;
+        state.servers.get_mut(SERVER).unwrap().channels.iter_mut().find(|channel| channel.id == GENERAL).unwrap().restricted = false;
         cx.notify();
     });
     app.run(cx);

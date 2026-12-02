@@ -465,8 +465,9 @@ pub struct ChannelView {
     pub screen_limit: f64,
     pub sounds: bool,
     pub watch: bool,
-    /// Whether Member doesn't see it, so that only roles it's for see it and may be in it. Nobody else is told it's there.
-    pub admin_only: bool,
+    /// Whether Member doesn't see it, as what it says of Member refuses "channel.view": only the
+    /// roles it allows see it and may be in it. Nobody else is told it's there.
+    pub restricted: bool,
     /// What it says of each role, by role.
     pub permissions: HashMap<String, ChannelOverride>,
     /// What you may do there (`ChannelPermission` in types.ts), as the core says.

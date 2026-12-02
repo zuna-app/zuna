@@ -1,6 +1,6 @@
 //! The dialogs over the app that make and change things, used as a person uses them: a text
-//! channel and a voice one made with each of their settings, one only for admins, one edited
-//! and deleted after the system's own question; a group made with a bot among its people, asked
+//! channel and a voice one made with each of their settings, one with what it says of roles,
+//! one edited and deleted after the system's own question; a group made with a bot among its people, asked
 //! about first; people added to one; and messages forwarded to another chat.
 
 use gpui::TestAppContext;
@@ -37,9 +37,25 @@ fn name(app: &Running, cx: &mut TestAppContext, text: &str) {
     app.run(cx);
 }
 
+/// Clicks a control, once the dialog is scrolled to bring it into the window if it's out of
+/// what shows, as what a channel says of roles pushes the rest of its form down.
+fn click_shown(app: &Running, cx: &mut TestAppContext, id: &str) {
+    let selector: &'static str = Box::leak(id.to_string().into_boxed_str());
+    let mut window = gpui::VisualTestContext::from_window(app.window.into(), cx);
+    let bounds = window.debug_bounds(selector).unwrap_or_else(|| panic!("{id} is drawn"));
+    let height = window.update(|window, _| window.viewport_size().height);
+    if bounds.top() < gpui::px(80.) || bounds.bottom() > height - gpui::px(80.) {
+        let position = gpui::point(bounds.center().x, height / 2.);
+        let delta = gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), height / 2. - bounds.center().y));
+        window.simulate_event(gpui::ScrollEvent { position, delta, modifiers: gpui::Modifiers::none(), touch_phase: gpui::TouchPhase::Moved, source: gpui::ScrollSource::Pointer });
+        app.run(cx);
+    }
+    app.click(cx, id);
+}
+
 /// Picks an entry of the menu a select opened, by its place, as a click on it does.
 fn pick(app: &Running, cx: &mut TestAppContext, select: &str, entry: usize) {
-    app.click(cx, select);
+    click_shown(app, cx, select);
     let label = cx.read(|cx| crate::ui::menu::open_labels(cx)).get(entry).cloned().expect("the select's menu is open");
     assert!(app.window.update(cx, |_, window, cx| crate::ui::menu::choose(&label, window, cx)).unwrap());
     app.run(cx);
@@ -61,14 +77,13 @@ fn channels_are_made_edited_and_deleted(cx: &mut TestAppContext) {
     let view = dialog(&app, cx);
     let category = cx.read(|cx| view.read(cx).channel_form.as_ref().unwrap().category.clone());
     category.update(cx, |input, cx| input.set_text("Talk", cx));
-    app.click(cx, "slow-mode");
+    click_shown(&app, cx, "slow-mode");
     pick(&app, cx, "slow-time", 4);
-    app.click(cx, "admin-only");
     app.click(cx, "save-channel");
     let made = app.calls_of("createChannel");
     assert_eq!((made[0][0]["name"].clone(), made[0][0]["type"].clone(), made[0][0]["category"].clone()), (json!("our-plans"), json!("text"), json!("Talk")));
     assert_eq!(made[0][0]["slowMode"], json!(60.0));
-    assert_eq!(made[0][0]["adminOnly"], json!(true), "only admins see it");
+    assert_eq!(made[0][0]["permissions"], json!({}), "it says nothing of any role");
     assert_eq!(app.read(cx, |state| (state.overlay.clone(), state.servers[SERVER].active_key.clone())), (None, Some("group:c-new".into())), "a text channel opens once it's made");
 
     // A voice one, with its quality, screens and the switches only it has.
@@ -77,11 +92,11 @@ fn channels_are_made_edited_and_deleted(cx: &mut TestAppContext) {
     name(&app, cx, "  Lounge Two ");
     pick(&app, cx, "audio-quality", 1);
     pick(&app, cx, "screen-limit", 1);
-    app.click(cx, "soundboard");
-    app.click(cx, "watch-together");
+    click_shown(&app, cx, "soundboard");
+    click_shown(&app, cx, "watch-together");
     app.click(cx, "save-channel");
     let voice = &app.calls_of("createChannel")[1][0];
-    assert_eq!((voice["type"].clone(), voice["name"].clone(), voice["adminOnly"].clone()), (json!("voice"), json!("Lounge Two"), json!(false)));
+    assert_eq!((voice["type"].clone(), voice["name"].clone()), (json!("voice"), json!("Lounge Two")));
     assert!(voice.get("bitrate").is_some() && voice.get("sounds").is_some() && voice.get("watch").is_some());
     assert_eq!(app.read(cx, |state| state.overlay.clone()), None);
     // A refusal says why, and keeps the dialog.
@@ -114,6 +129,75 @@ fn channels_are_made_edited_and_deleted(cx: &mut TestAppContext) {
     app.click(cx, "confirm-action");
     assert_eq!(app.calls_of("deleteChannel"), vec![vec![json!(GENERAL)]]);
     assert_eq!(app.read(cx, |state| state.overlay.clone()), None);
+}
+
+/// What the channel form being edited says of each role, as it stands.
+fn overrides(app: &Running, cx: &mut TestAppContext) -> std::collections::HashMap<String, ChannelOverride> {
+    let view = dialog(app, cx);
+    cx.read(|cx| view.read(cx).channel_form.as_ref().unwrap().overrides.clone())
+}
+
+#[gpui::test]
+fn what_a_channel_says_of_roles_is_the_owners_and_admins(cx: &mut TestAppContext) {
+    let app = open(cx, "channel-permissions", Overlay::Channel { channel_id: None, category: None });
+    app.answer("createChannel", |_| Ok(json!("c-new")));
+    // Member's first, and nothing of voice in a text channel.
+    assert!(app.drawn(cx, "permission-role") && app.drawn(cx, "perm-channel.view-refuse") && !app.drawn(cx, "perm-voice.moderate-allow"));
+    // Member may not see it, which makes it one only some roles see.
+    click_shown(&app, cx, "perm-channel.view-refuse");
+    assert_eq!(overrides(&app, cx)["member"].refused, vec!["channel.view".to_string()]);
+    // Moderators may, and the list marks the role it says something of.
+    click_shown(&app, cx, "permission-role");
+    assert_eq!(cx.read(|cx| crate::ui::menu::open_labels(cx)), vec!["Moderators".to_string(), "Member •".to_string()]);
+    assert!(app.window.update(cx, |_, window, cx| crate::ui::menu::choose("Moderators", window, cx)).unwrap());
+    app.run(cx);
+    click_shown(&app, cx, "perm-channel.view-allow");
+    // Allowed, then as everywhere again: nothing is said of it.
+    click_shown(&app, cx, "perm-messages.pin-allow");
+    click_shown(&app, cx, "perm-messages.pin-inherit");
+    name(&app, cx, "staff");
+    app.click(cx, "save-channel");
+    let made = &app.calls_of("createChannel")[0][0];
+    assert_eq!(made["permissions"], json!({ "member": { "allowed": [], "refused": ["channel.view"] }, MODS: { "allowed": ["channel.view"], "refused": [] } }));
+
+    // An existing one says what it changed after the rest of it, and nothing when nothing did.
+    app.answer("updateChannel", |_| Ok(Value::Null));
+    app.answer("setChannelPermissions", |_| Ok(Value::Null));
+    app.update(cx, |state, cx| state.set_overlay(Some(Overlay::Channel { channel_id: Some(GENERAL.into()), category: None }), cx));
+    app.click(cx, "save-channel");
+    assert_eq!(app.calls_of("updateChannel").len(), 1);
+    assert!(app.calls_of("setChannelPermissions").is_empty(), "nothing changed");
+    app.update(cx, |state, cx| state.set_overlay(Some(Overlay::Channel { channel_id: Some(GENERAL.into()), category: None }), cx));
+    assert!(!app.drawn(cx, "takes-out"));
+    click_shown(&app, cx, "perm-channel.view-refuse");
+    assert!(app.drawn(cx, "takes-out"), "whoever won't see it now is said to be taken out");
+    app.click(cx, "save-channel");
+    assert_eq!(app.calls_of("updateChannel")[1][0], json!(GENERAL));
+    assert_eq!(app.calls_of("setChannelPermissions"), vec![vec![json!(GENERAL), json!({ "member": { "allowed": [], "refused": ["channel.view"] } })]]);
+    let order: Vec<String> = app.calls().into_iter().map(|call| call.method).filter(|method| method == "updateChannel" || method == "setChannelPermissions").collect();
+    assert_eq!(order.last().map(String::as_str), Some("setChannelPermissions"), "after the rest of it");
+    // A voice channel has voice's too.
+    app.update(cx, |state, cx| state.set_overlay(Some(Overlay::Channel { channel_id: Some(LOUNGE.into()), category: None }), cx));
+    assert!(app.drawn(cx, "perm-voice.moderate-allow"));
+}
+
+#[gpui::test]
+fn whoever_may_only_manage_channels_says_nothing_of_roles(cx: &mut TestAppContext) {
+    let mut world = World::new("channel-permissions-member");
+    world.server["getCalls"] = json!([]);
+    world.server["getSelf"]["role"] = json!(MODS);
+    world.server["getSelf"]["may"] = json!(["channels.manage"]);
+    let app = Running::open(cx, &world);
+    app.answer("createChannel", |_| Ok(json!("c-new")));
+    app.update(cx, |state, cx| {
+        state.settings.reduce_motion = true;
+        state.select_server(SERVER, cx);
+        state.set_overlay(Some(Overlay::Channel { channel_id: None, category: None }), cx);
+    });
+    assert!(!app.drawn(cx, "permission-role") && !app.drawn(cx, "perm-channel.view-refuse"));
+    name(&app, cx, "plans");
+    app.click(cx, "save-channel");
+    assert!(app.calls_of("createChannel")[0][0].get("permissions").is_none());
 }
 
 #[gpui::test]
