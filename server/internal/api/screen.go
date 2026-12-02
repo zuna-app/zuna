@@ -137,11 +137,16 @@ func (v *voiceRooms) takeShare(deviceID string) *screenShare {
 // sourcesFor is what a device in a voice channel or a call may publish right now. Being
 // muted by an admin takes the microphone out of voice channels, and only a place to share
 // puts a screen in.
-func (v *voiceRooms) sourcesFor(userID, deviceID string, call bool) []string {
+func (v *voiceRooms) sourcesFor(userID, deviceID string, call bool, may store.Perm) []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	sources := []string{"camera"}
-	if call || !v.muted[userID] {
+	// In a voice channel, a camera and a microphone only for whoever's role may use them there.
+	// None at all leaves it publishing nothing (canPublish), as LiveKit takes no sources named as any.
+	sources := []string{}
+	if call || may&store.PermVoiceCamera != 0 {
+		sources = append(sources, "camera")
+	}
+	if call || (!v.muted[userID] && may&store.PermVoiceSpeak != 0) {
 		sources = append(sources, "microphone")
 	}
 	if share := v.shares[deviceID]; share != nil {
@@ -156,14 +161,22 @@ func (v *voiceRooms) sourcesFor(userID, deviceID string, call bool) []string {
 // updateRoomSources tells LiveKit what a device may publish, which also takes down
 // anything it's already publishing that it no longer may.
 func (s *Server) updateRoomSources(ctx context.Context, roomID string, call bool, userID, deviceID string) error {
+	may := store.PermAll
+	if !call {
+		var err error
+		if may, err = s.userPermsIn(ctx, userID, roomID); err != nil {
+			return err
+		}
+	}
+	sources := s.voice.sourcesFor(userID, deviceID, call, may)
 	return s.callLiveKit(ctx, roomID, "UpdateParticipant", map[string]any{
 		"room":     roomID,
 		"identity": voiceIdentity(userID, deviceID),
 		"permission": map[string]any{
 			"can_subscribe":       true,
-			"can_publish":         true,
+			"can_publish":         len(sources) > 0,
 			"can_publish_data":    false,
-			"can_publish_sources": sourceNames(s.voice.sourcesFor(userID, deviceID, call)),
+			"can_publish_sources": sourceNames(sources),
 		},
 	})
 }

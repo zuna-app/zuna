@@ -55,18 +55,38 @@ func (s *Server) managing(next authedHandler) http.HandlerFunc {
 // mayIn says whether someone may do something in a channel, by what their role holds and
 // what the channel says of it.
 func (s *Server) mayIn(ctx context.Context, sess *store.Session, perm store.Perm, channelID string) (bool, error) {
+	perms, err := s.permsIn(ctx, sess, channelID)
+	return perms&perm != 0, err
+}
+
+// permsIn is everything someone may in a channel now: their role's, as the channel says of it.
+func (s *Server) permsIn(ctx context.Context, sess *store.Session, channelID string) (store.Perm, error) {
 	if sess.Manages() {
-		return true, nil
+		return store.PermAll, nil
 	}
 	override, err := s.db.ChannelOverride(ctx, channelID, sess.Role)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	perms := store.Effective(sess.Role, sess.Perms, override)
 	if sess.Bot {
 		perms &= store.BotChannelPerms
 	}
-	return perms&perm != 0, nil
+	return perms, nil
+}
+
+// userPermsIn is what someone may in a channel now, by their role, for whoever isn't asking themselves.
+// Nobody in voice is a bot, so it's never one's.
+func (s *Server) userPermsIn(ctx context.Context, userID, channelID string) (store.Perm, error) {
+	v, err := s.db.Visibility(ctx)
+	if err != nil {
+		return 0, err
+	}
+	role, _, _, err := s.db.RoleOf(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	return v.Perms(role, channelID), nil
 }
 
 // canModerate reports whether the actor may act on the target: only from a role above theirs,
@@ -316,8 +336,50 @@ func (s *Server) settleChannels(r *http.Request, actor string, users ...string) 
 		}
 	}
 	s.voice.setRestricted(v.Restricted)
+	s.settleVoice(ctx, v)
 	s.broadcastChannels()
 	return nil
+}
+
+// settleVoice holds everyone in a voice channel to what their role may there now: whoever may no
+// longer join it is taken out, and LiveKit is told what the rest may publish, which takes down a
+// microphone or camera their role no longer lets them use.
+func (s *Server) settleVoice(ctx context.Context, v *store.Visibility) {
+	s.voice.mu.Lock()
+	var present []VoiceState
+	for _, state := range s.voice.states {
+		if !state.Call {
+			present = append(present, *state)
+		}
+	}
+	s.voice.mu.Unlock()
+	roles := map[string]string{}
+	out := map[string]bool{}
+	for _, state := range present {
+		role, ok := roles[state.UserID]
+		if !ok {
+			var err error
+			if role, _, _, err = s.db.RoleOf(ctx, state.UserID); err != nil {
+				continue
+			}
+			roles[state.UserID] = role
+		}
+		if v.Perms(role, state.ChannelID)&store.PermVoiceJoin == 0 {
+			out[state.DeviceID] = true
+			continue
+		}
+		if s.liveKitConfigured() {
+			if err := s.updateRoomSources(ctx, state.ChannelID, false, state.UserID, state.DeviceID); err != nil {
+				slog.Debug("telling LiveKit what someone may publish", "error", err)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return
+	}
+	gone, ended := s.voice.takeOut(func(state *VoiceState) bool { return !state.Call && out[state.DeviceID] })
+	s.sendOff(ctx, gone, "disconnected")
+	s.tellEnded(ended)
 }
 
 // tellRoles tells everyone the roles changed, so that their apps read them again.

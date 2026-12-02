@@ -130,6 +130,16 @@ func (s *Server) handlePlaySound(call bool) memberHandler {
 			writeError(w, http.StatusForbidden, "sounds_off", "The soundboard is off in this voice channel.")
 			return
 		}
+		// A sound is heard as someone's voice is, so in a voice channel it takes their role's say on both.
+		if !room.Call {
+			if may, err := s.permsIn(r.Context(), sess, room.ID); err != nil {
+				writeFailure(w, err)
+				return
+			} else if may&store.PermVoiceSounds == 0 || may&store.PermVoiceSpeak == 0 {
+				writeError(w, http.StatusForbidden, "forbidden", "Your role doesn't let you play sounds here.")
+				return
+			}
+		}
 		s.voice.mu.Lock()
 		state := s.voice.states[sess.DeviceID]
 		var self VoiceState

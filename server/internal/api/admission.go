@@ -90,7 +90,17 @@ func (s *Server) admitted(ctx context.Context, identity, room string) (bool, err
 	if !ok || !store.ValidID(userID) || !store.ValidID(deviceID) || !store.ValidID(room) {
 		return false, nil
 	}
-	return s.db.MayBeInRoom(ctx, room, userID, deviceID)
+	if may, err := s.db.MayBeInRoom(ctx, room, userID, deviceID); err != nil || !may {
+		return false, err
+	}
+	// A voice channel's room is for whoever's role may join it now, which a token outlives.
+	if _, err := s.db.Channel(ctx, room); errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	perms, err := s.userPermsIn(ctx, userID, room)
+	return perms&store.PermVoiceJoin != 0, err
 }
 
 // liveKitTokenOf is the one token a request to the media server carries: in its

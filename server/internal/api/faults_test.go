@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"zuna/server/internal/api"
 	"zuna/server/internal/hybrid"
 	"zuna/server/internal/store"
@@ -412,7 +414,15 @@ func TestFailingDatabaseElsewhere(t *testing.T) {
 	for _, c := range []*client{w.owner, w.bob, w.carol} {
 		c.joinChannel(w.voice.ID, false)
 	}
-	inVoice := func(c *client) { c.inVoice(w.voice.ID) }
+	// Each try comes into voice again, on a socket of its own: the one before goes, as a person
+	// has only so many at once.
+	var open *socket
+	inVoice := func(c *client) {
+		if open != nil {
+			open.ws.Close(websocket.StatusNormalClosure, "")
+		}
+		open = c.inVoice(w.voice.ID)
+	}
 	keyed := func() *keyed { return h.signUp(w.name("k"), w.owner.newInvite()) }
 	png := append([]byte("\x89PNG\r\n\x1a\n"), bytesOf(32, 1)...)
 

@@ -478,15 +478,21 @@ func (s *Server) handleVoiceToken(call bool) memberHandler {
 		if room == nil {
 			return
 		}
-		// Whoever may moderate a voice channel comes in past its limit.
-		past := false
+		// In a voice channel, only whoever's role may join it comes in, and whoever may moderate it
+		// comes in past its limit.
+		may := store.PermAll
 		if !room.Call {
 			var err error
-			if past, err = s.mayIn(r.Context(), sess, store.PermVoiceModerate, room.ID); err != nil {
+			if may, err = s.permsIn(r.Context(), sess, room.ID); err != nil {
 				writeFailure(w, err)
 				return
 			}
+			if may&store.PermVoiceJoin == 0 {
+				writeError(w, http.StatusForbidden, "forbidden", "Your role doesn't let you join this voice channel.")
+				return
+			}
 		}
+		past := !room.Call && may&store.PermVoiceModerate != 0
 		s.voice.mu.Lock()
 		full := s.voice.full(room.ID, room.UserLimit, sess.UserID, past)
 		s.voice.mu.Unlock()
@@ -497,13 +503,15 @@ func (s *Server) handleVoiceToken(call bool) memberHandler {
 		// A new connection is sharing nothing yet, whatever the last one was doing.
 		s.voice.takeShare(sess.DeviceID)
 		identity := voiceIdentity(sess.UserID, sess.DeviceID)
+		// No sources named is any to LiveKit, so someone who may publish none publishes nothing.
+		sources := s.voice.sourcesFor(sess.UserID, sess.DeviceID, room.Call, may)
 		token, err := s.liveKitToken(identity, map[string]any{
 			"room":              room.ID,
 			"roomJoin":          true,
-			"canPublish":        true,
+			"canPublish":        len(sources) > 0,
 			"canSubscribe":      true,
 			"canPublishData":    false,
-			"canPublishSources": s.voice.sourcesFor(sess.UserID, sess.DeviceID, room.Call),
+			"canPublishSources": sources,
 		})
 		if err != nil {
 			writeFailure(w, err)
@@ -548,8 +556,12 @@ func (s *Server) updateVoice(ctx context.Context, c *conn, frame clientFrame) {
 			return
 		}
 		restricted, limit = v.Restricted(channel.ID), channel.UserLimit
-		// Whoever may moderate it comes in past its limit.
-		admin = v.Perms(role, channel.ID)&store.PermVoiceModerate != 0
+		// Only whoever's role may join it is in it, and whoever may moderate it comes in past its limit.
+		perms := v.Perms(role, channel.ID)
+		if perms&store.PermVoiceJoin == 0 {
+			return
+		}
+		admin = perms&store.PermVoiceModerate != 0
 	}
 	var ring []string
 	if call && frame.Voice.Ring {
