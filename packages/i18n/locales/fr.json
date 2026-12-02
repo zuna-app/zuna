@@ -2286,6 +2286,10 @@
   "servers.signedOutScreen.signIn": "Se reconnecter",
   "servers.signedOutScreen.title": "Déconnexion de {server}",
   "servers.status.updating": "Mise à jour…",
+  "servers.storage.fullBody": "Il reste {free} sur {total}. Personne ne peut envoyer de fichiers tant que de l’espace n’a pas été libéré.",
+  "servers.storage.fullTitle": "Ce serveur n’a plus d’espace disque",
+  "servers.storage.lowBody": "Il reste {free} sur {total}. Libère de l’espace avant que plus personne ne puisse envoyer de fichiers.",
+  "servers.storage.lowTitle": "Ce serveur manque d’espace disque",
   "servers.title": "Serveurs",
   "servers.unreadElsewhere": {
     "one": "Non lus sur d’autres serveurs : {count}",

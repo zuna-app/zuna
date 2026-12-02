@@ -116,7 +116,11 @@ liveKit.stderr.pipe(liveKitLog);
 
 // Every test signs bob in on an app with nothing kept, which fetches tokens of its own, and
 // ten of those are all a person is issued in six hours.
-const server = new TestServer({ pushRelays: [relayUrl], liveKit: `ws://127.0.0.1:${liveKitPort}`, tokenScale: 100 });
+// Its disk is a file the tests fill and empty (`setDisk`), 100 GiB with half of it free to start.
+const diskFile = join(runDir, "disk");
+const setDisk = (free: number) => writeFileSync(diskFile, `${free} ${100 * 2 ** 30}`);
+setDisk(50 * 2 ** 30);
+const server = new TestServer({ pushRelays: [relayUrl], liveKit: `ws://127.0.0.1:${liveKitPort}`, tokenScale: 100, disk: diskFile });
 await server.start();
 // Servers nobody has set up yet: for the owner's flow, the iPad's list of servers, and choosing a server to share to.
 const spare = new TestServer();
@@ -190,6 +194,11 @@ const worldMethods: Record<string, (...args: any[]) => Promise<unknown>> = {
   /** Looks at the simulator's Face ID with an enrolled face, or another one. */
   async faceId(match: boolean) {
     execFileSync("xcrun", ["simctl", "spawn", udid, "notifyutil", "-p", `com.apple.BiometricKit_Sim.pearl.${match ? "match" : "nomatch"}`]);
+    return true;
+  },
+  /** How many bytes the main server's disk has free, of 100 GiB, which it measures every 100 ms. */
+  async setDisk(free: number) {
+    setDisk(free);
     return true;
   },
   /** How many times the app registered with the relay, and how many pushes the relay passed on. */

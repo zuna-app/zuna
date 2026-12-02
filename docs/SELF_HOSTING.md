@@ -267,6 +267,12 @@ People on your server can make bots: accounts a program runs, which answer in th
 - **Whichever machine runs a bot can read that bot's chats.** That includes this machine, if you run one here. The server still can't read anything, but the bot beside it can, and so can whoever gets into the machine. Say so to the people on your server before you run one for them, and keep its data folder to the account that runs it.
 - **A bot's data folder is the bot.** Back it up as you would a key, or keep its `recovery-key.txt` somewhere else. If it's lost, delete the bot in Settings and make it again.
 
+## Disk space
+
+Uploads stop while less than 1 GiB of the disk the data folder is on is free, so that the database can go on writing. The server measures that disk every minute, and while less than 5 GiB of it is free, or less than a twentieth of it, the server's owner and admins see a banner above their chats in every app, saying how much is left, until there's room again. Nobody else is told. The server's log says so too, as the disk runs out, fills and has room again.
+
+Shortening how long messages are kept, in **Server settings**, deletes older messages with their files. Otherwise, move the data folder to a bigger disk. With [PostgreSQL](#postgresql), the database's disk is its own server's to watch: only the data folder's is measured.
+
 ## Backups
 
 Everything lives in the data folder:

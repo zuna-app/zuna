@@ -2436,6 +2436,10 @@
   "servers.signedOutScreen.signIn": "Zaloguj się ponownie",
   "servers.signedOutScreen.title": "Wylogowano z {server}",
   "servers.status.updating": "Aktualizowanie…",
+  "servers.storage.fullBody": "Zostało {free} z {total}. Nikt nie może wysyłać plików, dopóki nie zwolni się trochę miejsca.",
+  "servers.storage.fullTitle": "Na serwerze skończyło się miejsce na dysku",
+  "servers.storage.lowBody": "Zostało {free} z {total}. Zwolnij trochę miejsca, zanim nikt nie będzie mógł wysyłać plików.",
+  "servers.storage.lowTitle": "Na serwerze kończy się miejsce na dysku",
   "servers.title": "Serwery",
   "servers.unreadElsewhere": {
     "one": "Nieprzeczytane na innych serwerach: {count}",

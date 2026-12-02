@@ -20,10 +20,10 @@ use super::scrollbar::{Scrolls, gutter, scroll_handle, scrollbar};
 use super::menu::{MenuEntry, open_menu};
 use super::motion::{Enter, Motion};
 use super::text_input::{InputEvent, TextInput};
-use crate::format::format_list_time;
+use crate::format::{format_bytes, format_list_time};
 use crate::i18n::t;
 use crate::markup::plain_text;
-use crate::models::{ChannelView, ConversationView, MessageView, SearchResult, UserView, VoiceMember};
+use crate::models::{ChannelView, ConversationView, MessageView, SearchResult, StorageStatus, UserView, VoiceMember};
 use crate::state::{AppState, Overlay, ServerState, ToastKind};
 use crate::theme::{Theme, RADIUS_M, RADIUS_S};
 
@@ -268,6 +268,45 @@ pub fn mute_entries(key: String, state: Entity<AppState>) -> Vec<MenuEntry> {
     let (state, key) = (state.clone(), key.clone());
     entries.push(MenuEntry::new(t("conversations.mute.forever"), "bell-off", move |_, cx| state.update(cx, |state, cx| state.act("mute", vec![json!(key)], cx))));
     entries
+}
+
+/// Where the server's disk stands, which the core holds for its admins alone, while it's running
+/// out or full (`.storage-banner`). It stays until there's room again: there's nothing to put it away with.
+fn storage_banner(storage: Option<&StorageStatus>, theme: &Theme) -> Option<AnyElement> {
+    let storage = storage.filter(|storage| storage.needs_attention())?;
+    let full = storage.level == "full";
+    let (free, total) = (format_bytes(storage.free), format_bytes(storage.total));
+    let (soft, edge, accent, words) = if full {
+        (theme.red_soft, crate::theme::color(crate::theme::rgba(242, 85, 90, 0.3)), theme.red, theme.danger_text)
+    } else {
+        (theme.amber_soft, crate::theme::color(crate::theme::rgba(229, 165, 10, 0.22)), theme.amber, theme.amber_text)
+    };
+    let (title, body) = if full {
+        (t("servers.storage.fullTitle"), tr!("servers.storage.fullBody", free = free, total = total))
+    } else {
+        (t("servers.storage.lowTitle"), tr!("servers.storage.lowBody", free = free, total = total))
+    };
+    Some(
+        named_div("storage-banner")
+            .flex_none()
+            .flex()
+            .items_start()
+            .gap(px(9.))
+            .mx(px(10.))
+            .mb(px(8.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(RADIUS_M)
+            .bg(soft)
+            .border_1()
+            .border_color(edge)
+            .text_size(px(12.5))
+            .line_height(px(17.5))
+            .text_color(words)
+            .child(div().flex_none().mt(px(1.)).child(icon("hard-drive", 16., accent)))
+            .child(div().flex().flex_col().gap(px(1.)).min_w_0().child(div().font_weight(FontWeight::SEMIBOLD).text_color(theme.text1).child(title)).child(body))
+            .into_any_element(),
+    )
 }
 
 impl Render for ConversationList {
@@ -635,6 +674,8 @@ impl Render for ConversationList {
             .flex_col()
             .size_full()
             .child(header)
+            // For admins alone, whichever chat is open, until the disk has room again.
+            .children(storage_banner(server.storage.as_ref(), &theme))
             .child(search)
             .child(tabs)
             .child({

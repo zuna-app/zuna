@@ -259,7 +259,16 @@ async function runIn(name) {
   // On this machine's address on its network, which TCP alone needs, as a TCP connection to it on loopback finds none of its candidates.
   const tcpOnly = liveKitTcpOnly ? `  tcp_port: ${liveKitPort + 1}\n${TCP_ONLY_CONFIG}` : "";
   const liveKit = start(ensureLiveKit(), ["--dev", "--bind", lanAddress, "--bind", "127.0.0.1", "--node-ip", lanAddress, "--port", String(liveKitPort), "--config-body", LIVEKIT_CONFIG + tcpOnly]);
-  const server = start(join(bin, `zuna-server${exe}`), ["--listen", `127.0.0.1:${serverPort}`, "--data", data, "--public-url", serverUrl, "--auth-burst", "1000", "--push-relays", "off", "--livekit-internal-url", `http://127.0.0.1:${liveKitPort}`, "--livekit-key", "devkey", "--livekit-secret", "secret"]);
+  // Its disk is a file the check fills and empties, of 100 GiB, with half of it free to start.
+  const GIB = 2 ** 30;
+  const diskFile = join(mkdtempSync(join(tmpdir(), "zuna-web-disk-")), "disk");
+  const setDisk = (free) => writeFileSync(diskFile, `${free} ${100 * GIB}`);
+  setDisk(50 * GIB);
+  const server = start(
+    join(bin, `zuna-server${exe}`),
+    ["--listen", `127.0.0.1:${serverPort}`, "--data", data, "--public-url", serverUrl, "--auth-burst", "1000", "--push-relays", "off", "--livekit-internal-url", `http://127.0.0.1:${liveKitPort}`, "--livekit-key", "devkey", "--livekit-secret", "secret"],
+    { env: { ...process.env, ZUNA_TEST_DISK: diskFile, ZUNA_TEST_STORAGE_INTERVAL: "200ms" } },
+  );
   const webPort = randomPort();
   const web = start(join(bin, `zuna-web${exe}`), ["--listen", `127.0.0.1:${webPort}`, "--root", dist, "--dev"]);
   const appUrl = `http://localhost:${webPort}/`;
@@ -324,6 +333,22 @@ async function runIn(name) {
 
     await signUp(page, link, "Friends");
     check("signing up works", true);
+
+    // The server's disk running out, shown to its owner above the chats until there's room again.
+    setDisk(3 * GIB);
+    const diskBanner = page.locator(".storage-banner");
+    await diskBanner.waitFor({ timeout: 15_000 });
+    const lowWords = await diskBanner.innerText();
+    check("the owner is told the disk is running out", lowWords.includes("This server is running out of disk space") && lowWords.includes("3.0 GB left of 100 GB"), lowWords.replace(/\n/g, " "));
+    await page.screenshot({ path: prefix("01b-disk-low") });
+    setDisk(GIB / 2);
+    await page.locator(".storage-banner.is-full").waitFor({ timeout: 15_000 });
+    const fullWords = await diskBanner.innerText();
+    check("and that it's full", fullWords.includes("This server is out of disk space") && fullWords.includes("512 MB left of 100 GB"), fullWords.replace(/\n/g, " "));
+    await page.screenshot({ path: prefix("01c-disk-full") });
+    setDisk(50 * GIB);
+    await diskBanner.waitFor({ state: "detached", timeout: 15_000 });
+    check("and it goes once there's room", true);
 
     // Unread messages from live bots, counted in the title
     await page.locator(".server-title").click();

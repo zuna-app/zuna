@@ -365,6 +365,9 @@ export function coreEvents(
       case "new_devices":
         patchServer(event.serverId, { newDevices: event.devices });
         break;
+      case "storage":
+        patchServer(event.serverId, { storage: event.storage });
+        break;
       case "notify":
         notify(event);
         break;

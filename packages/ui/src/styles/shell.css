@@ -60,6 +60,18 @@
 .server-title svg { flex: none; color: var(--text-3); }
 .sidebar-head .connection-status { flex: none; font-size: 12px; padding-right: 4px; }
 
+/* Where the server's disk stands, for its admins, while it's running out. */
+.storage-banner {
+  flex: none; display: flex; align-items: flex-start; gap: 9px; margin: 0 10px 8px; padding: 8px 10px;
+  border-radius: var(--radius-m); background: var(--amber-soft); border: 1px solid rgba(229, 165, 10, 0.22);
+  font-size: 12.5px; line-height: 1.4; color: #e8d3a2;
+}
+.storage-banner > svg { flex: none; margin-top: 1px; color: var(--amber); }
+.storage-banner-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.storage-banner-text b { font-weight: 600; color: var(--text-1); }
+.storage-banner.is-full { background: var(--red-soft); border-color: rgba(242, 85, 90, 0.3); color: #f3c4c6; }
+.storage-banner.is-full > svg { color: var(--red); }
+
 .sidebar-search { padding: 0 10px 8px; flex: none; }
 .search-wrap { background: var(--bg-3); border-color: transparent; }
 .search-wrap:focus-within { background: var(--bg-3); border-color: var(--line-strong); }

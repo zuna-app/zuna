@@ -319,9 +319,13 @@ struct ChatListView: View {
         // list's section header would take a gap above it that can't be set.
         .contentMargins(.top, 0, for: .scrollContent)
         .safeAreaInset(edge: .top, spacing: 0) {
-            filterBar(server)
-                .padding(.horizontal, 16)
-                .background(Theme.bg0)
+            VStack(spacing: 0) {
+                // For admins alone, whichever chat is open, until the disk has room again.
+                StorageBanner(storage: server.storage)
+                filterBar(server)
+                    .padding(.horizontal, 16)
+            }
+            .background(Theme.bg0)
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)

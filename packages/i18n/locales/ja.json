@@ -2210,6 +2210,10 @@
   "servers.signedOutScreen.signIn": "再ログイン",
   "servers.signedOutScreen.title": "{server} からログアウトしました",
   "servers.status.updating": "更新中…",
+  "servers.storage.fullBody": "残り {free}（全体 {total}）。空き容量が確保されるまで、誰もファイルを送信できません。",
+  "servers.storage.fullTitle": "このサーバーのディスク容量がいっぱいです",
+  "servers.storage.lowBody": "残り {free}（全体 {total}）。ファイルを送信できなくなる前に、空き容量を確保してください。",
+  "servers.storage.lowTitle": "このサーバーのディスク容量が残りわずかです",
   "servers.title": "サーバー",
   "servers.unreadElsewhere": {
     "other": "他のサーバーに未読 {count} 件"

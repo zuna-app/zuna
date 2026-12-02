@@ -2210,6 +2210,10 @@
   "servers.signedOutScreen.signIn": "重新登录",
   "servers.signedOutScreen.title": "你已退出 {server}",
   "servers.status.updating": "正在更新…",
+  "servers.storage.fullBody": "剩余 {free}，共 {total}。释放空间之前，任何人都无法发送文件。",
+  "servers.storage.fullTitle": "此服务器的磁盘空间已用完",
+  "servers.storage.lowBody": "剩余 {free}，共 {total}。请在无法发送文件之前释放一些空间。",
+  "servers.storage.lowTitle": "此服务器的磁盘空间即将用完",
   "servers.title": "服务器",
   "servers.unreadElsewhere": {
     "other": "其他服务器上有 {count} 条未读消息"

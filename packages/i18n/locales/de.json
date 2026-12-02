@@ -2286,6 +2286,10 @@
   "servers.signedOutScreen.signIn": "Erneut anmelden",
   "servers.signedOutScreen.title": "Von {server} abgemeldet",
   "servers.status.updating": "Wird aktualisiert …",
+  "servers.storage.fullBody": "{free} von {total} frei. Niemand kann Dateien senden, bis wieder Platz frei ist.",
+  "servers.storage.fullTitle": "Auf diesem Server ist kein Speicherplatz mehr frei",
+  "servers.storage.lowBody": "{free} von {total} frei. Schaffe Platz, bevor niemand mehr Dateien senden kann.",
+  "servers.storage.lowTitle": "Auf diesem Server wird der Speicherplatz knapp",
   "servers.title": "Server",
   "servers.unreadElsewhere": {
     "one": "{count} ungelesen auf anderen Servern",

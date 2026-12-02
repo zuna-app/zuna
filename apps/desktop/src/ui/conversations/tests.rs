@@ -1,6 +1,6 @@
 //! The list of chats, used as a person uses it: what each row says of its last message, a search
-//! through chats and messages, its tabs, the chats hidden from it, the server's menu, and a row's
-//! own menu.
+//! through chats and messages, its tabs, the chats hidden from it, the server's menu, a row's
+//! own menu, and the server's disk running out above it.
 
 use gpui::{Modifiers, MouseButton, MouseDownEvent, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -114,6 +114,33 @@ fn the_tabs_and_the_hidden_chats(cx: &mut TestAppContext) {
     app.click(cx, "All");
     app.click(cx, "empty-action");
     assert_eq!(app.read(cx, |state| state.overlay.clone()), Some(Overlay::Invite));
+}
+
+#[gpui::test]
+fn the_disk_running_out_shows_above_the_list_until_theres_room(cx: &mut TestAppContext) {
+    const GIB: f64 = 1024. * 1024. * 1024.;
+    let storage = |free: f64, level: &str| json!({ "free": free, "total": 100. * GIB, "level": level });
+    let level = |app: &Running, cx: &mut TestAppContext| app.read(cx, |state| state.servers[SERVER].storage.as_ref().map(|storage| storage.level.clone()));
+    // The core tells an admin's app as it connects.
+    let mut world = World::new("conversation-disk");
+    world.server["getStorage"] = storage(3. * GIB, "low");
+    let app = open(cx, &world);
+    assert!(app.drawn(cx, "storage-banner"));
+    assert_eq!(level(&app, cx).as_deref(), Some("low"));
+    // And as the disk fills, has room again, or the person stops being an admin.
+    app.event(cx, json!({ "type": "storage", "serverId": SERVER, "storage": storage(0.5 * GIB, "full") }));
+    assert!(app.drawn(cx, "storage-banner"));
+    assert_eq!(level(&app, cx).as_deref(), Some("full"));
+    app.event(cx, json!({ "type": "storage", "serverId": SERVER, "storage": storage(50. * GIB, "ok") }));
+    assert!(!app.drawn(cx, "storage-banner"));
+    app.event(cx, json!({ "type": "storage", "serverId": SERVER, "storage": storage(2. * GIB, "low") }));
+    assert!(app.drawn(cx, "storage-banner"));
+    app.event(cx, json!({ "type": "storage", "serverId": SERVER, "storage": null }));
+    assert!(!app.drawn(cx, "storage-banner"));
+    assert_eq!(level(&app, cx), None);
+    // What's left of how much, as the other apps say it.
+    let (free, total) = (crate::format::format_bytes(3. * GIB), crate::format::format_bytes(100. * GIB));
+    assert_eq!(tr!("servers.storage.lowBody", free = free, total = total), "3.0 GB left of 100 GB. Free some up before nobody can send files.");
 }
 
 #[gpui::test]

@@ -105,6 +105,15 @@ enum WorldControl {
         }
     }
 
+    /// How much of the main server's disk is free, of 100 GiB, which it tells its admins about as it runs out.
+    static func setDisk(free: Int) throws {
+        let url = URL(string: "\(World.current.peersUrl)/world")!
+        try blocking {
+            let socket = try await RPCSocket.connect(to: url)
+            _ = try await socket.call("setDisk", [free])
+        }
+    }
+
     /// Signs in to an account on another new device, as if on a new laptop.
     /// How many times the app registered with the test relay, and how many pushes (and of those, silent ones) it passed on.
     static func relayCounts() throws -> (registrations: Int, pushes: Int, silent: Int) {

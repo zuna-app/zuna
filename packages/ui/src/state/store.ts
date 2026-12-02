@@ -15,6 +15,7 @@ import type {
   ServerEntry,
   ServerInfo,
   SoundView,
+  StorageStatus,
   UserView,
   VoiceMember,
 } from "@zuna/core";
@@ -57,6 +58,8 @@ export interface ServerState {
   typing: Record<string, Record<string, number>>;
   /** Devices that signed in to this account after this one, which the person has to answer for. */
   newDevices: NewDevice[];
+  /** Where the server's disk stands, which only its admins are told. */
+  storage: StorageStatus | null;
 }
 
 export interface MessageList {
@@ -205,7 +208,7 @@ function closedList(list: MessageList | undefined): MessageList | null | undefin
 
 /** Everything the interface keeps about a server, read from its session. Boot and adding a server both start from it. */
 async function fetchServerState(session: RemoteSession, entry: ServerEntry): Promise<ServerState> {
-  const [conversations, users, emotes, prefs, self, connection, info, channels, voice, calls, sounds, newDevices] = await Promise.all([
+  const [conversations, users, emotes, prefs, self, connection, info, channels, voice, calls, sounds, newDevices, storage] = await Promise.all([
     session.getConversations(),
     session.getUsers(),
     session.getEmotes(),
@@ -218,6 +221,7 @@ async function fetchServerState(session: RemoteSession, entry: ServerEntry): Pro
     session.getCalls(),
     session.getSounds(),
     session.getNewDevices(),
+    session.getStorage(),
   ]);
   return {
     entry,
@@ -236,6 +240,7 @@ async function fetchServerState(session: RemoteSession, entry: ServerEntry): Pro
     activeKey: null,
     typing: {},
     newDevices,
+    storage,
   };
 }
 

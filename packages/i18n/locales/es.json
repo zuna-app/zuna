@@ -2286,6 +2286,10 @@
   "servers.signedOutScreen.signIn": "Volver a iniciar sesión",
   "servers.signedOutScreen.title": "Se cerró tu sesión en {server}",
   "servers.status.updating": "Actualizando…",
+  "servers.storage.fullBody": "Quedan {free} de {total}. Nadie puede enviar archivos hasta que se libere espacio.",
+  "servers.storage.fullTitle": "Este servidor se ha quedado sin espacio en disco",
+  "servers.storage.lowBody": "Quedan {free} de {total}. Libera espacio antes de que nadie pueda enviar archivos.",
+  "servers.storage.lowTitle": "Este servidor se está quedando sin espacio en disco",
   "servers.title": "Servidores",
   "servers.unreadElsewhere": {
     "one": "Sin leer en otros servidores: {count}",

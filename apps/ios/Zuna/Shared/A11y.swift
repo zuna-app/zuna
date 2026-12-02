@@ -94,6 +94,8 @@ enum A11y {
         static let hiddenToggle = "chatList.hiddenToggle"
         /// What an opened backup is, above its chats, and the title menu's Remove backup.
         static let archiveNotice = "chatList.archiveNotice"
+        /// Where the server's disk stands, for its admins, above its chats and channels.
+        static let storageBanner = "chatList.storageBanner"
         static let removeArchive = "chatList.removeArchive"
         static func row(_ key: String) -> String { "chatList.row.\(key)" }
         static func messageHit(_ id: String) -> String { "chatList.hit.\(id)" }

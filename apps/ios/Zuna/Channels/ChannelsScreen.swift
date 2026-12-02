@@ -104,6 +104,11 @@ private struct ChannelsScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .accessibilityIdentifier(A11y.Channels.list)
+        // After the list's own identifier, which would otherwise be the banner's too.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            StorageBanner(storage: server.storage)
+                .background(Theme.bg0)
+        }
     }
 
     private func actions(_ server: AppModel.ServerState) -> ChannelListActions {

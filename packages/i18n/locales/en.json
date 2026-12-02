@@ -2286,6 +2286,10 @@
   "servers.signedOutScreen.signIn": "Sign in again",
   "servers.signedOutScreen.title": "You're signed out of {server}",
   "servers.status.updating": "Updating…",
+  "servers.storage.fullBody": "{free} left of {total}. Nobody can send files until some is freed up.",
+  "servers.storage.fullTitle": "This server is out of disk space",
+  "servers.storage.lowBody": "{free} left of {total}. Free some up before nobody can send files.",
+  "servers.storage.lowTitle": "This server is running out of disk space",
   "servers.title": "Servers",
   "servers.unreadElsewhere": {
     "one": "{count} unread on other servers",

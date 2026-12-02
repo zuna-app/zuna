@@ -40,6 +40,7 @@ import { ReadTicks, readUpToOf } from "@/features/chat/MessageDetails";
 import { ChannelSections } from "@/features/voice/ChannelList";
 import { findConversation, useActiveServer, useApp } from "@/state/store";
 import { isServerAdmin } from "@/lib/roles";
+import { StorageBanner } from "./StorageBanner";
 
 type Filter = "all" | "channels" | "people" | "bots" | "groups" | "unread";
 
@@ -385,6 +386,9 @@ export function ConversationList() {
           </button>
         </Tooltip>
       </header>
+
+      {/* For admins alone, whichever chat is open, until the disk has room again. */}
+      <StorageBanner />
 
       <div className="sidebar-search">
         <div className="input-wrap search-wrap">
