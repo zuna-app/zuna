@@ -1,6 +1,7 @@
 // ServerSession, in part (see base.ts): roles, and what everyone may do by them.
 
-import { CHANNEL_PERMISSIONS, effective, EVERYONE_IN_A_CHAT, GROUP_ADMIN, inConversation, manages, parseOverride, SERVER_PERMISSIONS } from "../permissions";
+import { CHANNEL_PERMISSIONS, effective, EVERYONE_IN_A_CHAT, GROUP_ADMIN, inConversation, manages, parseOverride, parseRulesEntry, SERVER_PERMISSIONS } from "../permissions";
+import type { ApiMessage } from "../api";
 import type { ChannelOverride, ChannelPermission, ConversationPermission, Permission, Role, SelfPermission } from "../types";
 import type { CachedGroup } from "./shared";
 import { SessionChanges } from "./changes";
@@ -104,4 +105,119 @@ export abstract class SessionRoles extends SessionChanges {
     if (theirs === "owner" || user?.deleted || this.account.bot) return false;
     return this.placeOf(this.roleOf(this.account.userId)) < this.placeOf(theirs);
   }
+
+  // --- The rules log ---
+  //
+  // What's sealed names nobody to the server, so the apps hold everyone to their roles for it, by the
+  // rules of its own time, which the server keeps a log of (docs/PERMISSIONS_PLAN.md, "The rules, as
+  // they were"). Each thing is judged once, as it's taken in, by its time on the server's clock.
+
+  /** Reads the rules log on from where it was, a page at a time, one read at a time. */
+  protected syncRules(): Promise<void> {
+    this.rulesSync ??= this.readRules().finally(() => {
+      this.rulesSync = null;
+    });
+    return this.rulesSync;
+  }
+
+  private async readRules(): Promise<void> {
+    let added = false;
+    for (let pages = 0; pages < RULES_PAGES; pages++) {
+      const from = this.rules.head;
+      const { entries, head } = await this.api.rules(from);
+      added = this.keepRules(entries) || added;
+      this.rules.head = Math.max(from, Number.isSafeInteger(head) ? head : from);
+      this.setKv("rules_head", this.rules.head);
+      if (this.rules.head <= from || entries.length < RULES_PAGE) break;
+    }
+    if (added) this.retryRuled();
+  }
+
+  /** Keeps what the server says of the log, each entry once, and says whether any was new. */
+  protected keepRules(raw: unknown[]): boolean {
+    const entries = raw.flatMap((value) => parseRulesEntry(value) ?? []);
+    if (entries.length === 0) return false;
+    this.db.transaction(() => {
+      for (const entry of entries) this.db.run("INSERT OR IGNORE INTO rules_log(seq, entry) VALUES(?, ?)", [entry.seq, JSON.stringify(entry)]);
+    });
+    this.rules.add(entries);
+    return true;
+  }
+
+  /** How far the server said the log had come, by an answer that carried messages or its socket. */
+  protected get rulesWanted(): number {
+    return Math.max(this.api.rulesSaid, this.rulesHeard);
+  }
+
+  /** Whether the log here is behind what the server said, so that what comes now waits for it. */
+  protected rulesBehind(): boolean {
+    return this.rulesWanted > this.rules.head;
+  }
+
+  /** What an answer that carries messages says, once the log is read as far as it said it had come. */
+  protected async withRules<T>(answer: Promise<T>): Promise<T> {
+    const value = await answer;
+    await this.rulesCaughtUp();
+    return value;
+  }
+
+  /** Reads the log as far as the server said it had come, before what came with that is judged. */
+  protected async rulesCaughtUp(): Promise<void> {
+    for (let tries = 0; this.rulesBehind() && tries < 3; tries++) {
+      try {
+        await this.syncRules();
+      } catch (error) {
+        console.warn("[zuna] reading the rules log", error);
+        return;
+      }
+    }
+  }
+
+  /**
+   * All a channel's part of the log, once this device comes to see it: what the server said of it
+   * before was for those who saw it then, so a newcomer asks for its whole history.
+   */
+  protected async readChannelRules(channelId: string): Promise<void> {
+    const { entries } = await this.api.channelRules(channelId);
+    if (this.keepRules(entries)) this.retryRuled();
+  }
+
+  /**
+   * Whether someone could do something in a conversation at a time, by the server's clock: in a
+   * channel, as the rules log said of them then, and anywhere else, yes, as a group's rules are its
+   * roster's. Before this device holds any of the log, it goes by what their role may now.
+   */
+  protected couldAt(group: CachedGroup | undefined, userId: string, permission: Permission, time: number): boolean {
+    if (group?.kind !== "channel") return true;
+    if (this.rules.empty) return this.mayIn(userId, group.id).has(permission);
+    const bot = userId === this.account.userId ? !!this.account.bot : !!this.users.get(userId)?.bot;
+    return this.rules.allowed(userId, bot, permission, group.id, time);
+  }
+
+  /**
+   * What's held back by the rules (`withhold`), tried again now the log holds more: it was judged by
+   * the rules of its time, which the log said less of than it does now.
+   */
+  protected retryRuled(): void {
+    const rows = this.db.all<{ group_id: string; id: string; data: Uint8Array }>("SELECT group_id, id, data FROM withheld WHERE held = 2");
+    if (rows.length === 0) return;
+    this.db.transaction(() => {
+      for (const row of rows) {
+        let withheld: { message: ApiMessage };
+        try {
+          withheld = this.openJson<{ message: ApiMessage }>("withheld", `${row.group_id}/${row.id}`, row.data);
+        } catch {
+          this.db.run("DELETE FROM withheld WHERE group_id = ? AND id = ?", [row.group_id, row.id]);
+          continue;
+        }
+        this.db.run("DELETE FROM withheld WHERE group_id = ? AND id = ?", [row.group_id, row.id]);
+        this.ingest(withheld.message, false);
+      }
+    });
+    this.emitConversations();
+  }
 }
+
+/** How much of the log a page of it holds, as the server sends it, and the most pages one read takes. */
+const RULES_PAGE = 1000;
+const RULES_PAGES = 1000;

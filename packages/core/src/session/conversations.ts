@@ -469,7 +469,7 @@ export abstract class SessionConversations extends SessionIngest {
     const upper = before ?? Number.MAX_SAFE_INTEGER;
     if (!this.backfilled(groupId)) {
       try {
-        const remote = await this.api.messages(groupId, { before: before ?? undefined, limit: PAGE_SIZE });
+        const remote = await this.withRules(this.api.messages(groupId, { before: before ?? undefined, limit: PAGE_SIZE }));
         this.ingestPage(remote);
       } catch (error) {
         console.warn("[zuna] couldn't fetch history", error);
@@ -500,7 +500,7 @@ export abstract class SessionConversations extends SessionIngest {
 
   /** Loads the messages around a sequence number, for jumping to a reply or search hit. */
   async loadAround(groupId: string, seq: number): Promise<MessageView[]> {
-    const remote = await this.api.messages(groupId, { around: seq, limit: PAGE_SIZE }).catch(() => []);
+    const remote = await this.withRules(this.api.messages(groupId, { around: seq, limit: PAGE_SIZE })).catch(() => []);
     this.ingestPage(remote);
     const rows = this.db.all<MessageRow>(
       `SELECT * FROM (
@@ -521,7 +521,7 @@ export abstract class SessionConversations extends SessionIngest {
    */
   async loadNewer(groupId: string, after: number): Promise<{ messages: MessageView[]; hasMore: boolean }> {
     try {
-      const remote = await this.api.messages(groupId, { after, limit: PAGE_SIZE });
+      const remote = await this.withRules(this.api.messages(groupId, { after, limit: PAGE_SIZE }));
       this.ingestPage(remote);
     } catch (error) {
       console.warn("[zuna] couldn't fetch newer messages", error);
@@ -550,7 +550,7 @@ export abstract class SessionConversations extends SessionIngest {
     let row = this.messageRow(groupId, id);
     if (!row) {
       try {
-        this.ingest(await this.api.message(groupId, id), false);
+        this.ingest(await this.withRules(this.api.message(groupId, id)), false);
       } catch {
         return null;
       }
@@ -564,7 +564,7 @@ export abstract class SessionConversations extends SessionIngest {
     await eachLimited(missing, 4, async (message) => {
       const target = message.reply!.id;
       try {
-        this.ingest(await this.api.message(groupId, target), false);
+        this.ingest(await this.withRules(this.api.message(groupId, target)), false);
         const row = this.messageRow(groupId, message.id);
         if (row) this.emit({ type: "message", serverId: this.serverId, message: this.toMessageView(row), isNew: false });
       } catch (error) {
@@ -576,7 +576,7 @@ export abstract class SessionConversations extends SessionIngest {
 
   async loadPins(groupId: string): Promise<MessageView[]> {
     try {
-      const remote = await this.api.pins(groupId);
+      const remote = await this.withRules(this.api.pins(groupId));
       this.ingestPage(remote);
     } catch (error) {
       console.warn("[zuna] couldn't fetch pins", error);

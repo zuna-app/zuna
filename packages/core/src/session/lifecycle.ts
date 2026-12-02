@@ -221,6 +221,11 @@ export abstract class SessionLifecycle extends SessionServer {
       console.warn("[zuna] reading the log of keys", error);
     });
     await this.syncUsers();
+    // The rules log before any message, as what's sealed in a channel is judged by it.
+    await this.syncRules().catch((error) => {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      console.warn("[zuna] reading the rules log", error);
+    });
     this.emitNewDevices();
     await this.checkBotProofs();
     await this.saveTrust();
@@ -296,7 +301,7 @@ export abstract class SessionLifecycle extends SessionServer {
         if (group.removedAt || group.doubtful || !this.hasMlsGroup(groupId)) continue;
         let after = this.db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM messages WHERE group_id = ? AND created_at < ?", [groupId, LIVE_WITHOUT_REACTIONS])?.seq ?? 0;
         for (;;) {
-          const page = await this.api.messages(groupId, { after, limit: REFETCH_PAGE });
+          const page = await this.withRules(this.api.messages(groupId, { after, limit: REFETCH_PAGE }));
           if (this.stopped) return;
           this.ingestPage(page);
           if (page.length < REFETCH_PAGE) break;
@@ -422,6 +427,13 @@ export abstract class SessionLifecycle extends SessionServer {
       case "roles":
         void this.syncRoles().catch((error) => console.warn("[zuna] roles", error));
         break;
+      case "rules": {
+        // How far the rules log has come: what comes after this is judged by it, so it's read first.
+        const seq = (data as { seq?: unknown }).seq;
+        if (typeof seq === "number" && Number.isSafeInteger(seq) && seq > this.rulesHeard) this.rulesHeard = seq;
+        if (this.rulesBehind()) void this.syncRules().catch((error) => console.warn("[zuna] reading the rules log", error));
+        break;
+      }
       case "sound":
         this.onSoundFrame(data);
         break;
@@ -478,7 +490,8 @@ export abstract class SessionLifecycle extends SessionServer {
     }
     // One this app can't read as it came is fetched instead, and the feed doesn't move on past it:
     // a message passed over here is never asked for again, not even by an app updated to read it.
-    if (!validApiMessage(message)) {
+    // While the rules log is behind what the server said, a message waits for it, fetched with it.
+    if (!validApiMessage(message) || this.rulesBehind()) {
       this.backgroundSync(message.group_id);
       return;
     }
@@ -497,6 +510,10 @@ export abstract class SessionLifecycle extends SessionServer {
     if (!validReactionChange(change)) return;
     if (!this.groups.has(change.group_id)) {
       this.discoverGroup(change.group_id);
+      return;
+    }
+    if (this.rulesBehind()) {
+      this.backgroundSync(change.group_id);
       return;
     }
     this.applyReactionChange(change);

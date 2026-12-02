@@ -64,7 +64,7 @@ export abstract class SessionChanges extends SessionJoining {
       let more = true;
       while (more && !this.stopped) {
         const after = this.syncedSeq(groupId);
-        const page = await this.api.changes(groupId, after);
+        const page = await this.withRules(this.api.changes(groupId, after));
         if (this.stopped || page.events.length > 0 || !page.messages.every((message) => this.readableNow(message))) return;
         const messages = page.messages.sort((a, b) => a.updated_seq - b.updated_seq);
         this.ingestPage(messages);
@@ -109,7 +109,7 @@ export abstract class SessionChanges extends SessionJoining {
       }
     }
     const after = this.syncedSeq(groupId);
-    const page = await this.api.changes(groupId, after);
+    const page = await this.withRules(this.api.changes(groupId, after));
     const items: ({ seq: number; message: ApiMessage } | { seq: number; event: ApiEvent })[] = [
       ...page.messages.map((message) => ({ seq: message.updated_seq, message })),
       ...page.events.map((event) => ({ seq: event.seq, event })),

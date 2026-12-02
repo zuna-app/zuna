@@ -411,6 +411,8 @@ export interface ApiMessage {
   edited_at: number | null;
   deleted_at: number | null;
   pinned_at: number | null;
+  /** When it was last pinned or unpinned, by the server's clock, which whoever did it is judged by. */
+  pin_at?: number | null;
   /** What the deleting device signed. */
   deletion?: string;
   /** What the device that last pinned or unpinned it signed. */
@@ -440,6 +442,7 @@ export interface ApiPinChange {
   updated_seq: number;
   pinned_at: number | null;
   pin?: string;
+  pin_at?: number | null;
 }
 
 export interface ApiEvent {
@@ -605,6 +608,8 @@ export class Api {
    * log's own requests are answered isn't, as a server keeping it back decides that.
    */
   answeredAt = 0;
+  /** The furthest the rules log had come by what the server's answers that carried messages said (`X-Zuna-Rules`). */
+  rulesSaid = 0;
 
   /** How far the server's clock is ahead of this device's, as far as is known. */
   get serverAhead(): number {
@@ -707,6 +712,9 @@ export class Api {
 
   /** What a request was answered, or the error it was refused with. */
   private async answer<T>(response: Response): Promise<T> {
+    // How far the rules log had come when an answer that carries messages was made, which it's judged by.
+    const rules = Number(response.headers?.get?.("X-Zuna-Rules") ?? NaN);
+    if (Number.isSafeInteger(rules) && rules > this.rulesSaid) this.rulesSaid = rules;
     if (!response.ok) {
       const parsed = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       throw new ApiError(

@@ -18,6 +18,7 @@ import type { DbProvider, LocalDb } from "./db";
 import { concat, equalBytes, fromBase64, fromUtf8, toBase64, u64Bytes, utf8 } from "./encoding";
 import { notificationText, previewText } from "./notify";
 import { readRoster } from "./roster";
+import { parseRulesEntry, RulesLog } from "./permissions";
 import { couldBeSent, sealedRows } from "./sendable";
 import { CHUNK_SIZE } from "./session/shared";
 import { isMuted, onlyMentionsNotify, type AvatarRef, type Preferences, type Profile } from "./types";
@@ -80,6 +81,8 @@ interface StoredUser {
   profile: Profile;
   devices: { id: string; signatureKey: string; revoked?: boolean }[];
   trust?: string;
+  /** Set for a bot, which holds no role. */
+  bot?: unknown;
 }
 
 interface StoredGroup {
@@ -351,6 +354,15 @@ export async function previewPush(
   if (!body) return unread();
   // One that carries something to act on is shown nowhere (`noteSignal`), and an honest server pushes none.
   if (body.signal) return preview({ hidden: true });
+  // In a channel, what its author's role couldn't send then shows nothing, as in the app, by the rules log this
+  // device holds, read on as far as the server said it had come. Without time to read that far, nothing of it shows.
+  if (group.kind === "channel") {
+    const rules = await rulesLog(db, read, api, deadline);
+    if (!rules) return unread();
+    const bot = !!sender.bot;
+    const may = (permission: "messages.send" | "messages.files") => rules.empty || rules.allowed(senderUser, bot, permission, groupId, message.created_at);
+    if (!may("messages.send") || (body.attachments?.length && !may("messages.files"))) return preview({ hidden: true });
+  }
 
   const prefsRow = db.get<{ v: Uint8Array }>("SELECT v FROM kv WHERE k = ?", ["prefs"]);
   const prefs = prefsRow ? read<Partial<Preferences>>("kv", "prefs", prefsRow.v) : {};
@@ -368,6 +380,30 @@ export async function previewPush(
     group: group.kind === "dm" ? undefined : { name: groupName, picture: group.kind === "group" ? await picture(group.meta.avatar) : undefined },
     text: previewText(content),
   });
+}
+
+/**
+ * The rules log as the session keeps it, read on from where it was as far as the server's answer said
+ * it had come (`X-Zuna-Rules`), or null if that can't be done in time. Nothing read here is kept: the
+ * session reads it again.
+ */
+async function rulesLog(db: LocalDb, read: <T>(name: string, row: string, data: Uint8Array) => T, api: Api, deadline: number): Promise<RulesLog | null> {
+  const rules = new RulesLog();
+  rules.add(db.all<{ entry: string }>("SELECT entry FROM rules_log").flatMap((row) => parseRulesEntry(JSON.parse(row.entry)) ?? []));
+  const headRow = db.get<{ v: Uint8Array }>("SELECT v FROM kv WHERE k = ?", ["rules_head"]);
+  rules.head = headRow ? read<number>("kv", "rules_head", headRow.v) : 0;
+  while (rules.head < api.rulesSaid) {
+    if (Date.now() + pushTiming.request > deadline) return null;
+    try {
+      const { entries, head } = await api.rules(rules.head);
+      rules.add(entries.flatMap((value) => parseRulesEntry(value) ?? []));
+      if (!(head > rules.head)) break;
+      rules.head = head;
+    } catch {
+      return null;
+    }
+  }
+  return rules;
 }
 
 /** What a phone still shows notifications for, as the server counts it (`notifiedChats`). */

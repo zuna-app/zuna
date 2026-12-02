@@ -7,7 +7,7 @@ import { authorRoot, frameSigned, randomId, sealEnvelope, sealSignal, subkey } f
 import { concat, equalBytes, fromBase64, toBase64, toHex, u64Bytes, utf8 } from "../encoding";
 import { linkInText } from "../links";
 import { withoutMetadata, type ByteSource } from "../metadata";
-import type { Attachment, EarlierMessage, EmoteRef, MessageBody, MessageButton, MessageView, TokenKeysTag } from "../types";
+import type { Attachment, EarlierMessage, EmoteRef, MessageBody, MessageButton, MessageView, Permission, TokenKeysTag } from "../types";
 import {
   CHUNK_SIZE,
   PREVIEW_WAIT_MS,
@@ -120,6 +120,7 @@ export abstract class SessionSending extends SessionConversations {
    */
   sendMessage(groupKey: string, body: MessageBody, options: { previewUrl?: string } = {}): MessageView {
     assertSendable(body);
+    this.assertMay(this.groupForKey(groupKey), body);
     const id = randomId();
     const view = this.ensureLocalEcho(groupKey, id, body);
     this.enqueue(groupKey, { kind: "message", id, body, previewUrl: this.pendingPreview(body, options.previewUrl) });
@@ -172,6 +173,27 @@ export abstract class SessionSending extends SessionConversations {
     return this.flushing;
   }
 
+  /**
+   * Refuses what this person's role doesn't let them do in a channel, before it's queued: an honest
+   * app holds its own person, as nothing sealed names them to the server. Elsewhere anything goes.
+   */
+  protected assertMay(group: CachedGroup | undefined, body?: MessageBody | null, permission: Permission = "messages.send"): void {
+    if (group?.kind !== "channel") return;
+    const may = this.mayIn(this.account.userId, group.id);
+    if (!may.has(permission)) throw new Error(permission === "messages.react" ? t("errors.yourRoleCantReactHere") : permission === "messages.pin" ? t("errors.yourRoleCantPinHere") : t("errors.yourRoleCantSendHere"));
+    if (body?.attachments?.length && !may.has("messages.files")) throw new Error(t("errors.yourRoleCantSendFilesHere"));
+  }
+
+  /** Whether this person's role no longer lets them send what waits to go. */
+  protected refusedNow(groupKey: string, entry: OutboxEntry): boolean {
+    try {
+      this.assertMay(entry.kind === "edit" ? this.groups.get(entry.groupId) : this.groupForKey(groupKey), entry.body);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
   protected async runOutbox(): Promise<void> {
     clearTimeout(this.flushRetry);
     for (;;) {
@@ -195,6 +217,12 @@ export abstract class SessionSending extends SessionConversations {
         // One that won't open can't be sent, and mustn't stand in front of everything after it.
         console.warn("[zuna] something waiting to be sent couldn't be read", error);
         this.db.run("DELETE FROM outbox WHERE id = ?", [row.id]);
+        continue;
+      }
+      // What this person's role stopped letting them send, since it was queued, fails as though it were refused.
+      if (this.refusedNow(row.group_key, entry)) {
+        this.db.run("DELETE FROM outbox WHERE id = ?", [row.id]);
+        this.markFailed(row.group_key, entry.id);
         continue;
       }
       // A message names nobody, so the server can't hold anyone to a channel's slow mode: each app holds its own person.
@@ -524,6 +552,7 @@ export abstract class SessionSending extends SessionConversations {
 
   /** `buttons` replaces a bot's message's buttons, or with null takes them away. Left out, they stay. */
   editMessage(groupId: string, id: string, text: string, emotes: Record<string, EmoteRef>, mentions: string[], buttons?: MessageButton[][] | null): void {
+    this.assertMay(this.groups.get(groupId));
     const row = this.messageRow(groupId, id);
     const previous = row ? this.storedBody(row) : null;
     if (!row?.body || !previous) return;
@@ -582,6 +611,7 @@ export abstract class SessionSending extends SessionConversations {
 
   /** This device signs the pin, so other members' apps can tell it from the server's word. */
   async setPinned(groupId: string, id: string, pinned: boolean): Promise<void> {
+    this.assertMay(this.groups.get(groupId), null, "messages.pin");
     const { userId, deviceSecret } = this.account;
     await this.withLock(groupId, () =>
       this.sealAndRetry(groupId, async (epoch, epochKey) => {
@@ -594,6 +624,7 @@ export abstract class SessionSending extends SessionConversations {
   }
 
   async toggleReaction(groupId: string, messageId: string, key: string, emote?: EmoteRef): Promise<void> {
+    this.assertMay(this.groups.get(groupId), null, "messages.react");
     const { userId, deviceSecret } = this.account;
     const row = this.messageRow(groupId, messageId);
     const stored = row ? this.storedBody(row) : null;
@@ -1031,6 +1062,7 @@ export abstract class SessionSending extends SessionConversations {
     options: { previewUrl?: string; keepMetadata?: boolean } = {},
   ): Promise<string> {
     assertSendable(body);
+    this.assertMay(this.groupForKey(groupKey), { ...body, attachments: files.length ? [{} as Attachment] : body.attachments });
     const id = randomId();
     const totalBytes = files.reduce((sum, file) => sum + this.files.size(file.blob), 0);
     const placeholders: Attachment[] = files.map((file) => ({

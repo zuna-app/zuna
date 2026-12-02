@@ -26,6 +26,7 @@ import type { WatchState } from "../watch";
 import type { ConnectionState, ConversationPermission, CoreEvent, EmoteSet, LinkPreview, MediaKind, MessageBody, Permission, Preferences, SelfPermission, PushSettings, ServerInfo, StorageStatus, SystemEvent, TokenKeysTag, VoiceUpdate } from "../types";
 import type { IdentityState, CachedUser, GroupMeta, CachedGroup, CachedChannel, CachedRole, CachedSound, Mutex, TreeMember } from "./shared";
 import type { LogStanding } from "./directory";
+import { RulesLog } from "../permissions";
 import type { Standing } from "./chains";
 
 export abstract class SessionBase {
@@ -192,6 +193,11 @@ export abstract class SessionBase {
   protected channels = new Map<string, CachedChannel>();
   /** The server's own roles, with their names and colours if they open and the owner's or an admin's device signed them. */
   protected roles = new Map<string, CachedRole>();
+  /** The rules log as far as it's been read, which what's sealed in a channel is judged by, and its read under way. */
+  protected rules = new RulesLog();
+  protected rulesSync: Promise<void> | null = null;
+  /** The furthest the server's socket said the rules log had come. */
+  protected rulesHeard = 0;
   /** Every role's ID in its place, the highest first, and what each may do, as the server says. */
   protected roleOrder: string[] = ["owner", "admin", "member"];
   protected rolePermissions = new Map<string, Permission[]>();
@@ -381,6 +387,10 @@ export abstract class SessionBase {
   protected abstract syncRoles(): Promise<void>;
   protected abstract sees(userId: string, channelId: string): boolean;
   protected abstract outranks(userId: string): boolean;
+  protected abstract withRules<T>(answer: Promise<T>): Promise<T>;
+  protected abstract syncRules(): Promise<void>;
+  protected abstract rulesBehind(): boolean;
+  protected abstract readChannelRules(channelId: string): Promise<void>;
   protected abstract selfMay(): SelfPermission[];
   protected abstract conversationMay(group: CachedGroup): ConversationPermission[];
   protected abstract takeSignal(message: ApiMessage, body: MessageBody, from: string): void;

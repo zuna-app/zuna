@@ -214,6 +214,8 @@ export abstract class SessionChannels extends SessionManagement {
       // A bot gets nothing from before it came in.
       const { group } = await this.api.joinChannel(id, channelProof(this.account.core.communityKey, id, self), !this.account.bot);
       if (group.kind !== "channel" || group.id !== id) throw new Error(t("errors.invalidChannelResponse"));
+      // What the server said of it before was for those who saw it then: its whole part of the rules log comes first.
+      await this.readChannelRules(id).catch((error) => console.warn("[zuna] reading a channel's rules", error));
       this.applyGroup(group);
     }
     await this.withLock(id, () => this.ensureReady(id));

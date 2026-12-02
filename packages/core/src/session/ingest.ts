@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 // ServerSession, in part (see base.ts): taking in messages, letting them disappear, and indexing them for search.
 
-import { ApiError, decode, type ApiMessage, type ApiPinChange, type ApiReaction, type ApiReactionChange } from "../api";
+import { ApiError, decode, type ApiChannel, type ApiMessage, type ApiPinChange, type ApiReaction, type ApiReactionChange } from "../api";
 import { checkEnvelope, namesItsSender, randomId, readSigned, type CheckedEnvelope, type Signer } from "../crypto";
 import { equalBytes, toBase64 } from "../encoding";
 import { mediaIn } from "../media";
@@ -97,6 +97,8 @@ export abstract class SessionIngest extends SessionRoles {
       // device under an epoch it had left by, as only a server keeping someone removed in could deliver.
       const left = checked?.state === "signed" ? this.departedAt(groupId, checked.signer.userId, checked.signer.deviceId) : null;
       const parsed = checked?.state === "signed" && checked.value?.id === reaction.id && (left === null || reaction.epoch < left) ? parseReaction(checked.value) : null;
+      // One its signer's role couldn't add then, in a channel, isn't shown or counted.
+      if (checked?.state === "signed" && parsed && !this.couldAt(this.groups.get(groupId), checked.signer.userId, "messages.react", reaction.created_at)) continue;
       if (checked?.state === "signed" && parsed) {
         const own = checked.signer.userId === this.account.userId && reaction.item_key;
         seen.push({ id: reaction.id, user: checked.signer.userId, key: parsed.key, ...(parsed.emote ? { emote: parsed.emote } : {}), ...(own ? { item: reaction.item_key } : {}) });
@@ -243,7 +245,7 @@ export abstract class SessionIngest extends SessionRoles {
   protected applyPinChange(change: ApiPinChange): void {
     const row = this.messageRow(change.group_id, change.message_id);
     if (!row || row.deleted_at !== null) return;
-    const pin = this.pinState({ group_id: change.group_id, id: change.message_id, deleted_at: null, pin: change.pin } as ApiMessage, row);
+    const pin = this.pinState({ group_id: change.group_id, id: change.message_id, deleted_at: null, pin: change.pin, pin_at: change.pin_at } as ApiMessage, row);
     if (pin.at === row.pinned_at && pin.by === row.pinned_by && pin.revision === row.pin_revision) return;
     this.db.run("UPDATE messages SET pinned_at = ?, pinned_by = ?, pin_revision = ? WHERE row_id = ?", [pin.at, pin.by, pin.revision, row.row_id]);
     this.groupSummaries.delete(row.group_id);
@@ -282,13 +284,21 @@ export abstract class SessionIngest extends SessionRoles {
   protected cameTooSoon(message: ApiMessage, author: string): boolean {
     const group = this.groups.get(message.group_id);
     if (group?.kind !== "channel") return false;
-    const slowMode = slowModeOf(this.channels.get(group.id)?.api);
-    if (slowMode === 0 || this.slowExempt(group, author)) return false;
+    // The channel's slow mode as it was when it came, by the rules log, never today's.
+    const slowMode = this.rules.empty ? slowModeOf(this.channels.get(group.id)?.api) : slowModeOf({ slow_mode: this.rules.slowAt(group.id, message.created_at) } as ApiChannel);
+    if (slowMode === 0 || this.couldAt(group, author, "slow.exempt", message.created_at)) return false;
     const before = this.db.get<{ created_at: number }>(
       "SELECT created_at FROM messages WHERE group_id = ? AND sender_user = ? AND seq IS NOT NULL AND seq < ? AND status = 'sent' ORDER BY seq DESC LIMIT 1",
       [group.id, author, message.seq],
     );
     return !!before && message.created_at - before.created_at < slowMode * 1000 - SLOW_MODE_MARGIN_MS;
+  }
+
+  /** Whether a message's author's role could send it in a channel when it came: write there, and with files, send them. */
+  protected couldWrite(message: ApiMessage, author: string, body: MessageBody): boolean {
+    const group = this.groups.get(message.group_id);
+    if (!this.couldAt(group, author, "messages.send", message.created_at)) return false;
+    return !body.attachments?.length || this.couldAt(group, author, "messages.files", message.created_at);
   }
 
   /** Whether the key held for an epoch came from a grant and hasn't opened anything properly signed yet. */
@@ -477,12 +487,17 @@ export abstract class SessionIngest extends SessionRoles {
       this.noteSignal(message, parsed, existing, author.userId);
       return null;
     }
-    if (!existing?.body && this.cameTooSoon(message, author.userId)) {
-      this.withhold(message, existing, null);
+    // What its author's role couldn't send then, in a channel, is held back, as what came too soon is.
+    if (!existing?.body && (this.cameTooSoon(message, author.userId) || !this.couldWrite(message, author.userId, parsed))) {
+      this.withhold(message, existing, null, true);
       return null;
     }
     if (this.changedAfterLeaving(message, author, existing, parsed)) return unbelieved("unverified", author, existing!.body);
     if (existing && this.editedSince(existing, parsed)) return { author, status: "sent", body: this.storedBody(existing)!, raw: null, heldAfterLeaving: null, laterEdit: existing };
+    // An edit is judged by the rules of when it was made: one its author's role couldn't make then changes nothing.
+    if (existing?.body && message.edited_at !== null && (parsed.revision ?? 0) > (this.storedBody(existing)?.revision ?? 0) && !this.couldAt(this.groups.get(message.group_id), author.userId, "messages.send", message.edited_at)) {
+      return { author, status: "sent", body: this.storedBody(existing)!, raw: null, heldAfterLeaving: null, laterEdit: existing };
+    }
     return { author, status: "sent", body: parsed, raw: null, heldAfterLeaving: null, laterEdit: null };
   }
 
@@ -532,7 +547,7 @@ export abstract class SessionIngest extends SessionRoles {
    * once it does (`retryWithheld`), and one nobody it names signed, which is nobody's. What's
    * already shown as someone's stays as it is: a change nobody signed changes nothing.
    */
-  protected withhold(message: ApiMessage, existing: MessageRow | undefined, unknown: Signer | null): void {
+  protected withhold(message: ApiMessage, existing: MessageRow | undefined, unknown: Signer | null, ruled = false): void {
     if (existing && existing.status !== "undecryptable") return;
     const row = `${message.group_id}/${message.id}`;
     this.db.transaction(() => {
@@ -545,7 +560,8 @@ export abstract class SessionIngest extends SessionRoles {
         message.group_id,
         message.id,
         message.updated_seq,
-        unknown ? 1 : 0,
+        // One held back by the rules is tried again as the log holds more (`retryRuled`).
+        unknown ? 1 : ruled ? 2 : 0,
         this.sealJson("withheld", row, { message, signer: unknown } satisfies Withheld),
         Date.now(),
       ]);
@@ -640,7 +656,7 @@ export abstract class SessionIngest extends SessionRoles {
       const group = this.groups.get(item.groupId);
       if (this.stopped || !group || group.removedAt || group.doubtful || this.messageRow(item.groupId, item.id)) continue;
       try {
-        this.ingest(await this.api.message(item.groupId, item.id), false);
+        this.ingest(await this.withRules(this.api.message(item.groupId, item.id)), false);
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 404) continue;
         const name = this.users.get(item.userId)?.profile.displayName;
@@ -729,7 +745,9 @@ export abstract class SessionIngest extends SessionRoles {
     if (message.deleted_at !== null) return none;
     const held = existing ? { at: existing.pinned_at, by: existing.pinned_by, revision: existing.pin_revision } : none;
     const signed = this.openPin(message, existing?.seq ?? message.seq ?? null);
-    if (signed && signed.revision >= (held.revision ?? 0)) {
+    // A pin or unpin is judged by the rules of when the server took it: one its maker's role couldn't make changes nothing.
+    const allowed = !!signed && this.couldAt(this.groups.get(message.group_id), signed.by, "messages.pin", message.pin_at ?? message.pinned_at ?? message.created_at);
+    if (signed && allowed && signed.revision >= (held.revision ?? 0)) {
       return signed.pinned ? { at: signed.revision, by: signed.by, revision: signed.revision } : { ...none, revision: signed.revision };
     }
     return held.revision === null ? none : held;
@@ -776,13 +794,15 @@ export abstract class SessionIngest extends SessionRoles {
     if (!signed) return false;
     if (existing.sender_user && signed.by === existing.sender_user) return true;
     const group = this.groups.get(message.group_id);
-    return !!group && this.moderates(group, signed.by);
+    if (!group) return false;
+    // In a channel, by the rules of when it was deleted, never today's.
+    return group.kind === "channel" ? this.couldAt(group, signed.by, "messages.moderate", message.deleted_at ?? Date.now()) : this.moderates(group, signed.by);
   }
 
   /** A copy kept after a deletion nobody proved goes once that's long enough ago, and so does what nobody signed. */
   protected forgetUnprovenDeletions(): void {
     this.db.run("UPDATE messages SET body = NULL, raw = NULL, unproven_delete_at = NULL WHERE unproven_delete_at < ?", [Date.now() - REMOVED_KEPT_MS]);
-    this.db.run("DELETE FROM withheld WHERE held = 0 AND at < ?", [Date.now() - REMOVED_KEPT_MS]);
+    this.db.run("DELETE FROM withheld WHERE held IN (0, 2) AND at < ?", [Date.now() - REMOVED_KEPT_MS]);
     this.groupSummaries.clear();
   }
 

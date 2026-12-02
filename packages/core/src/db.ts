@@ -241,6 +241,9 @@ const MIGRATIONS: string[] = [
   // sealed, so that a restart in the middle of the check loses neither. It counts for nothing, as joined or for the
   // vault, and goes once the roster is taken on, which keeps them, or refused, which keeps nothing.
   `CREATE TABLE welcomes_unchecked (group_id TEXT PRIMARY KEY, data BLOB NOT NULL);`,
+  // The server's rules log, as far as it's been read, which what's sealed is judged by
+  // (docs/PERMISSIONS_PLAN.md, "The rules, as they were"). Each entry as the server sent it.
+  `CREATE TABLE rules_log (seq INTEGER PRIMARY KEY, entry TEXT NOT NULL);`,
 ];
 
 export function migrate(db: LocalDb): void {
