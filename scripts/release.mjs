@@ -78,8 +78,8 @@ export const APP_PATHS = [
   ".github/workflows/release.yml",
 ];
 
-/** Inside those, what never reaches a build: tests and checks. */
-export const NOT_APP_PATHS = ["apps/desktop/test/", "packages/core/test/", "packages/watch/test/", "packages/watch/fake/", "packages/plugin-sdk/test/"];
+/** Inside those, what never reaches a build: tests, checks and the crypto core's fuzz targets, a workspace of their own. */
+export const NOT_APP_PATHS = ["apps/desktop/test/", "packages/core/test/", "packages/watch/test/", "packages/watch/fake/", "packages/plugin-sdk/test/", "crypto/fuzz/"];
 
 /**
  * What the iPhone app is built from. A commit that touches any of it makes a nightly too, which
@@ -112,7 +112,7 @@ export const IOS_PATHS = [
 ];
 
 /** Inside those, what never reaches the iPhone app's build. */
-export const NOT_IOS_PATHS = ["apps/ios/ZunaUITests/", "apps/ios/ZunaKit/Tests/", "apps/ios/scripts/", "packages/core/test/", "packages/watch/test/", "packages/watch/fake/"];
+export const NOT_IOS_PATHS = ["apps/ios/ZunaUITests/", "apps/ios/ZunaKit/Tests/", "apps/ios/scripts/", "packages/core/test/", "packages/watch/test/", "packages/watch/fake/", "crypto/fuzz/"];
 
 /** The crates whose version is kept the same as the root package.json's. */
 const CRATES = ["apps/desktop", "apps/desktop/screenshare", "apps/desktop/watch", "apps/desktop/telegram", "apps/desktop/media-ffmpeg", "apps/desktop/test/driver", "crypto", "crypto/bindgen"];

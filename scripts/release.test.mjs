@@ -92,6 +92,8 @@ test("only what the app is built from reaches it", () => {
   assert.ok(!reachesApp([".github/workflows/ci.yml", "scripts/build-web.mjs"]));
   // Tests and checks are in the app's folders, and in no build.
   assert.ok(!reachesApp(["apps/desktop/test/windows-update-check.mjs", "packages/core/test/security.test.ts"]));
+  // The crypto core's fuzz targets are a workspace of their own, which no app is built with.
+  assert.ok(!reachesApp(["crypto/fuzz/fuzz_targets/verify.rs", "crypto/fuzz/Cargo.lock"]));
   // A file that only starts with a listed file's name isn't it.
   assert.ok(!reachesApp(["package.json.bak", "scripts/lib.mjs.old"]));
   assert.ok(!reachesApp([]));
@@ -107,6 +109,7 @@ test("only what the iPhone app is built from reaches it", () => {
   assert.ok(!reachesApp(["packages/watch/fake/player.html"]));
   assert.ok(!reachesIos(["packages/watch/test/sync.test.ts", "packages/watch/fake/player.html"]));
   assert.ok(reachesIos(["crypto/src/native.rs"]));
+  assert.ok(!reachesIos(["crypto/fuzz/src/lib.rs"]));
   assert.ok(reachesIos(["scripts/build-crypto-apple.mjs"]));
   assert.ok(reachesIos(["scripts/ios-dist.mjs"]));
   assert.ok(!reachesIos(["apps/desktop/src/ui/rail.rs", "scripts/windows-app.mjs", "apps/web/src/main.tsx", "server/internal/api/server.go"]));
