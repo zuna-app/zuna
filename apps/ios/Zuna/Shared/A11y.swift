@@ -262,6 +262,8 @@ enum A11y {
         static let block = "details.block"
         static let report = "details.report"
         static let history = "details.history"
+        /// A switch for what a group's members may do, by its name in the roster: `send`, `pin`, `add` or `details`.
+        static func memberMay(_ item: String) -> String { "details.memberMay.\(item)" }
         static let disappearing = "details.disappearing"
         static let edit = "details.edit"
         static let addMembers = "details.addMembers"

@@ -12,6 +12,8 @@ struct ConversationDetails: View {
     @Environment(AppModel.self) private var model
     @Environment(VoiceModel.self) private var voice
     @State private var sheet: DetailsSheet?
+    /// What a group's members may do, as set here, until the roster says so.
+    @State private var memberMayWanted: [String]?
     @State private var memberMenu: String?
     @State private var choosingMute = false
     @State private var confirming: Confirmation?
@@ -104,6 +106,7 @@ struct ConversationDetails: View {
                         .accessibilityIdentifier(A11y.Details.history)
                     }
                     .listRowBackground(Theme.bg2)
+                    membersMay(serverId, conversation)
                 }
             } else if let peer, !isSelf {
                 Section(t("details.encryption.title")) {
@@ -319,6 +322,69 @@ struct ConversationDetails: View {
         if server.entry.isArchive { return false }
         if server.entry.isTelegram { return conversation.members.first { $0.userId == server.me?.userId }?.role == .admin }
         return conversation.may.contains(permission)
+    }
+
+    // MARK: What members may do
+
+    /// What a group's members who aren't admins may do, for its admins: each let or not at once, by a
+    /// commit of its roster. Not a Telegram group's, whose roster is Telegram's.
+    @ViewBuilder
+    private func membersMay(_ serverId: String, _ conversation: ConversationView) -> some View {
+        if let groupId = conversation.groupId, let current = conversation.memberMay {
+            let shown = memberMayWanted ?? current
+            Section {
+                ForEach(GroupMay.all, id: \.self) { item in
+                    Toggle(isOn: Binding(get: { shown.contains(item) }, set: { setMemberMay(serverId, groupId, GroupMay.setting(shown, item, $0)) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.groupMayName(item))
+                            Text(Self.groupMayHint(item)).font(.caption).foregroundStyle(Theme.text3)
+                        }
+                    }
+                    .tint(model.settings.accent.switchTint)
+                    .accessibilityIdentifier(A11y.Details.memberMay(item))
+                }
+            } header: {
+                Text(t("details.group.membersMay"))
+            } footer: {
+                Text(t("details.group.membersMayHint"))
+            }
+            .listRowBackground(Theme.bg2)
+            .onChange(of: current) { _, now in
+                if now == memberMayWanted { memberMayWanted = nil }
+            }
+        }
+    }
+
+    /// Saves what members may do, from what was set here last, so that switches moved one after
+    /// another each keep what the one before did; and goes back to the roster's if it fails.
+    private func setMemberMay(_ serverId: String, _ groupId: String, _ next: [String]) {
+        memberMayWanted = next
+        Task {
+            do {
+                try await model.core.session(serverId).setGroupMay(groupId, may: next)
+            } catch {
+                memberMayWanted = nil
+                model.toast(t("common.saveFailed", ["error": ErrorText.describe(error)]), .error)
+            }
+        }
+    }
+
+    private static func groupMayName(_ item: String) -> String {
+        switch item {
+        case GroupMay.send: t("details.group.maySend")
+        case GroupMay.pin: t("details.group.mayPin")
+        case GroupMay.add: t("details.group.mayAdd")
+        default: t("details.group.mayDetails")
+        }
+    }
+
+    private static func groupMayHint(_ item: String) -> String {
+        switch item {
+        case GroupMay.send: t("details.group.maySendHint")
+        case GroupMay.pin: t("details.group.mayPinHint")
+        case GroupMay.add: t("details.group.mayAddHint")
+        default: t("details.group.mayDetailsHint")
+        }
     }
 
     // MARK: Header

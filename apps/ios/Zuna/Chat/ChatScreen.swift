@@ -392,8 +392,9 @@ struct ChatScreen: View {
             } else if let selection, let list {
                 selectionBar(selection, server: server, conversation: conversation, list: list)
             } else if !conversation.allows(.messagesSend) {
-                // Where this person's role may not write, a line says so in place of the message box.
-                Label(t("composer.disabled.readOnly"), systemImage: "lock")
+                // Where this person may not write, a line says so in place of the message box: in a
+                // channel by their role, and in a group by what its roster lets members do.
+                Label(conversation.kind == .channel ? t("composer.disabled.readOnly") : t("composer.disabled.groupAdmins"), systemImage: "lock")
                     .font(.subheadline)
                     .foregroundStyle(Theme.text2)
                     .multilineTextAlignment(.center)

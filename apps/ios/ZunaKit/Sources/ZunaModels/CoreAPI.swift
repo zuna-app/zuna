@@ -270,6 +270,8 @@ public struct SessionCalls: Sendable {
     /// Clears a conversation this person was removed from, from this device.
     public func forgetConversation(_ groupId: String) async throws { try await run("forgetConversation", [groupId]) }
     public func setGroupRole(_ groupId: String, userId: String, role: GroupRole) async throws { try await run("setGroupRole", [groupId, userId, role]) }
+    /// Says what the group's members who aren't admins may do, of `GroupMay.all`, for one of its admins.
+    public func setGroupMay(_ groupId: String, may: [String]) async throws { try await run("setGroupMay", [groupId, may]) }
 
     /// Changes a group's name or description, its picture, and whether new members see history; what's left out stays.
     public func updateGroupMeta(_ groupId: String, _ changes: GroupMetaChanges, avatar: AvatarChange = .unchanged, historyVisible: Bool? = nil) async throws {

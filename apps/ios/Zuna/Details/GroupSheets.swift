@@ -156,7 +156,8 @@ struct AddMembersSheet: View {
         let question = Bots.question(bots)
         NavigationStack {
             List {
-                if conversation.historyVisible {
+                // Only an admin hands on the history: whoever a member adds sees from when they joined.
+                if conversation.historyVisible, conversation.may.contains(.groupManage) {
                     Section {
                         Label(t("groups.add.historyShared"), systemImage: "person.2")
                             .font(.footnote)

@@ -134,9 +134,10 @@ final class DetailsTests: XCTestCase {
         zuna.element(A11y.Groups.save).tap()
         try waitFor("alice to see the new name", timeout: 30) { try self.groupOn(alice, groupId)?["title"] as? String == "\(name) II" }
 
-        // Deleted for everyone.
-        zuna.app.swipeUp()
-        zuna.app.buttons["Delete group for everyone"].firstMatch.tap()
+        // Deleted for everyone, from the bottom of the details, under what its members may do.
+        let deleteGroup = zuna.app.buttons["Delete group for everyone"].firstMatch
+        for _ in 0..<6 where !(deleteGroup.exists && deleteGroup.isHittable) { zuna.app.swipeUp() }
+        deleteGroup.tap()
         let delete = zuna.app.sheets.buttons["Delete group for everyone"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
@@ -188,6 +189,49 @@ final class DetailsTests: XCTestCase {
         try waitFor("the link to stop working") {
             (try? carol.callClient("previewInvite", [url])) == nil
         }
+    }
+
+    func testAnAdminSaysWhatTheGroupsMembersMay() throws {
+        let alice = try Peer("alice")
+        let carol = try Peer("carol")
+        let tag = UUID().uuidString.prefix(4)
+        // A group of alice's, whose members she lets pin and nothing else.
+        let theirs = try XCTUnwrap(try alice.call("createGroup", ["Notices \(tag)", [bobId], false]) as? String)
+        _ = try alice.call("setGroupMay", [theirs, ["pin"]])
+        try start()
+
+        // Bob, a member there, has a line where the message box would be.
+        open("group:\(theirs)")
+        let line = zuna.element(A11y.Composer.disabled)
+        try waitFor("the line in the message box's place") { line.exists }
+        XCTAssertTrue(line.label.contains("Only this group's admins can send messages here."), line.label)
+        XCTAssertFalse(zuna.element(A11y.Composer.input).exists)
+        zuna.screenshot("89b-group-members-may-not-send")
+        zuna.app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // A group of bob's own, with carol in it: he lets its members do no more than pin.
+        let control = zuna.control!, serverId = zuna.serverId, carolId = carolId
+        let name = "Book swap \(tag)"
+        let ours = try XCTUnwrap(try blocking { try await control.call("createGroup", server: serverId, [name, [carolId], false]) as? String })
+        let key = "group:\(ours)"
+        try waitFor("carol to be in it, and let send", timeout: 30) {
+            (try self.groupOn(carol, ours)?["may"] as? [String] ?? []).contains("messages.send")
+        }
+        open(key)
+        openDetails()
+        let send = zuna.scrolledTo(A11y.Details.memberMay("send"))
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        XCTAssertEqual(zuna.app.switches[A11y.Details.memberMay("send")].value as? String, "1")
+        XCTAssertEqual(zuna.app.switches[A11y.Details.memberMay("add")].value as? String, "0")
+        zuna.toggle(A11y.Details.memberMay("send"))
+        try waitFor("carol to be kept from sending", timeout: 30) {
+            let group = try self.groupOn(carol, ours)
+            return group?["memberMay"] as? [String] == ["pin"] && !(group?["may"] as? [String] ?? []).contains("messages.send")
+        }
+        XCTAssertEqual(zuna.app.switches[A11y.Details.memberMay("send")].value as? String, "0")
+        zuna.screenshot("89c-group-members-may")
+        // Her app refuses to send there.
+        XCTAssertThrowsError(try carol.send(to: key, ["text": "Anyone?"]))
     }
 
     func testListsAChatsPhotosFilesAndLinksAsTheDesktopCountsThem() throws {

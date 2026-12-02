@@ -58,11 +58,11 @@ public extension Array where Element == RoleView {
 }
 
 public extension ConversationView {
-    /// Whether this person may do something in the conversation: in a channel what their role may
-    /// there, as the core says (`may`), and in a direct message or a group everything a member does,
-    /// as their `may` has it too.
+    /// Whether this person may do something in the conversation, as the core says (`may`): in a
+    /// channel what their role may there, and in a group what its roster lets its members, or
+    /// everything for its admins. A direct message lets both people do everything.
     func allows(_ permission: Permission) -> Bool {
-        kind != .channel || may.contains(permission)
+        kind == .dm || may.contains(permission)
     }
 }
 

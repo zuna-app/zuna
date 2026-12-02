@@ -73,8 +73,9 @@ final class RolesTests: XCTestCase {
         XCTAssertEqual([RoleView]().grouped(users).map { $0.users.count }, [6], "with no roles, everyone under Online")
     }
 
-    private func conversation(_ kind: String, may: [String]) throws -> ConversationView {
+    private func conversation(_ kind: String, may: [String], memberMay: [String]? = nil) throws -> ConversationView {
         let json: [String: Any] = [
+            "memberMay": memberMay ?? NSNull(),
             "key": "k", "kind": kind, "groupId": "g", "title": "general", "description": "", "lastActivityAt": 1, "unread": 0,
             "mentioned": false, "unreadMentions": 0, "pinned": false, "muted": false, "hidden": false, "markedUnread": false,
             "mentionsOnly": false, "blocked": false, "members": [], "historyVisible": true, "readBy": [:], "ownRead": 0,
@@ -90,9 +91,10 @@ final class RolesTests: XCTestCase {
         XCTAssertFalse(channel.allows(.messagesPin))
         XCTAssertFalse(channel.allows(.messagesFiles))
         XCTAssertFalse(try conversation("channel", may: []).allows(.messagesSend), "a channel that lets this role read alone")
-        // A direct message and a group keep everything a member does, whatever they say.
+        // A group as its roster lets its members, and a direct message everything.
+        XCTAssertTrue(try conversation("group", may: ["messages.send", "messages.files"]).allows(.messagesFiles))
+        XCTAssertFalse(try conversation("group", may: ["messages.pin"]).allows(.messagesSend))
         XCTAssertTrue(try conversation("dm", may: []).allows(.messagesPin))
-        XCTAssertTrue(try conversation("group", may: ["messages.send"]).allows(.messagesFiles))
     }
 
     func testSetsAChannelsPermissionsForARole() {
@@ -128,6 +130,16 @@ final class RolesTests: XCTestCase {
         XCTAssertFalse(ChannelOverrides.hides(hidden, from: hidden), "hidden already")
         XCTAssertFalse(ChannelOverrides.hides(["member": ChannelOverride(refused: [.messagesSend])], from: [:]))
         XCTAssertTrue(ChannelOverrides.hides(hidden.merging(["r1": ChannelOverride(refused: [.channelView])]) { $1 }, from: hidden))
+    }
+
+    func testReadsWhatAGroupsMembersMay() throws {
+        XCTAssertEqual(try conversation("group", may: [], memberMay: ["send", "pin"]).memberMay, ["send", "pin"])
+        XCTAssertNil(try conversation("channel", may: []).memberMay, "null anywhere but a group")
+        // Each let or not, kept in the roster's order.
+        XCTAssertEqual(GroupMay.setting(["send", "pin"], GroupMay.details, true), ["send", "pin", "details"])
+        XCTAssertEqual(GroupMay.setting(["details", "send"], GroupMay.add, true), ["send", "add", "details"])
+        XCTAssertEqual(GroupMay.setting(["send", "pin"], GroupMay.send, false), ["pin"])
+        XCTAssertEqual(GroupMay.setting([], GroupMay.pin, false), [])
     }
 
     func testNamesARoleWhoseNameCouldntBeRead() throws {

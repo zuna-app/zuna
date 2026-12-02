@@ -598,7 +598,7 @@ private struct MessageItem: View {
                 LocationCard(location: location, own: own, messageId: message.id)
             }
             if !message.reactions.isEmpty {
-                ReactionsView(message: message, own: own, server: server, react: { actions.react(message.id, $0, $1) }) {
+                ReactionsView(message: message, own: own, server: server, canReact: actions.reacts, react: { actions.react(message.id, $0, $1) }) {
                     meta
                 }
             } else if !metaInText && !onlyMedia && !onlyRound && sticker == nil {

@@ -37,7 +37,8 @@ struct ShareServer: Codable, Identifiable, Sendable {
         name = entry.name
         url = entry.url
         hasIcon = entry.hasIcon
-        let open = { (chat: ConversationView) in !chat.removed && !chat.blocked && !hidden.contains(chat.key) }
+        // Not one this person may not write in: a channel their role keeps them from, or a group whose members may not.
+        let open = { (chat: ConversationView) in !chat.removed && !chat.blocked && !hidden.contains(chat.key) && chat.allows(.messagesSend) }
         let latest = { (chat: ConversationView) -> String in
             let (author, body) = Format.preview(chat.lastMessage, users: users, selfId: selfId ?? "", kind: chat.kind)
             return author.map { t("notify.senderAndText", ["sender": $0, "text": body]) } ?? body
@@ -55,8 +56,7 @@ struct ShareServer: Codable, Identifiable, Sendable {
             )
         }
         for channel in channels where !channel.unreadable {
-            // Not one where this person's role may not write.
-            guard let chat = channel.conversation, open(chat), chat.allows(.messagesSend) else { continue }
+            guard let chat = channel.conversation, open(chat) else { continue }
             targets.append(ShareTarget(
                 serverId: entry.id,
                 key: chat.key,

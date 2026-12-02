@@ -380,6 +380,8 @@ struct ReactionsView<Meta: View>: View {
     let message: MessageView
     let own: Bool
     let server: AppModel.ServerState
+    /// This person may react here, so a reaction's chip adds theirs or takes it back.
+    var canReact = true
     let react: (String, EmoteRef?) -> Void
     @ViewBuilder var meta: Meta
 
@@ -417,6 +419,8 @@ struct ReactionsView<Meta: View>: View {
                     .background(mine ? (own && model.settings.accent != .neutral ? Color.white : Theme.text1) : Color.white.opacity(0.08), in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .allowsHitTesting(canReact)
+                .accessibilityRemoveTraits(canReact ? [] : .isButton)
                 .accessibilityLabel(t("message.reaction.label", ["reaction": reaction.key, "names": names(reaction, selfId)]))
                 .accessibilityAddTraits(mine ? .isSelected : [])
                 .accessibilityIdentifier(A11y.Chat.reaction(reaction.key))

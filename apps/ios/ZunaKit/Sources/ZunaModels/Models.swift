@@ -603,8 +603,29 @@ public struct ConversationView: Codable, Sendable, Equatable, Identifiable {
     public var slowUntil: Double
     /// What you may do here.
     public var may: [ConversationPermission]
+    /// In a group: what its members who aren't its admins may do, as its roster says, of
+    /// `GroupMay.all`, in that order. Nil anywhere else. Mirrors `GroupMay[] | null`.
+    public var memberMay: [String]?
 
     public var id: String { key }
+}
+
+/// What a group's roster lets its members who aren't admins do. Mirrors `GroupMay`.
+public enum GroupMay {
+    /// Write, react and send files.
+    public static let send = "send"
+    public static let pin = "pin"
+    /// Add people, who see the group's messages from when they joined.
+    public static let add = "add"
+    /// Change the group's name, description and picture.
+    public static let details = "details"
+    /// All of them, in the order the roster keeps them.
+    public static let all = [send, pin, add, details]
+
+    /// What members may do with one let or not, kept in the roster's order.
+    public static func setting(_ may: [String], _ item: String, _ on: Bool) -> [String] {
+        all.filter { $0 == item ? on : may.contains($0) }
+    }
 }
 
 /// A channel everyone on the server whose role sees it can see and join. Mirrors `ChannelView`.
