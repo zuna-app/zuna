@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
@@ -252,6 +253,13 @@ func TestTheRulesLogIsWrittenAndServed(t *testing.T) {
 	if seen, at := read(carol, 0); !slices.Equal(kinds(seen), []string{"role", "user"}) || at != head {
 		t.Fatalf("a member reads %+v, to %d", seen, at)
 	}
+	// Past where all that's left is about a channel they don't see, a member is given none of it, as a list,
+	// and told the log's head, so that they don't take themselves to be behind it.
+	var past map[string]json.RawMessage
+	h.mustDo("GET", "/api/rules?after="+strconv.FormatInt(head-1, 10), carol.token, nil, &past)
+	if string(past["entries"]) != "[]" || string(past["head"]) != strconv.FormatInt(head, 10) {
+		t.Fatalf("a member reading past the hidden channel's part gets %s, to %s", past["entries"], past["head"])
+	}
 	if status, _ := h.do("GET", "/api/channels/"+hidden.ID+"/rules", carol.token, nil, nil); status != http.StatusNotFound {
 		t.Fatalf("a member asking for a hidden channel's part: %d", status)
 	}
@@ -324,5 +332,40 @@ func TestAnswersWithMessagesSayHowFarTheRulesLogHasCome(t *testing.T) {
 		if res.StatusCode != http.StatusOK || res.Header.Get("X-Zuna-Rules") != strconv.FormatInt(head, 10) || !strings.Contains(res.Header.Get("Access-Control-Expose-Headers"), "X-Zuna-Rules") {
 			t.Fatalf("%s: %d, rules %q of %d", path, res.StatusCode, res.Header.Get("X-Zuna-Rules"), head)
 		}
+	}
+}
+
+// A channel made for some roles is never there for anyone else, not even a moment, and only the owner
+// and admins say what a channel says of a role, whoever may manage channels.
+func TestAChannelsPermissionsAreTheOwnersAndAdmins(t *testing.T) {
+	h := newHarness(t)
+	owner := h.owner()
+	builder := h.register("builder", owner.newInvite())
+	member := h.register("member", owner.newInvite())
+	owner.giveRole(builder.userID, owner.newRole("channel.view", "channels.manage"))
+	private := map[string]any{"member": map[string]any{"allowed": []string{}, "refused": []string{"channel.view"}}}
+	made := func(c *client, permissions any) int {
+		status, _ := h.do("POST", "/api/channels", c.token, map[string]any{
+			"id": store.NewID(), "type": "text", "details": []byte("sealed"), "proof": []byte("proof-" + c.userID), "permissions": permissions,
+		}, nil)
+		return status
+	}
+	ws := member.connect()
+	run(t, []expect{
+		{"someone who may manage channels, making one for some roles", http.StatusForbidden, func() int { return made(builder, private) }},
+		{"the same, for everyone", http.StatusCreated, func() int { return made(builder, map[string]any{}) }},
+		{"a role that isn't one", http.StatusBadRequest, func() int { return made(owner, map[string]any{"admin": map[string]any{"refused": []string{"channel.view"}}}) }},
+		{"the owner, making one for some roles", http.StatusCreated, func() int { return made(owner, private) }},
+	})
+	ws.waitFor("channels")
+	var list struct {
+		Channels []store.Channel `json:"channels"`
+	}
+	h.mustDo("GET", "/api/channels", member.token, nil, &list)
+	if len(list.Channels) != 1 {
+		t.Fatalf("a member is listed %d channels", len(list.Channels))
+	}
+	if status, _ := h.do("PUT", "/api/channels/"+list.Channels[0].ID+"/permissions", builder.token, map[string]any{"permissions": private}, nil); status != http.StatusForbidden {
+		t.Fatalf("someone who may manage channels setting one's permissions: %d", status)
 	}
 }

@@ -71,8 +71,9 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request, ses
 		Sounds *bool `json:"sounds"`
 		// Left out, people may watch YouTube together there.
 		Watch *bool `json:"watch"`
-		// Member doesn't see it, which only the owner and admins may say.
-		AdminOnly bool `json:"admin_only"`
+		// What it says of roles from the start, which only the owner and admins may say, so that
+		// one for some roles is never there for anyone else, not even for a moment.
+		Permissions map[string]store.Override `json:"permissions"`
 		// Seconds each person waits between messages, or 0.
 		SlowMode int    `json:"slow_mode"`
 		Proof    []byte `json:"proof"`
@@ -86,12 +87,18 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request, ses
 	}
 	// What a channel says of roles is for the owner and admins alone.
 	overrides := map[string]store.Override{}
-	if body.AdminOnly {
-		if !sess.Manages() {
-			writeError(w, http.StatusForbidden, "forbidden", "Only server admins can do this.")
+	for role, override := range body.Permissions {
+		if store.Manager(role) || (role != store.RoleMember && !store.ValidID(role)) || !override.Valid() {
+			writeError(w, http.StatusBadRequest, "bad_request", "Those permissions aren't valid.")
 			return
 		}
-		overrides[store.RoleMember] = store.Override{Refused: store.PermChannelView}
+		if override != (store.Override{}) {
+			overrides[role] = override
+		}
+	}
+	if len(overrides) > 0 && !sess.Manages() {
+		writeError(w, http.StatusForbidden, "forbidden", "Only server admins can do this.")
+		return
 	}
 	channel, err := s.db.CreateChannel(r.Context(), body.ID, sess.UserID, body.Type, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds == nil || *body.Sounds, body.Watch == nil || *body.Watch, overrides, body.SlowMode, body.Proof)
 	if err != nil {
@@ -115,7 +122,6 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request, ses
 		ScreenLimit *int   `json:"screen_limit"`
 		Sounds      *bool  `json:"sounds"`
 		Watch       *bool  `json:"watch"`
-		AdminOnly   *bool  `json:"admin_only"`
 		SlowMode    *int   `json:"slow_mode"`
 	}
 	if !readJSONUpTo(w, r, maxDetailsBody, &body) {
@@ -125,31 +131,13 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request, ses
 		writeError(w, http.StatusBadRequest, "bad_request", "That channel isn't valid.")
 		return
 	}
-	// Whether Member sees it is what it says of a role, which is for the owner and admins alone.
-	var memberSees *bool
-	if body.AdminOnly != nil {
-		if !sess.Manages() {
-			writeError(w, http.StatusForbidden, "forbidden", "Only server admins can do this.")
-			return
-		}
-		sees := !*body.AdminOnly
-		memberSees = &sees
-	}
 	id := r.PathValue("id")
-	if err := s.db.UpdateChannel(r.Context(), id, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds, body.Watch, memberSees, body.SlowMode); err != nil {
+	if err := s.db.UpdateChannel(r.Context(), id, body.Details, body.UserLimit, body.ScreenLimit, body.Sounds, body.Watch, body.SlowMode); err != nil {
 		writeFailure(w, err)
 		return
 	}
 	if body.ScreenLimit != nil && *body.ScreenLimit == screenLimitOff {
 		s.endShares(r.Context(), "rules", func(share *screenShare) bool { return share.ChannelID == id })
-	}
-	if memberSees != nil {
-		// Whoever stops seeing it is taken out, and their apps forget it was there. Who's in its
-		// voice channel is then for its members alone.
-		if err := s.settleChannels(r, sess.UserID); err != nil {
-			writeFailure(w, err)
-			return
-		}
 	}
 	s.broadcastChannels()
 	writeOK(w)

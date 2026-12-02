@@ -111,9 +111,9 @@ func (d *DB) CreateChannel(ctx context.Context, id, creator, channelType string,
 }
 
 // UpdateChannel replaces a channel's sealed details and, if given, its limits, whether
-// the soundboard plays there, whether people may watch together there, its slow mode,
-// and whether Member sees it, which leaves the rest of what it says of Member as it was.
-func (d *DB) UpdateChannel(ctx context.Context, id string, details []byte, userLimit, screenLimit *int, sounds, watch, memberSees *bool, slowMode *int) error {
+// the soundboard plays there, whether people may watch together there, and its slow mode.
+// What it says of roles is SetChannelPermissions'.
+func (d *DB) UpdateChannel(ctx context.Context, id string, details []byte, userLimit, screenLimit *int, sounds, watch *bool, slowMode *int) error {
 	return d.tx(ctx, func(tx handle) error {
 		var slowBefore int
 		err := tx.QueryRowContext(ctx, `SELECT slow_mode FROM channels WHERE id = ?`, id).Scan(&slowBefore)
@@ -127,29 +127,9 @@ func (d *DB) UpdateChannel(ctx context.Context, id string, details []byte, userL
 			return err
 		}
 		if slowMode != nil && *slowMode != slowBefore {
-			if err := appendRules(ctx, tx, RulesEntry{Kind: RulesSlow, Subject: id, Seconds: *slowMode}); err != nil {
-				return err
-			}
+			return appendRules(ctx, tx, RulesEntry{Kind: RulesSlow, Subject: id, Seconds: *slowMode})
 		}
-		if memberSees == nil {
-			return nil
-		}
-		overrides, err := overridesIn(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		held := overrides[id]
-		if held == nil {
-			held = map[string]Override{}
-		}
-		member := held[RoleMember]
-		member.Allowed &^= PermChannelView
-		member.Refused &^= PermChannelView
-		if !*memberSees {
-			member.Refused |= PermChannelView
-		}
-		held[RoleMember] = member
-		return setOverrides(ctx, tx, id, held)
+		return nil
 	})
 }
 

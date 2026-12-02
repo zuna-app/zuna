@@ -755,7 +755,8 @@ func (d *DB) RulesAfter(ctx context.Context, after int64, limit int, sees func(c
 	var entries []RulesEntry
 	var head int64
 	err := d.tx(ctx, func(tx handle) error {
-		entries = nil
+		// A list even when none of it is for the reader, who still goes on from the head.
+		entries = []RulesEntry{}
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM rules_log`).Scan(&head); err != nil {
 			return err
 		}

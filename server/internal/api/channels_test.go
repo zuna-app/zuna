@@ -31,12 +31,13 @@ func (c *client) createChannel(kind string, limit int) *store.Channel {
 	return out.Channel
 }
 
-// createAdminOnlyChannel makes a channel only the server's admins see.
+// createAdminOnlyChannel makes a channel Member doesn't see, which only the server's admins see then.
 func (c *client) createAdminOnlyChannel(kind string) *store.Channel {
 	c.h.t.Helper()
 	var out channelResult
 	c.h.mustDo("POST", "/api/channels", c.token, map[string]any{
-		"id": store.NewID(), "type": kind, "details": []byte("sealed"), "admin_only": true, "proof": []byte("proof-" + c.userID),
+		"id": store.NewID(), "type": kind, "details": []byte("sealed"), "proof": []byte("proof-" + c.userID),
+		"permissions": map[string]any{"member": map[string]any{"allowed": []string{}, "refused": []string{"channel.view"}}},
 	}, &out)
 	if out.Channel.Permissions[store.RoleMember].Refused&store.PermChannelView == 0 {
 		c.h.t.Fatalf("made %+v", out.Channel)
@@ -188,10 +189,10 @@ func TestEveryoneIsAMemberOfAChannel(t *testing.T) {
 	}
 }
 
-// An admin-only channel is there for the server's admins alone: nobody else is listed it
-// or who's in its voice channel, or may come in, and whoever stops being an admin, or is
-// in a channel as it's made admin-only, is taken out of it.
-func TestAdminOnlyChannelsAreForAdminsAlone(t *testing.T) {
+// A channel Member doesn't see is there for the owner and admins alone: nobody else is listed
+// it or who's in its voice channel, or may come in, and whoever stops being an admin, or is
+// in a channel as Member stops seeing it, is taken out of it.
+func TestAChannelMemberDoesntSeeIsForTheRolesThatDo(t *testing.T) {
 	h := newHarness(t)
 	owner := h.owner()
 	admin := h.register("admin", owner.newInvite())
@@ -268,7 +269,7 @@ func TestAdminOnlyChannelsAreForAdminsAlone(t *testing.T) {
 
 	// Made admin-only, a channel takes everyone else out, and made open again, they may come back.
 	member.joinChannel(open.ID, false)
-	h.mustDo("PATCH", "/api/channels/"+open.ID, owner.token, map[string]any{"details": []byte("sealed"), "admin_only": true}, nil)
+	h.mustDo("PUT", "/api/channels/"+open.ID+"/permissions", owner.token, map[string]any{"permissions": map[string]any{"member": map[string]any{"allowed": []string{}, "refused": []string{"channel.view"}}}}, nil)
 	if removed := memberSocket.waitFor("group_removed"); removed["group_id"] != open.ID {
 		t.Fatalf("told %+v", removed)
 	}
@@ -278,11 +279,11 @@ func TestAdminOnlyChannelsAreForAdminsAlone(t *testing.T) {
 	if ids, _ := listed(member); len(ids) != 0 {
 		t.Fatalf("a member is listed %v", ids)
 	}
-	h.mustDo("PATCH", "/api/channels/"+open.ID, owner.token, map[string]any{"details": []byte("sealed"), "admin_only": false}, nil)
+	h.mustDo("PUT", "/api/channels/"+open.ID+"/permissions", owner.token, map[string]any{"permissions": map[string]any{}}, nil)
 	member.joinChannel(open.ID, false)
 
 	// Its voice channel, made open, is everyone's to hear about again.
-	h.mustDo("PATCH", "/api/channels/"+hidden.ID, owner.token, map[string]any{"details": []byte("sealed"), "admin_only": false}, nil)
+	h.mustDo("PUT", "/api/channels/"+hidden.ID+"/permissions", owner.token, map[string]any{"permissions": map[string]any{}}, nil)
 	ownerSocket.sendVoice(hidden.ID, map[string]any{"muted": true})
 	if heard := memberSocket.waitFor("voice"); heard["channel_id"] != hidden.ID {
 		t.Fatalf("a member heard %+v", heard)
