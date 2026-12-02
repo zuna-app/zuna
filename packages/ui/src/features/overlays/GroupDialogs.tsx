@@ -230,7 +230,8 @@ export function AddMembers({ groupId, onClose }: { groupId: string; onClose: () 
         </>
       }
     >
-      {conversation?.historyVisible && (
+      {/* History is the admins' to hand on: whoever a member adds reads from when they came. */}
+      {conversation?.historyVisible && mayIn(conversation, "group.manage") && (
         <div className="notice">
           <UsersRound size={15} />
           <span>{t("groups.add.historyNote")}</span>

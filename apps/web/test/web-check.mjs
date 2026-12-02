@@ -1346,6 +1346,22 @@ async function runIn(name) {
     await again.keyboard.press("Escape");
     await mods.waitFor({ state: "detached", timeout: 20_000 });
     check("someone whose role no longer sees a channel loses it", true);
+    // A group's admin says what its members may: with sending off, a member has a line in place of the message box.
+    await again.getByRole("button", { name: "New group", exact: true }).click();
+    await fill(again.getByLabel("Group name"), "Planning");
+    await again.getByRole("checkbox", { name: /Lee Leaving/ }).click();
+    await again.getByRole("button", { name: /^Create/ }).click();
+    await again.locator(".chat-title", { hasText: "Planning" }).waitFor({ timeout: 15_000 });
+    await again.getByRole("button", { name: "Details", exact: true }).click();
+    await again.getByRole("switch", { name: "Send messages" }).click();
+    await again.getByRole("switch", { name: "Send messages", checked: false }).waitFor({ timeout: 15_000 });
+    await sleep(300);
+    await again.screenshot({ path: prefix("08e-members-may") });
+    await gone.locator(".conv-row", { hasText: "Planning" }).click();
+    await gone.locator(".composer-disabled", { hasText: "Only this group's admins can send messages here." }).waitFor({ timeout: 20_000 });
+    check("a group's admin says what its members may, which holds them to it", (await gone.locator(".composer-input").count()) === 0);
+    await sleep(300);
+    await gone.screenshot({ path: prefix("08e-group-read-only") });
 
     await gone.getByLabel("Settings", { exact: true }).click();
     await gone.getByRole("button", { name: "Delete account" }).click();

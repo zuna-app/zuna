@@ -1,4 +1,4 @@
-import type { ConversationView, ReportReason } from "@zuna/core";
+import type { ConversationView, GroupMay, ReportReason } from "@zuna/core";
 import {
   AtSign,
   Ban,
@@ -323,6 +323,40 @@ function BlockRow({ userId, name }: { userId: string; name: string }) {
   );
 }
 
+/** What a group's roster can let its members who aren't admins do, in order, with what each is called and does. */
+const MEMBERS_MAY: { name: GroupMay; label: () => string; hint: () => string }[] = [
+  { name: "send", label: () => t("details.group.maySend"), hint: () => t("details.group.maySendHint") },
+  { name: "pin", label: () => t("details.group.mayPin"), hint: () => t("details.group.mayPinHint") },
+  { name: "add", label: () => t("details.group.mayAdd"), hint: () => t("details.group.mayAddHint") },
+  { name: "details", label: () => t("details.group.mayDetails"), hint: () => t("details.group.mayDetailsHint") },
+];
+
+/** What a group's members who aren't admins may do, for its admins, who alone change it, in its roster. */
+function MembersMayRows({ conversation }: { conversation: ConversationView }) {
+  const session = useApp((state) => state.session);
+  const { busy, run } = useAction();
+  const may = conversation.memberMay ?? [];
+  const set = (name: GroupMay, on: boolean) => {
+    const next = on ? [...may, name] : may.filter((item) => item !== name);
+    void run(() => session().setGroupMay(conversation.groupId!, next));
+  };
+  return (
+    <div className="side-section">
+      <h4>{t("details.group.membersMay")}</h4>
+      <p className="side-hint" style={{ padding: "0 8px 6px" }}>{t("details.group.membersMayHint")}</p>
+      {MEMBERS_MAY.map((item) => (
+        <div key={item.name} className="side-row">
+          <span className="grow">
+            {item.label()}
+            <span className="side-hint">{item.hint()}</span>
+          </span>
+          <Switch on={may.includes(item.name)} onChange={(on) => !busy && set(item.name, on)} label={item.label()} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** A channel's details: what it's for, and what's been shared there. Who's in it is everyone. */
 function ChannelInfo({ conversation }: { conversation: ConversationView }) {
   const server = useActiveServer();
@@ -518,6 +552,8 @@ function GroupInfo({ conversation }: { conversation: ConversationView }) {
           </div>
         </div>
       )}
+
+      {mayManage && <MembersMayRows conversation={conversation} />}
 
       <PreferenceRows conversation={conversation} />
 

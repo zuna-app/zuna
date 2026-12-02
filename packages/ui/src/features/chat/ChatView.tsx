@@ -511,10 +511,10 @@ export function ChatView({ conversation, voice, onClose }: { conversation: Conve
           <div className="composer-disabled">
             <X size={15} /> {peer.deleted ? t("composer.disabled.deleted") : t("composer.disabled.removed")}
           </div>
-        ) : isChannel && !mayIn(conversation, "messages.send") ? (
-          // Where this person's role may not write, a line says so in place of the message box.
+        ) : (isChannel || conversation.kind === "group") && !mayIn(conversation, "messages.send") ? (
+          // Where this person's role, or a group's roster, doesn't let them write, a line says so in place of the message box.
           <div className="composer-disabled">
-            <Lock size={15} /> {t("composer.disabled.readOnly")}
+            <Lock size={15} /> {isChannel ? t("composer.disabled.readOnly") : t("composer.disabled.groupAdmins")}
           </div>
         ) : conversation.blocked && peer ? (
           <div className="composer-disabled">
