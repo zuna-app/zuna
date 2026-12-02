@@ -162,9 +162,6 @@ public final class TelegramBridge: @unchecked Sendable {
     /// The process doesn't hold the core's lock, under which TDLib's database is: TDLib was closed
     /// before it went, and nothing is started until it's back (`letGo`, `takeBack`).
     private var lockGone: Bool
-    /// A run was closed for the lock while it was wanted: the core is told it went (`zunaRestarted`)
-    /// before the next one starts.
-    private var restartOwed = false
     private var tokens = TelegramBridge.burst
     private var filled = Date()
     /// The app's push token from Apple, as hex, which Telegram pushes the account's messages to.
@@ -271,9 +268,12 @@ public final class TelegramBridge: @unchecked Sendable {
     /// is under that lock, in the App Group, where iOS ends a process it suspends with a lock held
     /// (docs/IOS_TELEGRAM_SHARE_PLAN.md). The run is taken away before anything is sent, so that
     /// nothing the closing client says reaches the core, which would take its close for the
-    /// session ended elsewhere. It stays wanted, and nothing starts until `takeBack`. `done` says,
-    /// on the broker's queue, whether TDLib closed within `limit`: one that didn't is given up on
-    /// rather than waited for, and finishes closing when it does.
+    /// session ended elsewhere. It stays wanted, and nothing starts until `takeBack`. The core is
+    /// told at once that the run it had went (`zunaRestarted`), not as the next one starts: the app
+    /// shows a chat a notification's tap opened before it has its data back, and what the core
+    /// asks then waits for the next run to be signed in, where the broker would refuse it. `done`
+    /// says, on the broker's queue, whether TDLib closed within `limit`: one that didn't is given
+    /// up on rather than waited for, and finishes closing when it does.
     public func letGo(within limit: TimeInterval = TelegramBridge.letGoWait, done: @escaping @Sendable (Bool) -> Void) {
         queue.async { [self] in
             lockGone = true
@@ -281,7 +281,7 @@ public final class TelegramBridge: @unchecked Sendable {
             forShare = false
             guard let closing = run else { return done(stopping == 0) }
             run = nil
-            restartOwed = restartOwed || wanted
+            if wanted { deliver(Self.encode(["@type": "zunaRestarted"])) }
             stopping += 1
             let started = Date()
             Thread.detachNewThread { [self] in
@@ -303,15 +303,11 @@ public final class TelegramBridge: @unchecked Sendable {
     }
 
     /// The process holds the core's lock again: TDLib starts, if it's wanted and nothing else
-    /// holds it back, and the core is told first that the run before it went.
+    /// holds it back. The core heard that the run before it went as it was closed (`letGo`).
     public func takeBack() {
         queue.async { [self] in
             guard lockGone else { return }
             lockGone = false
-            if restartOwed {
-                restartOwed = false
-                if wanted { deliver(Self.encode(["@type": "zunaRestarted"])) }
-            }
             resume()
         }
     }

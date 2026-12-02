@@ -898,8 +898,10 @@ export class TelegramSession {
         this.setConnection(update.retrying === true ? "connecting" : "offline");
         return this.setLink({ step: "failed", reason: t("telegram.telegramStoppedWorkingHere", { reason: str(update.reason, 200) }) });
       case "zunaRestarted":
-        // A new engine, which says where it stands as it starts: until then it's connecting, and
-        // what the one before it said of its connection is nobody's.
+        // The engine went and a new one takes its place, at once on the desktop, and on the iPhone
+        // once the app has its data back. It says where it stands as it starts: until then it's
+        // connecting, what the one before it said of its connection is nobody's, and what's asked
+        // meanwhile waits for it to be signed in (`untilReady`).
         this.signedIn = false;
         this.calls.reset();
         this.engine.failAll(new TelegramError(t("telegram.telegramRestarted"), 503));

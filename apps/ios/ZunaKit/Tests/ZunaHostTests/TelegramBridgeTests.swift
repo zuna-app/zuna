@@ -208,16 +208,21 @@ final class TelegramBridgeTests: XCTestCase {
     }
 
     /// TDLib's database is under the core's lock (docs/IOS_TELEGRAM_SHARE_PLAN.md): closed before the
-    /// process lets go of it, without the core hearing of the close, and started again once it's back.
+    /// process lets go of it, without the core hearing TDLib's close, though it hears at once that
+    /// the run went, and started again once it's back.
     func testLettingGoOfTheLockClosesTDLibUnheardAndTakingItBackStartsAnother() throws {
         let launch = try Launch(state: "authorizationStateReady")
         defer { launch.clean() }
         try launch.makeDatabase()
         XCTAssertNil(launch.bridge.start(linked: true))
         launch.heard.wait(for: "authorizationStateReady", times: 1)
+        XCTAssertEqual(launch.heard.count("zunaRestarted"), 0)
         XCTAssertEqual(letGo(launch.bridge), true)
         XCTAssertTrue(launch.engine.client(1).isClosed)
         XCTAssertTrue(launch.engine.client(1).sent.contains { $0["@type"] as? String == "close" })
+        // The core hears at once that the run went, so that what it asks before the next one is
+        // signed in waits for it, as a chat a notification's tap opens while the app wakes.
+        XCTAssertEqual(launch.heard.count("zunaRestarted"), 1)
         // Its close is nobody's: the core would take it for the session ended from another device.
         Thread.sleep(forTimeInterval: 0.1)
         XCTAssertEqual(launch.heard.count("authorizationStateClosed"), 0)
@@ -228,11 +233,11 @@ final class TelegramBridgeTests: XCTestCase {
         launch.bridge.wake()
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertEqual(launch.engine.made, 1)
-        // Back, the core hears the run before went, and another starts on the same database.
+        // Back, another starts on the same database, which the core heard of already.
         launch.bridge.takeBack()
-        launch.heard.wait(for: "zunaRestarted", times: 1)
         launch.engine.client(2).waitFor("setTdlibParameters")
         launch.heard.wait(for: "authorizationStateReady", times: 2)
+        XCTAssertEqual(launch.heard.count("zunaRestarted"), 1)
         XCTAssertEqual(launch.engine.mostOpen, 1)
         XCTAssertTrue(launch.hasDatabase)
         // With nothing running, letting go says so at once.
