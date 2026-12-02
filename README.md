@@ -25,7 +25,7 @@
   <p><a href="https://apps.apple.com/app/id6766357402"><img alt="Download on the App Store" src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us" height="48"></a></p>
 </div>
 
-Zuna looks like the chat apps you know: servers as icons on a rail, channels anyone can join, direct messages with everyone on the server, and invite-only groups. The difference is that nobody owns it. Anyone can run a server in a few minutes, and that server only ever holds ciphertext, so even the person running it can't read a word.
+Zuna looks like the chat apps you know: servers as icons on a rail, channels whoever's role lets them can join, direct messages with everyone on the server, and invite-only groups. The difference is that nobody owns it. Anyone can run a server in a few minutes, and that server only ever holds ciphertext, so even the person running it can't read a word.
 
 > [!NOTE]
 > Zuna is **pre-1.0**. 0.1.0 is its first stable release, and nightlies are built from `main` several times a day. Expect rough edges, and read [the limits](#honest-limits) before trusting it with anything high-risk.
@@ -51,7 +51,7 @@ Zuna looks like the chat apps you know: servers as icons on a rail, channels any
 
 - **Chat:** replies, editing, reactions, pins, forwarding across servers, Markdown with spoilers and code blocks, photos, video and any file, voice and video messages, disappearing messages, saved messages, read receipts and typing
 - **Voice:** voice channels you click to join, calls in any chat that ring like a phone call, cameras, screen sharing, push to talk, noise cancelling, a soundboard, and watching a YouTube video together in sync
-- **Communities:** text and voice channels anyone on the server can join, invite-only groups, admins, invites, bans, slow mode, and one [7TV](https://7tv.app) emote set per server, animated and zero-width ones included
+- **Communities:** text and voice channels, each with what every role may do there, invite-only groups whose admins say what members may, roles with their own colours and permissions, invites, bans, slow mode, and one [7TV](https://7tv.app) emote set per server, animated and zero-width ones included
 - **Privacy:** location, camera and time stripped from photos and videos by default, online status you can hide, history that follows you to a new device without the server reading it, and sixteen emoji to compare to prove nobody is in the middle
 - **Bots:** accounts a program runs, with keys of their own, through `zuna-bot`, which gives your code an API shaped like Telegram's ([BOTS.md](docs/BOTS.md))
 
@@ -142,7 +142,7 @@ npm test               # every suite: crypto, server, core, bot and more
 - [Architecture and protocol](docs/ARCHITECTURE.md)
 - [The desktop app](docs/DESKTOP_APP.md), [the iPhone and iPad app](docs/IOS.md), [plugins](docs/PLUGINS.md) and [Telegram](docs/TELEGRAM.md)
 - [A SOCKS5 proxy](docs/SOCKS5.md) and [watching YouTube together](docs/WATCH_TOGETHER.md)
-- [Bots](docs/BOTS.md)
+- [Bots](docs/BOTS.md) and [roles and permissions](docs/PERMISSIONS.md)
 - [Screen sharing](docs/SCREEN_SHARE.md)
 - [Releases](docs/RELEASES.md) and [the roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)

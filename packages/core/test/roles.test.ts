@@ -1,4 +1,4 @@
-// Roles of a server's own making, and what everyone may do by them (docs/PERMISSIONS_PLAN.md):
+// Roles of a server's own making, and what everyone may do by them (docs/PERMISSIONS.md):
 // each a promise the apps keep, or an attack they turn away.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

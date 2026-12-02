@@ -631,7 +631,7 @@ CREATE INDEX IF NOT EXISTS group_events_target ON group_events(target_user);
 `, `
 -- Roles of a server's own making and what they may do, what channels say of them, and the
 -- rules log of every change to who may do what, which the apps judge what's sealed by
--- (roles.go, docs/PERMISSIONS_PLAN.md). Permissions are bits, which never move: Member's
+-- (roles.go, docs/PERMISSIONS.md). Permissions are bits, which never move: Member's
 -- are what members could do before, less inviting, making bots and sharing a screen where
 -- the server's settings said so, and an admin-only channel one Member doesn't see.
 CREATE TABLE roles (
@@ -682,11 +682,11 @@ UPDATE settings SET value = REPLACE(REPLACE(REPLACE(value, '"who":"everyone"', '
 ALTER TABLE channels DROP COLUMN admin_only;
 `, `
 -- When a message was last pinned or unpinned, which the apps judge whoever did it by
--- (docs/PERMISSIONS_PLAN.md, "The rules, as they were"). A pin from before has its pin's time.
+-- (docs/PERMISSIONS.md, "The rules, as they were"). A pin from before has its pin's time.
 ALTER TABLE messages ADD COLUMN pin_at INTEGER;
 UPDATE messages SET pin_at = pinned_at WHERE pinned_at IS NOT NULL;
 `, `
 -- What a group's members who aren't admins may do, as its roster says, kept from its admins' commits
--- (docs/PERMISSIONS_PLAN.md, "Groups: what members may do"): write and pin, as before rosters said.
+-- (docs/PERMISSIONS.md, "Groups: what members may do"): write and pin, as before rosters said.
 ALTER TABLE groups ADD COLUMN member_may INTEGER NOT NULL DEFAULT 3;
 `}

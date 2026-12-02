@@ -8,7 +8,7 @@ import (
 
 // GroupMay is what a group's members who aren't admins may do, as its roster says: the server
 // can't read the roster, so it keeps a copy from its admins' commits, and holds members to it
-// for what goes by a named route (docs/PERMISSIONS_PLAN.md, "Groups: what members may do").
+// for what goes by a named route (docs/PERMISSIONS.md, "Groups: what members may do").
 type GroupMay int64
 
 const (

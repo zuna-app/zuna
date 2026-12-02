@@ -1,4 +1,4 @@
-// Roles and what they may do (docs/PERMISSIONS_PLAN.md). Who holds which role, and what each
+// Roles and what they may do (docs/PERMISSIONS.md). Who holds which role, and what each
 // role may do, is the server's word. This is what the core works out from it, with nothing of
 // a session in it.
 
@@ -123,7 +123,7 @@ export const groupMemberMay = (may: readonly GroupMay[]): ConversationPermission
 //
 // What's sealed names nobody to the server, so the apps hold everyone to their roles for it, each
 // by the rules of its own time: the server keeps a log of every change to who may do what, at its
-// time, which an app reads whole and asks (docs/PERMISSIONS_PLAN.md, "The rules, as they were").
+// time, which an app reads whole and asks (docs/PERMISSIONS.md, "The rules, as they were").
 
 /** One entry of the rules log, as the server writes it (server/internal/store/roles.go), each the whole of what it says of its subject. */
 export type RulesEntry =

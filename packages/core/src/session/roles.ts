@@ -111,7 +111,7 @@ export abstract class SessionRoles extends SessionChanges {
   // --- The rules log ---
   //
   // What's sealed names nobody to the server, so the apps hold everyone to their roles for it, by the
-  // rules of its own time, which the server keeps a log of (docs/PERMISSIONS_PLAN.md, "The rules, as
+  // rules of its own time, which the server keeps a log of (docs/PERMISSIONS.md, "The rules, as
   // they were"). Each thing is judged once, as it's taken in, by its time on the server's clock.
 
   /** Reads the rules log on from where it was, a page at a time, one read at a time. */

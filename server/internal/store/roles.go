@@ -10,7 +10,7 @@ import (
 )
 
 // Perm is a set of permissions, one bit each, as roles hold them and channels change them
-// for a role (docs/PERMISSIONS_PLAN.md). The apps see them by name.
+// for a role (docs/PERMISSIONS.md). The apps see them by name.
 type Perm uint64
 
 const (
@@ -655,7 +655,7 @@ const (
 	RulesSlow = "slow"
 )
 
-// RulesEntry is one change to who may do what, at the server's time (docs/PERMISSIONS_PLAN.md,
+// RulesEntry is one change to who may do what, at the server's time (docs/PERMISSIONS.md,
 // "The rules, as they were"). A channel's entries name it as their subject.
 type RulesEntry struct {
 	Seq     int64

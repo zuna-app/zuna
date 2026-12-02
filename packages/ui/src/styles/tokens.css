@@ -47,7 +47,7 @@
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   --message-size: 14.5px;
 
-  /* Roles' colours, by number, as every app draws them (docs/PERMISSIONS_PLAN.md): readable on the dark surfaces. */
+  /* Roles' colours, by number, as every app draws them (docs/PERMISSIONS.md): readable on the dark surfaces. */
   --role-1: #f2555a;
   --role-2: #f78a3e;
   --role-3: #f2b33d;

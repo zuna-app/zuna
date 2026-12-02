@@ -18,7 +18,7 @@ import { BOT_SETUPS, PLAY_FRESH_MS, type BotSetups, type CachedRole, type Cached
 import { SessionChannels } from "./channels";
 
 export abstract class SessionServer extends SessionChannels {
-  // --- Roles ---
+  // --- Roles: managing them ---
 
   /**
    * Takes on the roles the server lists, in its order, believing only the names and colours of its

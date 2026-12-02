@@ -38,7 +38,7 @@ pub fn css(value: &str) -> Hsla {
 }
 
 /// Roles' colours, numbered from 1 as the core keeps them, as every app draws them
-/// (`--role-1` to `--role-12` in tokens.css, docs/PERMISSIONS_PLAN.md): readable on the dark surfaces.
+/// (`--role-1` to `--role-12` in tokens.css, docs/PERMISSIONS.md): readable on the dark surfaces.
 pub const ROLE_COLOURS: [u32; 12] = [0xf2555a, 0xf78a3e, 0xf2b33d, 0x4cc38a, 0x3dbfb0, 0x4ab8e0, 0x5b8def, 0x8b8ef5, 0xb57ef0, 0xec6fb0, 0xc59a76, 0xa0a7b4];
 
 /// A role's colour by its number, or nothing for none (0) or one the palette doesn't have.

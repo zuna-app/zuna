@@ -6,7 +6,7 @@ export type Role = string;
 export type BuiltinRole = "owner" | "admin" | "member";
 export type GroupRole = "admin" | "member";
 
-/** What a role may do on the whole server (docs/PERMISSIONS_PLAN.md). */
+/** What a role may do on the whole server (docs/PERMISSIONS.md). */
 export type ServerPermission =
   | "server.manage"
   | "channels.manage"

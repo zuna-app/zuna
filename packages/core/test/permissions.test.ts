@@ -1,5 +1,5 @@
 // What the apps hold everyone to, for what's sealed and names nobody to the server, by the rules of its
-// own time (docs/PERMISSIONS_PLAN.md, "Who holds whom to what"): each test an attack or a promise.
+// own time (docs/PERMISSIONS.md, "Who holds whom to what"): each test an attack or a promise.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { previewPush } from "../src/push";

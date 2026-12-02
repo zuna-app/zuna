@@ -1,4 +1,4 @@
-// The rules log, asked what someone could do at a time (docs/PERMISSIONS_PLAN.md, "The rules, as they were").
+// The rules log, asked what someone could do at a time (docs/PERMISSIONS.md, "The rules, as they were").
 
 import { describe, expect, it } from "vitest";
 import { parseRulesEntry, RULES_MARGIN_MS, RulesLog, type RulesEntry } from "../src/permissions";

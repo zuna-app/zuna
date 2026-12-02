@@ -11,7 +11,7 @@ import (
 	"zuna/server/internal/store"
 )
 
-// Roles and what they may do (docs/PERMISSIONS_PLAN.md). Who holds which role, and what each
+// Roles and what they may do (docs/PERMISSIONS.md). Who holds which role, and what each
 // role may do, is the server's word: it holds people to whatever goes by a named route, and
 // the apps hold them to what's sealed by the rules log.
 
