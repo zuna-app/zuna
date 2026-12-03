@@ -39,6 +39,9 @@ describe("an invite link", () => {
     expect(parseInviteLink("zuna://[bad")).toBeNull();
     expect(parseInviteLink("https://chat.example.com/settings")).toBeNull();
     expect(parseInviteLink("https://[bad/invite/x")).toBeNull();
+    // A code whose escapes don't decode, which the fuzzer found throwing.
+    expect(parseInviteLink("https://chat.example.com/invite/%zz")).toBeNull();
+    expect(parseInviteLink("https://chat.example.com/invite/%abcdef#k=AAAA")).toBeNull();
     // Plain HTTP only reaches this machine.
     expect(parseInviteLink("http://chat.example.com/invite/x")).toBeNull();
     expect(parseInviteLink("http://localhost:8787/invite/x")).toMatchObject({ url: "http://localhost:8787", code: "x" });

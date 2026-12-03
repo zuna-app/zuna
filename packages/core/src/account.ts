@@ -161,15 +161,17 @@ export function parseInviteLink(input: string): ParsedInvite | null {
   const match = parsed.pathname.match(/^(.*)\/invite\/([^/]+)\/?$/);
   if (!match) return null;
   let url: string;
+  let code: string;
   try {
     url = normalizeServerUrl(`${parsed.protocol}//${parsed.host}${match[1]}`);
+    code = decodeURIComponent(match[2]!);
   } catch {
     return null;
   }
   const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
   const pin = pinIn(parsed.hash);
   if (pin) checkPinnable(url);
-  return { url, code: decodeURIComponent(match[2]!), communityKey: fragment.get("k"), pin, log: fragment.get("log"), bot: parseBotSetup(fragment.get("bot")) };
+  return { url, code, communityKey: fragment.get("k"), pin, log: fragment.get("log"), bot: parseBotSetup(fragment.get("bot")) };
 }
 
 /** A server's address, from what someone entered: the address itself, maybe with a pin, or any of its invite links. */
