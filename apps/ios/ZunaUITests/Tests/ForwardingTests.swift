@@ -135,9 +135,14 @@ final class ForwardingTests: XCTestCase {
         openPrivacy()
         let toggle = zuna.app.switches[A11y.Settings.linkPreviews]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        // Sending a link's video goes with previews, as its video is fetched as they are.
+        let videos = zuna.app.switches[A11y.Settings.linkVideos]
+        XCTAssertTrue(videos.waitForExistence(timeout: 5))
+        XCTAssertEqual(videos.value as? String, "1")
         zuna.screenshot("114-link-preview-setting")
         zuna.toggle(A11y.Settings.linkPreviews)
         try waitFor("previews to be off") { toggle.value as? String == "0" }
+        try waitFor("the video switch to go") { !videos.exists }
 
         zuna.tab("Chats").tap()
         let row = zuna.element(A11y.ChatList.row("user:\(aliceId)"))

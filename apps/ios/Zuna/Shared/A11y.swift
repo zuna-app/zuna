@@ -442,6 +442,7 @@ enum A11y {
         static let showOnline = "settings.showOnline"
         static let blocked = "settings.blocked"
         static let linkPreviews = "settings.linkPreviews"
+        static let linkVideos = "settings.linkVideos"
         static let removeMetadata = "settings.removeMetadata"
         static let playYouTube = "settings.playYouTube"
         static let proxy = "settings.proxy"

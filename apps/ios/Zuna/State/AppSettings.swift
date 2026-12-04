@@ -12,6 +12,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var appLock = false
     /// This device fetches a page to preview the first link in a message being written.
     var linkPreviews = true
+    /// A link to a Streamable video with a preview goes with the video itself, downloaded by this device.
+    var linkVideos = true
     /// Before a file is sent, this device takes out where, when and on what it was made.
     var removeMetadata = true
 

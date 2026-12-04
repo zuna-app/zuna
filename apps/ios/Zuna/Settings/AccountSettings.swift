@@ -232,6 +232,16 @@ struct DevicePrivacyView: View {
             } footer: {
                 Text(t("settings.privacy.linkPreviewsHint"))
             }
+            // A link's video is fetched as its preview is, so it goes with previews.
+            if model.settings.linkPreviews {
+                Section {
+                    Toggle(t("settings.privacy.linkVideos"), isOn: Binding(get: { model.settings.linkVideos }, set: { model.settings.linkVideos = $0 }))
+                        .tint(model.settings.accent.switchTint)
+                        .accessibilityIdentifier(A11y.Settings.linkVideos)
+                } footer: {
+                    Text(t("settings.privacy.linkVideosHint"))
+                }
+            }
             Section {
                 // Turning it off waits for a yes, so the switch only follows the setting.
                 Toggle(t("settings.privacy.removeMetadata"), isOn: Binding(get: { model.settings.removeMetadata }, set: { value in

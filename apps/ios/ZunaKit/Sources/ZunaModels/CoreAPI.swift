@@ -207,9 +207,10 @@ public struct SessionCalls: Sendable {
 
     /// Sends a message. `previewUrl` is a link whose preview is still being made:
     /// the message waits a moment for it, so a link pasted and sent at once gets one.
+    /// With `linkVideo`, a link with a preview that leads to a video goes with the video.
     @discardableResult
-    public func sendMessage(_ conversationKey: String, _ body: MessageBody, previewUrl: String? = nil) async throws -> MessageView {
-        try await call("sendMessage", [conversationKey, body, SendOptions(previewUrl: previewUrl)])
+    public func sendMessage(_ conversationKey: String, _ body: MessageBody, previewUrl: String? = nil, linkVideo: Bool = false) async throws -> MessageView {
+        try await call("sendMessage", [conversationKey, body, SendOptions(previewUrl: previewUrl, linkVideo: linkVideo ? true : nil)])
     }
 
     /// Uploads the files, encrypted, then sends the message. Progress shows on the local echo.

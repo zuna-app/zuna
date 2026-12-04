@@ -447,15 +447,18 @@ public struct MessageBody: Codable, Sendable, Equatable {
     }
 }
 
-/// How a message is sent: `previewUrl` is a link whose preview isn't ready yet, and
-/// `keepMetadata` sends files with their metadata. Mirrors the core's send options.
+/// How a message is sent: `previewUrl` is a link whose preview isn't ready yet,
+/// `keepMetadata` sends files with their metadata, and `linkVideo` sends the video a
+/// link with a preview leads to as its file. Mirrors the core's send options.
 public struct SendOptions: Codable, Sendable, Equatable {
     public var previewUrl: String?
     public var keepMetadata: Bool?
+    public var linkVideo: Bool?
 
-    public init(previewUrl: String? = nil, keepMetadata: Bool? = nil) {
+    public init(previewUrl: String? = nil, keepMetadata: Bool? = nil, linkVideo: Bool? = nil) {
         self.previewUrl = previewUrl
         self.keepMetadata = keepMetadata
+        self.linkVideo = linkVideo
     }
 }
 
