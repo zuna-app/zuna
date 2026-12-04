@@ -254,7 +254,7 @@ public final class CoreRuntime: @unchecked Sendable {
         network = NetworkBridge(queue: queue) { [unowned self] function, arguments in
             call(function, arguments)
         }
-        web = WebBridge(queue: queue) { [unowned self] function, arguments in
+        web = WebBridge(queue: queue, cacheDirectory: options.cacheDirectory) { [unowned self] function, arguments in
             call(function, arguments)
         }
         installHost()

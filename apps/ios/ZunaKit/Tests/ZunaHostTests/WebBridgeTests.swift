@@ -4,18 +4,22 @@ import XCTest
 
 /// Link previews fetched from pages on loopback, which test builds may reach (`isTestPage`):
 /// redirects followed only where previews may go, a page cut at what a preview needs, and one
-/// in another encoding handed back as UTF-8.
+/// in another encoding handed back as UTF-8; and a link's video downloaded whole into the cache,
+/// or not at all.
 final class WebBridgeTests: XCTestCase {
     private let queue = DispatchQueue(label: "web-bridge-tests")
     private var object: JSValue!
     private var bridge: WebBridge!
     private let delivered = Locked<[Int: [Any]]>([:])
     private var server: LocalHTTP!
+    private var cache: URL!
 
     override func setUp() async throws {
         let context = JSContext()!
         object = JSValue(newObjectIn: context)
-        bridge = WebBridge(queue: queue) { [delivered] _, arguments in
+        cache = FileManager.default.temporaryDirectory.appendingPathComponent("web-bridge-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        bridge = WebBridge(queue: queue, cacheDirectory: cache) { [delivered] _, arguments in
             if let id = arguments.first as? Int { delivered.value[id] = arguments }
         }
         bridge.install(into: object)
@@ -26,6 +30,8 @@ final class WebBridgeTests: XCTestCase {
                 // "Zażółć" in ISO-8859-2.
                 HTTPResponse(headers: ["Content-Type": "text/html; charset=iso-8859-2"], body: Data([0x5a, 0x61, 0xbf, 0xf3, 0xb3, 0xe6]))
             case "/long": HTTPResponse(headers: ["Content-Type": "text/plain"], body: Data(repeating: 0x61, count: 200_000))
+            case "/video.mp4": HTTPResponse(headers: ["Content-Type": "video/mp4"], body: Self.video)
+            case "/to-video": HTTPResponse(status: 302, headers: ["Location": "/video.mp4"])
             case "/hop": HTTPResponse(status: 302, headers: ["Location": "/page"])
             case "/loop": HTTPResponse(status: 302, headers: ["Location": "/loop"])
             case "/inside": HTTPResponse(status: 302, headers: ["Location": "https://10.0.0.1/admin"])
@@ -38,6 +44,21 @@ final class WebBridgeTests: XCTestCase {
     override func tearDown() {
         server.stop()
         NetworkProxy.use(nil)
+        try? FileManager.default.removeItem(at: cache)
+    }
+
+    private static let video = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+
+    private func download(_ id: Int, _ url: String, maxBytes: Int) async throws -> (url: String, type: String, path: String?, error: String?) {
+        queue.sync { _ = object.objectForKeyedSubscript("webDownload").call(withArguments: [id, url, maxBytes]) }
+        let arrived = await eventually(within: 15) { self.delivered.value[id] != nil }
+        guard arrived, let result = delivered.value[id] else { throw CoreError(description: "no answer to download \(id)") }
+        return (result[1] as? String ?? "", result[2] as? String ?? "", result[3] as? String, result[4] as? String)
+    }
+
+    /// What's in the cache, by name.
+    private var cached: [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: cache.path)) ?? []
     }
 
     private func fetch(_ id: Int, _ url: String, maxBytes: Int = 60000) async throws -> (url: String, type: String, body: Data?, error: String?) {
@@ -71,6 +92,28 @@ final class WebBridgeTests: XCTestCase {
         let latin = try await fetch(2, "\(server.base)/latin2")
         XCTAssertEqual(latin.body.map { String(decoding: $0, as: UTF8.self) }, "Zażółć")
         XCTAssertEqual(latin.type, "text/html; charset=utf-8")
+    }
+
+    func testAVideoIsDownloadedWholeIntoTheCacheOrNotAtAll() async throws {
+        let whole = try await download(1, "\(server.base)/to-video", maxBytes: Self.video.count)
+        XCTAssertNil(whole.error)
+        XCTAssertEqual(whole.url, "\(server.base)/video.mp4")
+        XCTAssertEqual(whole.type, "video/mp4")
+        let path = try XCTUnwrap(whole.path)
+        XCTAssertTrue(path.hasPrefix(cache.path))
+        XCTAssertEqual(FileManager.default.contents(atPath: path), Self.video)
+
+        // One over its limit leaves nothing behind, nor does one that isn't there or goes somewhere private.
+        let big = try await download(2, "\(server.base)/video.mp4", maxBytes: Self.video.count - 1)
+        XCTAssertNotNil(big.error)
+        XCTAssertNil(big.path)
+        let missing = try await download(3, "\(server.base)/gone", maxBytes: 1000)
+        XCTAssertNotNil(missing.error)
+        let inside = try await download(4, "\(server.base)/inside", maxBytes: 1000)
+        XCTAssertNotNil(inside.error)
+        let ftp = try await download(5, "ftp://files.example/video.mp4", maxBytes: 1000)
+        XCTAssertEqual(ftp.error, "That file can't be downloaded.")
+        XCTAssertEqual(cached, [URL(fileURLWithPath: path).lastPathComponent])
     }
 
     func testWhatCantBePreviewedIsNeverFetched() async throws {

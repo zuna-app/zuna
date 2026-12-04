@@ -12,6 +12,13 @@ export interface WebAdapter {
   fetch(url: string, maxBytes: number): Promise<{ url: string; type: string; body: Uint8Array }>;
   /** Shrinks a picture to fit within `maxSize` pixels, as a JPEG data URL, or null if it can't be read. */
   shrinkImage(body: Uint8Array, maxSize: number): Promise<{ data: string; width: number; height: number } | null>;
+  /**
+   * Downloads a public file, by the same rules as `fetch`, into a file of the host's, which the
+   * core then reads a part at a time, and fails rather than keep more than `maxBytes`. It's how a
+   * link's video comes to be sent as a file of the message (`findLinkVideo`). A host without it
+   * sends none.
+   */
+  download?(url: string, maxBytes: number): Promise<{ url: string; type: string; file: Blob }>;
 }
 
 // Some pages, YouTube's among them, put their meta tags most of a megabyte in.
@@ -344,6 +351,125 @@ export async function makeVideoPreview(web: WebAdapter, id: string): Promise<{ t
     if (picture?.type.toLowerCase().startsWith("image/")) image = (await web.shrinkImage(picture.body, VIDEO_IMAGE_SIZE).catch(() => null)) ?? undefined;
   }
   return { title: found.title, author: authorIn(html), image };
+}
+
+// A link's video: the sender's device downloads it and sends it as a file of the message, in the
+// preview's place, so that nobody it goes to contacts the site, as with a preview.
+
+/** All a video's API says, and far more. */
+const VIDEO_API_BYTES = 256 << 10;
+const VIDEO_NAME_LENGTH = 100;
+/** A video's picture goes inside the message, as the apps make one for a video they send: no more than validate.ts keeps. */
+const VIDEO_THUMB_LENGTH = 22 << 10;
+const VIDEO_THUMB_SIZES = [320, 240, 160];
+const VIDEO_SIDE = 1 << 14;
+const VIDEO_SECONDS = 7 * 24 * 3600;
+
+/** A video a link leads to, which the sender's device can send as a file of the message. */
+export interface LinkVideo {
+  name: string;
+  mime: string;
+  /** What the site says it weighs, if it says. */
+  size?: number;
+  width?: number;
+  height?: number;
+  duration?: number;
+  thumb?: string;
+  /** Downloads it into a file of the host's, or null if what came isn't an MP4. */
+  download(): Promise<Blob | null>;
+}
+
+/** A Streamable video's code, from a link to its page or its player, or null for anything else. */
+export function streamableCode(url: string): string | null {
+  if (!previewable(url)) return null;
+  const parsed = new URL(url);
+  if (!["streamable.com", "www.streamable.com"].includes(parsed.hostname.toLowerCase())) return null;
+  return /^\/(?:[eo]\/)?([a-z0-9]{1,32})\/?$/i.exec(parsed.pathname)?.[1] ?? null;
+}
+
+/** Whether a link may lead to a video this device can send as a file, said before anything is fetched. */
+export function leadsToVideo(url: string): boolean {
+  return streamableCode(url) !== null;
+}
+
+/** Where a file a site names is. Streamable writes some as "//cdn…", and older ones as "https:https://cdn…". */
+function siteFile(raw: unknown, base: string): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const url = new URL(raw.replace(/^https?:(?=https?:\/\/)/i, ""), base).href;
+    return previewable(url) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A number a site gave, if it's one that makes sense. Streamable says 0 for what it doesn't know. */
+function sensible(value: unknown, max: number): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= max ? value : undefined;
+}
+
+/** A file's name from a video's title, with nothing in it a file system would read another way. */
+function videoName(title: unknown, code: string): string {
+  const name = typeof title === "string" ? clean(title.replace(/[\u0000-\u001f\u007f\\/:*?"<>|]/g, " ").replace(/^[\s.]+/, ""), VIDEO_NAME_LENGTH) : undefined;
+  return `${name ?? code}.mp4`;
+}
+
+/** A video's picture, as small as a picture inside a message has to be. */
+async function videoThumb(web: WebAdapter, url: string | null): Promise<string | undefined> {
+  if (!url) return undefined;
+  const picture = await web.fetch(url, IMAGE_BYTES);
+  if (!picture.type.toLowerCase().startsWith("image/")) return undefined;
+  for (const size of VIDEO_THUMB_SIZES) {
+    const shrunk = await web.shrinkImage(picture.body, size);
+    if (!shrunk) return undefined;
+    if (shrunk.data.length <= VIDEO_THUMB_LENGTH && IMAGE_DATA.test(shrunk.data)) return shrunk.data;
+  }
+  return undefined;
+}
+
+/**
+ * The video a link leads to, if this device can send it as a file: for now a Streamable video's
+ * MP4, which Streamable's API names, with its size. One the site says is over `maxBytes`, the
+ * server's limit for a file, isn't, nor one Streamable is still making, and then the smaller one
+ * it makes for phones is taken if that fits.
+ */
+export async function findLinkVideo(web: WebAdapter, url: string, maxBytes: number): Promise<LinkVideo | null> {
+  const code = streamableCode(url);
+  const download = web.download;
+  if (!code || !download) return null;
+  const api = `https://api.streamable.com/videos/${code}`;
+  const answer = await web.fetch(api, VIDEO_API_BYTES);
+  if (!answer.type.toLowerCase().includes("json") || answer.body.length >= VIDEO_API_BYTES) return null;
+  let video: Record<string, unknown>;
+  try {
+    video = JSON.parse(new TextDecoder().decode(answer.body)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!video || typeof video !== "object" || video.status !== 2 || !video.files || typeof video.files !== "object") return null;
+  const files = video.files as Record<string, unknown>;
+  for (const kind of ["mp4", "mp4-mobile"]) {
+    const file = files[kind] as Record<string, unknown> | undefined;
+    if (!file || typeof file !== "object" || (file.status !== undefined && file.status !== 2)) continue;
+    const source = siteFile(file.url, api);
+    const size = sensible(file.size, Number.MAX_SAFE_INTEGER);
+    if (!source || (size !== undefined && size > maxBytes)) continue;
+    const width = sensible(file.width, VIDEO_SIDE);
+    const height = sensible(file.height, VIDEO_SIDE);
+    return {
+      name: videoName(video.title, code),
+      mime: "video/mp4",
+      size,
+      ...(width && height ? { width: Math.round(width), height: Math.round(height) } : {}),
+      duration: sensible(file.duration, VIDEO_SECONDS),
+      thumb: await videoThumb(web, siteFile(video.thumbnail_url, api)).catch(() => undefined),
+      download: async () => {
+        const got = await download.call(web, source, maxBytes);
+        return got.type.toLowerCase().startsWith("video/mp4") ? got.file : null;
+      },
+    };
+  }
+  return null;
 }
 
 /**

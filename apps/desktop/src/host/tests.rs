@@ -33,6 +33,7 @@ globalThis.__zunaHttpDone = (id, status, headers, body, error) =>
   seen.http.push({ id, status, headers: JSON.parse(headers), body: body && __zunaHost.utf8Decode(body), error });
 globalThis.__zunaWsEvent = (id, kind, data, code) => seen.ws.push({ id, kind, data, code });
 globalThis.__zunaWebDone = (id, url, mime, body, error) => seen.web.push({ id, url, mime, body: !!body, error });
+globalThis.__zunaWebSaved = (id, url, mime, path, error) => seen.web.push({ id, url, mime, path, error, saved: true });
 globalThis.__zunaReceive = (channel, json) => __zunaHost.post(channel, json);
 globalThis.__zunaBoot = (key, name, done) => done(name === 'fail' ? 'It would not boot.' : null);
 globalThis.eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -355,6 +356,10 @@ fn link_previews_are_fetched_off_the_thread() {
     script.eval(&format!("__zunaHost.webFetch(1, '{url}/page', 0); __zunaHost.webFetch(2, 'not an address', 1000)"));
     let done = script.until("seen.web.length === 2 && seen.web");
     assert!(done.as_array().unwrap().iter().any(|answer| answer["id"] == 2 && answer["error"].is_string()));
+    // A download goes nowhere but somewhere public, and leaves no file when it's refused.
+    script.eval(&format!("__zunaHost.webDownload(3, '{url}/video.mp4', 1000); __zunaHost.webDownload(4, 'not an address', 1000)"));
+    let saved = script.until("seen.web.filter((answer) => answer.saved).length === 2 && seen.web.filter((answer) => answer.saved)");
+    assert!(saved.as_array().unwrap().iter().all(|answer| answer["path"].is_null() && answer["error"].is_string()), "{saved}");
 }
 
 #[test]

@@ -14,6 +14,7 @@ import * as wasm from "@zuna/crypto";
 import { Api, type ApiCall, type ApiChannel, type ApiDevice, type ApiGroup, type ApiMessage, type ApiRole, type ApiSound, type ApiUser, type ApiVoiceState } from "../api";
 import type { AccountState } from "../account";
 import type { Link } from "../generations";
+import type { LinkVideo } from "../links";
 import { toBase64, utf8 } from "../encoding";
 import type { LocalDb } from "../db";
 import { blobFiles, type FileAdapter } from "../files";
@@ -252,6 +253,8 @@ export abstract class SessionBase {
   protected unreachableReplies = new Set<string>();
   /** How link previews are made on this device, if they are. */
   linkPreview: ((url: string) => Promise<LinkPreview | null>) | null = null;
+  /** How a link's video is found and downloaded on this device, to go as a file in its preview's place, if it is. */
+  linkVideo: ((url: string, maxBytes: number) => Promise<LinkVideo | null>) | null = null;
   /** What each bot of this person's signed to show its key is the one its setup link made, as the server gave it. */
   protected botProofs = new Map<string, string>();
 

@@ -2,7 +2,7 @@
 // received one is held to.
 
 import { describe, expect, it } from "vitest";
-import { checkPreview, findLink, linkHost, linkInText, makeLinkPreview, makeVideoPreview, previewable, readPage, sharedLinks, type WebAdapter } from "../src/links";
+import { checkPreview, findLink, findLinkVideo, leadsToVideo, linkHost, linkInText, makeLinkPreview, makeVideoPreview, previewable, readPage, sharedLinks, streamableCode, type WebAdapter } from "../src/links";
 
 const SHRUNK = { data: "data:image/jpeg;base64,AAAA", width: 10, height: 10 };
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -122,6 +122,98 @@ describe("a video's preview", () => {
     expect(await makeVideoPreview(noAuthor, "abc")).toEqual({ title: undefined, author: undefined, image: undefined });
     const failing = web({ "https://www.youtube.com/watch?v=abc": { type: "text/html", body: page() }, "https://i.ytimg.com/vi/abc/hqdefault.jpg": { type: "text/html", body: "no" } });
     expect((await makeVideoPreview(failing, "abc")).image).toBeUndefined();
+  });
+});
+
+describe("a link's video", () => {
+  const api = "https://api.streamable.com/videos/abc";
+  const file = (more: Record<string, unknown> = {}) => ({ status: 2, url: "https://cdn.example/video/abc.mp4?Expires=1&Signature=x", width: 848, height: 480, size: 614209, duration: 5.78, ...more });
+  const answer = (more: Record<string, unknown> = {}, files: Record<string, unknown> = { mp4: file() }) =>
+    JSON.stringify({ status: 2, title: "Puppy!", thumbnail_url: "//cdn.example/image/abc.jpg?Expires=1", files, ...more });
+  /** The web, with downloads that say where they went. */
+  const withDownloads = (pages: Parameters<typeof web>[0], shrink?: Parameters<typeof web>[1]) => {
+    const fake = web(pages, shrink);
+    const downloaded: [string, number][] = [];
+    return Object.assign(fake, {
+      downloaded,
+      async download(url: string, maxBytes: number) {
+        downloaded.push([url, maxBytes]);
+        return { url, type: "video/mp4", file: new Blob([new Uint8Array(3)], { type: "video/mp4" }) };
+      },
+    });
+  };
+
+  it("knows Streamable's links, and nothing else, before fetching anything", () => {
+    for (const url of ["https://streamable.com/abc", "https://www.streamable.com/abc/", "https://streamable.com/e/abc", "https://streamable.com/o/abc?t=4#x"]) {
+      expect(streamableCode(url), url).toBe("abc");
+      expect(leadsToVideo(url), url).toBe(true);
+    }
+    for (const url of ["http://streamable.com/abc", "https://streamable.com/", "https://streamable.com/abc/def", "https://streamable.com/a-b", "https://evilstreamable.com/abc", "https://streamable.com.evil.example/abc", "https://streamable.com:8443/abc", "not a link"]) {
+      expect(streamableCode(url), url).toBeNull();
+    }
+  });
+
+  it("finds the MP4, its size and its picture, and downloads it within the server's limit", async () => {
+    const fake = withDownloads({ [api]: { type: "application/json", body: answer() }, "https://cdn.example/image/abc.jpg?Expires=1": { type: "image/jpg", body: "jpg" } });
+    const video = await findLinkVideo(fake, "https://streamable.com/abc", 1 << 20);
+    expect(video).toMatchObject({ name: "Puppy!.mp4", mime: "video/mp4", size: 614209, width: 848, height: 480, duration: 5.78, thumb: SHRUNK.data });
+    expect(fake.downloaded).toEqual([]);
+    const blob = await video!.download();
+    expect(blob?.size).toBe(3);
+    expect(fake.downloaded).toEqual([["https://cdn.example/video/abc.mp4?Expires=1&Signature=x", 1 << 20]]);
+  });
+
+  it("reads the addresses Streamable writes oddly, and does without what it says it doesn't know", async () => {
+    const odd = answer({ title: '../a/b:c*"?<>|\u0007', thumbnail_url: null }, { mp4: file({ url: "https:https://cdn.example/old.mp4", size: 0, duration: 0, width: 0 }) });
+    const fake = withDownloads({ [api]: { type: "application/json; charset=utf-8", body: odd } });
+    const video = await findLinkVideo(fake, "https://streamable.com/abc", 1 << 20);
+    expect(video).toMatchObject({ name: "a b c.mp4", size: undefined, duration: undefined, thumb: undefined });
+    expect(video).not.toHaveProperty("width");
+    await video!.download();
+    expect(fake.downloaded[0]![0]).toBe("https://cdn.example/old.mp4");
+  });
+
+  it("takes the one made for phones when the full one is over the limit, and none when neither fits", async () => {
+    const both = answer({}, { mp4: file({ size: 5000 }), "mp4-mobile": file({ url: "https://cdn.example/mobile.mp4", size: 900 }) });
+    const fake = withDownloads({ [api]: { type: "application/json", body: both } });
+    await (await findLinkVideo(fake, "https://streamable.com/abc", 1000))!.download();
+    expect(fake.downloaded[0]![0]).toBe("https://cdn.example/mobile.mp4");
+    expect(await findLinkVideo(fake, "https://streamable.com/abc", 800)).toBeNull();
+  });
+
+  it("finds nothing for a video still being made, an answer that isn't one, somewhere it mustn't go, or a host that can't download", async () => {
+    const cases = [
+      answer({ status: 1 }),
+      answer({}, { mp4: file({ status: 1 }) }),
+      answer({}, { mp4: file({ url: "https://10.0.0.1/a.mp4" }) }),
+      answer({}, { mp4: file({ url: "http://cdn.example/a.mp4" }) }),
+      answer({}, { webm: file() }),
+      answer({ files: null }),
+      "Video does not exist",
+    ];
+    for (const body of cases) expect(await findLinkVideo(withDownloads({ [api]: { type: "application/json", body } }), "https://streamable.com/abc", 1 << 20), body).toBeNull();
+    expect(await findLinkVideo(withDownloads({ [api]: { type: "text/html", body: answer() } }), "https://streamable.com/abc", 1 << 20)).toBeNull();
+    expect(await findLinkVideo(web({ [api]: { type: "application/json", body: answer() } }), "https://streamable.com/abc", 1 << 20)).toBeNull();
+    expect(await findLinkVideo(withDownloads({}), "https://example.com/abc", 1 << 20)).toBeNull();
+    await expect(findLinkVideo(withDownloads({}), "https://streamable.com/abc", 1 << 20)).rejects.toThrow();
+  });
+
+  it("keeps its picture as small as a message's has to be, or leaves it out", async () => {
+    const pages = { [api]: { type: "application/json", body: answer() }, "https://cdn.example/image/abc.jpg?Expires=1": { type: "image/jpeg", body: "jpg" } };
+    const sizes: number[] = [];
+    const big = `data:image/jpeg;base64,${"A".repeat(30_000)}`;
+    const shrinking = withDownloads(pages, () => ({ ...SHRUNK, data: sizes.length <= 2 ? big : SHRUNK.data }));
+    const original = shrinking.shrinkImage;
+    shrinking.shrinkImage = async (body, size) => (sizes.push(size), original(body, size));
+    expect((await findLinkVideo(shrinking, "https://streamable.com/abc", 1 << 20))?.thumb).toBe(SHRUNK.data);
+    expect(sizes).toEqual([320, 240, 160]);
+    expect((await findLinkVideo(withDownloads(pages, () => ({ ...SHRUNK, data: big })), "https://streamable.com/abc", 1 << 20))?.thumb).toBeUndefined();
+  });
+
+  it("refuses a download that isn't an MP4", async () => {
+    const fake = withDownloads({ [api]: { type: "application/json", body: answer() } });
+    fake.download = async (url: string) => ({ url, type: "text/html", file: new Blob(["<html>"]) });
+    expect(await (await findLinkVideo(fake, "https://streamable.com/abc", 1 << 20))!.download()).toBeNull();
   });
 });
 

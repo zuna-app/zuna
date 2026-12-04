@@ -185,7 +185,7 @@ final class BridgeTests: XCTestCase {
         let queue = DispatchQueue(label: "web-test")
         let done = expectation(description: "the page")
         var result: [Any] = []
-        let bridge = WebBridge(queue: queue) { _, arguments in
+        let bridge = WebBridge(queue: queue, cacheDirectory: FileManager.default.temporaryDirectory) { _, arguments in
             result = arguments
             done.fulfill()
         }
@@ -310,7 +310,7 @@ final class BridgeTests: XCTestCase {
         XCTAssertNil(WebBridge.shrink(Data("not a picture".utf8), maxSize: 100))
 
         // As the core asks for it.
-        let bridge = WebBridge(queue: DispatchQueue(label: "shrink")) { _, _ in }
+        let bridge = WebBridge(queue: DispatchQueue(label: "shrink"), cacheDirectory: FileManager.default.temporaryDirectory) { _, _ in }
         let object = JSValue(newObjectIn: context)!
         bridge.install(into: object)
         context.setObject(object, forKeyedSubscript: "web" as NSString)

@@ -5,7 +5,7 @@ import * as wasm from "@zuna/crypto";
 import { ApiError, decode, type ApiMessage, type ApiReactionChange, type FileShare, type Seal, type TokenSize } from "../api";
 import { authorRoot, frameSigned, randomId, sealEnvelope, sealSignal, subkey } from "../crypto";
 import { concat, equalBytes, fromBase64, toBase64, toHex, u64Bytes, utf8 } from "../encoding";
-import { linkInText } from "../links";
+import { leadsToVideo, linkInText } from "../links";
 import { withoutMetadata, type ByteSource } from "../metadata";
 import type { Attachment, EarlierMessage, EmoteRef, MessageBody, MessageButton, MessageView, Permission, TokenKeysTag } from "../types";
 import {
@@ -34,6 +34,9 @@ import {
   assertSendable,
 } from "./shared";
 import { SessionConversations } from "./conversations";
+
+/** A file going with a message, as the apps give it. */
+type OutgoingFile = { blob: Blob; name: string; mime: string; width?: number; height?: number; thumb?: string; duration?: number; voice?: boolean; waveform?: string; round?: boolean };
 
 /** The token keys a device holds: the period the server last said it's in, and the keys of that one and the one before, by size. */
 type HeldTokenKeys = { period: number | null; keys: Record<string, Partial<Record<TokenSize, string>>> };
@@ -119,16 +122,36 @@ export abstract class SessionSending extends SessionConversations {
    * that preview, so a link pasted and sent at once still gets one.
    */
   sendMessage(groupKey: string, body: MessageBody, options: { previewUrl?: string } = {}): MessageView {
+    return this.sendText(groupKey, body, options, true);
+  }
+
+  /**
+   * Sends a message with no files of its own. With `video`, a link with a preview that leads to a
+   * video goes with that video as its file, in the preview's place (`sendLinkVideo`).
+   */
+  protected sendText(groupKey: string, body: MessageBody, options: { previewUrl?: string }, video: boolean): MessageView {
     assertSendable(body);
-    this.assertMay(this.groupForKey(groupKey), body);
+    const group = this.groupForKey(groupKey);
+    this.assertMay(group, body);
     const id = randomId();
     const view = this.ensureLocalEcho(groupKey, id, body);
-    this.enqueue(groupKey, { kind: "message", id, body, previewUrl: this.pendingPreview(body, options.previewUrl) });
+    const previewUrl = this.pendingPreview(body, options.previewUrl);
+    const videoUrl = video ? this.videoLink(group, body, previewUrl) : null;
+    if (videoUrl) void this.sendLinkVideo(groupKey, id, view.groupId, body, videoUrl, previewUrl);
+    else this.enqueue(groupKey, { kind: "message", id, body, previewUrl });
     return view;
   }
 
   protected pendingPreview(body: MessageBody, url: string | undefined): string | undefined {
     return url && !body.preview && this.linkPreview && body.text?.includes(url) ? url : undefined;
+  }
+
+  /** Puts what a message says on its local echo, while it's still on its way, and shows it. */
+  protected setEchoBody(groupId: string, id: string, body: MessageBody): void {
+    this.db.run("UPDATE messages SET body = ? WHERE group_id = ? AND id = ?", [this.sealJson("message", `${groupId}/${id}`, body), groupId, id]);
+    this.groupSummaries.delete(groupId);
+    const row = this.messageRow(groupId, id);
+    if (row) this.emit({ type: "message", serverId: this.serverId, message: this.toMessageView(row), isNew: false });
   }
 
   /** Adds a preview that's ready within a few seconds to a message about to go, and shows it here too. */
@@ -137,12 +160,52 @@ export abstract class SessionSending extends SessionConversations {
     const preview = await Promise.race([made, new Promise<null>((resolve) => setTimeout(() => resolve(null), PREVIEW_WAIT_MS))]);
     if (!preview || !body.text?.includes(preview.url)) return body;
     const withPreview: MessageBody = { ...body, preview };
-    const groupId = this.groupForKey(groupKey)?.id ?? `pending:${groupKey}`;
-    this.db.run("UPDATE messages SET body = ? WHERE group_id = ? AND id = ?", [this.sealJson("message", `${groupId}/${id}`, withPreview), groupId, id]);
-    this.groupSummaries.delete(groupId);
-    const row = this.messageRow(groupId, id);
-    if (row) this.emit({ type: "message", serverId: this.serverId, message: this.toMessageView(row), isNew: false });
+    this.setEchoBody(this.groupForKey(groupKey)?.id ?? `pending:${groupKey}`, id, withPreview);
     return withPreview;
+  }
+
+  /**
+   * The link whose video may go with a message: one whose preview it has, or is still to get,
+   * which is the person's say that this device fetches it, in a message with no file or place of
+   * its own, where they may send files.
+   */
+  protected videoLink(group: CachedGroup | undefined, body: MessageBody, previewUrl: string | undefined): string | null {
+    const url = body.preview?.url ?? previewUrl;
+    if (!url || !this.linkVideo || body.attachments?.length || body.location || !linkInText(url, body.text ?? "") || !leadsToVideo(url)) return null;
+    try {
+      this.assertMay(group, { ...body, attachments: [{} as Attachment] });
+      return url;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Sends a message whose link leads to a video with that video as its file, in its preview's
+   * place: this device downloads it, as it fetched the preview, so nobody the message goes to
+   * contacts the site. One that can't be had, or is over the server's limit, leaves the message
+   * as it was, with its preview.
+   */
+  protected async sendLinkVideo(groupKey: string, id: string, groupId: string, body: MessageBody, url: string, previewUrl: string | undefined): Promise<void> {
+    const asItWas = () => {
+      this.setEchoBody(groupId, id, body);
+      this.enqueue(groupKey, { kind: "message", id, body, previewUrl });
+    };
+    const limit = (this.info?.max_upload_mb ?? 100) * (1 << 20);
+    const video = await this.linkVideo?.(url, limit).catch(() => null);
+    if (!video) return asItWas();
+    const { preview: _, ...bare } = body;
+    const details = { name: video.name, mime: video.mime, width: video.width, height: video.height, thumb: video.thumb, duration: video.duration };
+    const placeholder: Attachment = { fileId: "", key: "", prefix: "", chunks: 0, size: video.size ?? 0, ...details };
+    this.setEchoBody(groupId, id, { ...bare, attachments: [placeholder] });
+    try {
+      const blob = await video.download();
+      const size = blob ? this.files.size(blob) : 0;
+      if (!blob || size <= 0 || size > limit) return asItWas();
+      await this.uploadAndSend(groupKey, id, groupId, [{ ...details, blob }], [{ ...placeholder, size }], bare, {});
+    } catch {
+      asItWas();
+    }
   }
 
   protected enqueue(groupKey: string, entry: OutboxEntry): void {
@@ -1063,16 +1126,10 @@ export abstract class SessionSending extends SessionConversations {
    * What files say about where, when and on what they were made is taken out first,
    * unless this device's settings keep it.
    */
-  async sendWithAttachments(
-    groupKey: string,
-    files: { blob: Blob; name: string; mime: string; width?: number; height?: number; thumb?: string; duration?: number; voice?: boolean; waveform?: string; round?: boolean }[],
-    body: MessageBody,
-    options: { previewUrl?: string; keepMetadata?: boolean } = {},
-  ): Promise<string> {
+  async sendWithAttachments(groupKey: string, files: OutgoingFile[], body: MessageBody, options: { previewUrl?: string; keepMetadata?: boolean } = {}): Promise<string> {
     assertSendable(body);
     this.assertMay(this.groupForKey(groupKey), { ...body, attachments: files.length ? [{} as Attachment] : body.attachments });
     const id = randomId();
-    const totalBytes = files.reduce((sum, file) => sum + this.files.size(file.blob), 0);
     const placeholders: Attachment[] = files.map((file) => ({
       fileId: "",
       key: "",
@@ -1090,48 +1147,56 @@ export abstract class SessionSending extends SessionConversations {
       round: file.round,
     }));
     const echo = this.ensureLocalEcho(groupKey, id, { ...body, attachments: placeholders });
-    const groupId = echo.groupId;
-
-    const limitMb = this.info?.max_upload_mb ?? 100;
-    const tooBig = files.find((file) => this.files.size(file.blob) > limitMb * (1 << 20));
-    if (tooBig) {
-      this.markFailed(groupKey, id);
-      throw new Error(t("errors.fileTooLarge", { name: tooBig.name, limit: limitMb }));
-    }
-
     try {
-      const attachments: Attachment[] = [];
-      let uploaded = 0;
-      for (const [index, file] of files.entries()) {
-        // A voice or video message is recorded by the app, so it holds nothing of the kind.
-        const source = options.keepMetadata || file.voice || file.round ? this.whole(file.blob) : await withoutMetadata(this.whole(file.blob), file.mime, file.name);
-        const ref = await this.uploadBlob(source, (loaded) => {
-          const current = this.messageRow(groupId, id);
-          if (!current) return;
-          this.emit({
-            type: "message",
-            serverId: this.serverId,
-            message: { ...this.toMessageView(current), uploadProgress: (uploaded + loaded) / Math.max(totalBytes, 1) },
-            isNew: false,
-          });
-        }, false, true);
-        uploaded += this.files.size(file.blob);
-        attachments.push({ ...placeholders[index]!, size: source.size, ...ref });
-      }
-      const finalBody: MessageBody = { ...body, attachments };
-      this.db.run("UPDATE messages SET body = ? WHERE group_id = ? AND id = ?", [this.sealJson("message", `${groupId}/${id}`, finalBody), groupId, id]);
-      this.groupSummaries.delete(groupId);
-      this.enqueue(groupKey, {
-        kind: "message",
-        id,
-        body: finalBody,
-        previewUrl: this.pendingPreview(finalBody, options.previewUrl),
-      });
+      await this.uploadAndSend(groupKey, id, echo.groupId, files, placeholders, body, options);
     } catch (error) {
       this.markFailed(groupKey, id);
       throw error;
     }
     return id;
+  }
+
+  /** Uploads a message's files, showing how far it's got on its local echo, then sends it with them. */
+  protected async uploadAndSend(
+    groupKey: string,
+    id: string,
+    groupId: string,
+    files: OutgoingFile[],
+    placeholders: Attachment[],
+    body: MessageBody,
+    options: { previewUrl?: string; keepMetadata?: boolean },
+  ): Promise<void> {
+    const limitMb = this.info?.max_upload_mb ?? 100;
+    const tooBig = files.find((file) => this.files.size(file.blob) > limitMb * (1 << 20));
+    if (tooBig) throw new Error(t("errors.fileTooLarge", { name: tooBig.name, limit: limitMb }));
+    const totalBytes = files.reduce((sum, file) => sum + this.files.size(file.blob), 0);
+    const attachments: Attachment[] = [];
+    let uploaded = 0;
+    for (const [index, file] of files.entries()) {
+      // A voice or video message is recorded by the app, so it holds nothing of the kind.
+      const source = options.keepMetadata || file.voice || file.round ? this.whole(file.blob) : await withoutMetadata(this.whole(file.blob), file.mime, file.name);
+      const ref = await this.uploadBlob(source, (loaded) => {
+        const current = this.messageRow(groupId, id);
+        if (!current) return;
+        this.emit({
+          type: "message",
+          serverId: this.serverId,
+          message: { ...this.toMessageView(current), uploadProgress: (uploaded + loaded) / Math.max(totalBytes, 1) },
+          isNew: false,
+        });
+      }, false, true);
+      uploaded += this.files.size(file.blob);
+      attachments.push({ ...placeholders[index]!, size: source.size, ...ref });
+    }
+    const finalBody: MessageBody = { ...body, attachments };
+    this.db.run("UPDATE messages SET body = ? WHERE group_id = ? AND id = ?", [this.sealJson("message", `${groupId}/${id}`, finalBody), groupId, id]);
+    this.groupSummaries.delete(groupId);
+    this.enqueue(groupKey, {
+      kind: "message",
+      id,
+      body: finalBody,
+      previewUrl: this.pendingPreview(finalBody, options.previewUrl),
+    });
   }
 
   /**
@@ -1146,7 +1211,9 @@ export abstract class SessionSending extends SessionConversations {
     body: MessageBody,
     options: { previewUrl?: string; keepMetadata?: boolean } = {},
   ): Promise<void> {
-    const id = files.length > 0 ? await this.sendWithAttachments(groupKey, files, body, options) : this.sendMessage(groupKey, body, options).id;
+    // A link's video isn't fetched here: its download would outlast a process that stops straight
+    // after, and leave a message that can't be sent again.
+    const id = files.length > 0 ? await this.sendWithAttachments(groupKey, files, body, options) : this.sendText(groupKey, body, options, false).id;
     const deadline = Date.now() + SEND_NOW_WAIT_MS;
     for (;;) {
       // The ID is random and new, wherever the message has moved since, such as into a DM just started.

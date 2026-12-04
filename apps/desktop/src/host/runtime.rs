@@ -36,6 +36,8 @@ pub enum Task {
     HttpDone { id: u32, status: u16, headers: String, body: Option<Vec<u8>>, error: Option<String> },
     Socket { id: u32, kind: &'static str, data: Option<String>, code: u16 },
     WebDone { id: u32, url: String, mime: String, body: Option<Vec<u8>>, error: Option<String> },
+    /// A link's video downloaded into the protected cache, or why it wasn't.
+    WebSaved { id: u32, url: String, mime: String, path: Option<String>, error: Option<String> },
     /// Script for checks and tests, whose result comes back as JSON.
     Eval { source: String, done: futures::channel::oneshot::Sender<String> },
     /// How hard a password is to guess, as JSON `{ score, label }`, from the estimator every app shares.
@@ -302,6 +304,17 @@ fn dispatch<'js>(ctx: &Ctx<'js>, host: &Rc<RefCell<Host>>, task: Task) -> Result
                 string(ctx, &url)?,
                 string(ctx, &mime)?,
                 optional_bytes(ctx, body.as_ref())?,
+                optional_string(ctx, error.as_deref())?,
+            ],
+        ),
+        Task::WebSaved { id, url, mime, path, error } => call(
+            ctx,
+            "__zunaWebSaved",
+            vec![
+                number(ctx, id as f64),
+                string(ctx, &url)?,
+                string(ctx, &mime)?,
+                optional_string(ctx, path.as_deref())?,
                 optional_string(ctx, error.as_deref())?,
             ],
         ),
@@ -667,6 +680,27 @@ fn install_host<'js>(ctx: &Ctx<'js>, host: Rc<RefCell<Host>>, test_hooks: bool) 
             let task = match super::web::fetch(&web, &url, max_bytes).await {
                 Ok((url, mime, body)) => Task::WebDone { id, url, mime, body: Some(body), error: None },
                 Err(error) => Task::WebDone { id, url, mime: String::new(), body: None, error: Some(error) },
+            };
+            tasks.send(task).ok();
+        });
+        Ok(Value::new_undefined(c))
+    });
+
+    // A link's video, downloaded by the same rules into the protected cache, for the core to send
+    // as a file of the message. Nothing of one over its limit is kept.
+    host_fn!(object, ctx, host, "webDownload", |c, h, a| {
+        let id = number_arg(&a, 0) as u32;
+        let url = string_arg(&a, 1);
+        let max_bytes = number_arg(&a, 2).max(0.0) as u64;
+        let (tasks, web, tokio, path) = {
+            let host = h.borrow();
+            let name = format!("{}.download", hex(&zuna_crypto::primitives::random_bytes(12).unwrap_or_default()));
+            (host.tasks.clone(), host.web.clone(), host.tokio.clone(), host.files.join(name))
+        };
+        tokio.spawn(async move {
+            let task = match super::web::download(&web, &url, max_bytes, &path).await {
+                Ok((url, mime)) => Task::WebSaved { id, url, mime, path: Some(path.to_string_lossy().into_owned()), error: None },
+                Err(error) => Task::WebSaved { id, url, mime: String::new(), path: None, error: Some(error) },
             };
             tasks.send(task).ok();
         });

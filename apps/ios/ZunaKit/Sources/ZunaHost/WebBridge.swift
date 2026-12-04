@@ -4,16 +4,19 @@ import JavaScriptCore
 import UniformTypeIdentifiers
 
 /// Link previews: fetches the page a link points to, and shrinks its picture,
-/// for the core's `WebAdapter` (links.ts). Requests keep no cookies or cache,
+/// for the core's `WebAdapter` (links.ts), and downloads a link's video into the
+/// protected cache for the core to send as a file. Requests keep no cookies or cache,
 /// stop after the bytes a preview needs, and follow only redirects to
 /// addresses previews allow. What they fetched only goes back if every
 /// connection really went somewhere public. Results go back on the core's
-/// queue through `__zunaWebDone`.
+/// queue through `__zunaWebDone`, and a download's through `__zunaWebSaved`.
 final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private static let userAgent = "Mozilla/5.0 (compatible; Zuna link preview)"
     private static let maxRedirects = 5
 
     private let queue: DispatchQueue
+    /// Where a download is written, the core's protected cache.
+    private let cacheDirectory: URL
     private let deliver: (_ function: String, _ arguments: [Any]) -> Void
     private lazy var session: ProxiedSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -33,6 +36,11 @@ final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let id: Int
         let maxBytes: Int
         var data = Data()
+        /// A download's file, which what comes is written to in place of `data`, and how much has.
+        var file: (url: URL, handle: FileHandle)? = nil
+        var written = 0
+        /// A download that went past its limit, or couldn't be written, which nothing of is kept.
+        var cut = false
         var redirects = 0
         /// Whether every connection went somewhere public, once the session says where they went.
         var wentPublic: Bool?
@@ -42,8 +50,9 @@ final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private var fetches: [Int: Fetch] = [:]
 
-    init(queue: DispatchQueue, deliver: @escaping (_ function: String, _ arguments: [Any]) -> Void) {
+    init(queue: DispatchQueue, cacheDirectory: URL, deliver: @escaping (_ function: String, _ arguments: [Any]) -> Void) {
         self.queue = queue
+        self.cacheDirectory = cacheDirectory
         self.deliver = deliver
     }
 
@@ -168,6 +177,11 @@ final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
         object.setObject(webFetch, forKeyedSubscript: "webFetch" as NSString)
 
+        let webDownload: @convention(block) (Double, String, Double) -> Void = { [unowned self] id, url, maxBytes in
+            download(id: Int(id), url: url, maxBytes: Int(min(max(maxBytes, 0), Double(Int.max / 2))))
+        }
+        object.setObject(webDownload, forKeyedSubscript: "webDownload" as NSString)
+
         let imageShrink: @convention(block) (JSValue, Double) -> JSValue = { bytes, maxSize in
             let context = JSContext.current()!
             guard let data = JSBytes.read(bytes), let shrunk = Self.shrink(data, maxSize: Int(maxSize)) else {
@@ -194,6 +208,21 @@ final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
     }
 
+    /// A link's video, downloaded into a new file of the protected cache by the rules a preview's
+    /// page is fetched by, and refused past `maxBytes` rather than kept in part.
+    private func download(id: Int, url: String, maxBytes: Int) {
+        let refuse = { [self] in deliver("__zunaWebSaved", [id, url, "", NSNull(), "That file can't be downloaded."]) }
+        guard let target = URL(string: url), Self.previewable(target) else { return refuse() }
+        checkDestination(target) { [self] safe in
+            let path = cacheDirectory.appendingPathComponent("\(UUID().uuidString).download")
+            guard safe, FileManager.default.createFile(atPath: path.path, contents: nil, attributes: [.protectionKey: FileProtectionType.complete]),
+                  let handle = FileHandle(forWritingAtPath: path.path) else { return refuse() }
+            let task = session.session.dataTask(with: target)
+            fetches[task.taskIdentifier] = Fetch(id: id, maxBytes: maxBytes, file: (path, handle))
+            task.resume()
+        }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         fetches[task.taskIdentifier]?.redirects += 1
         guard (fetches[task.taskIdentifier]?.redirects ?? .max) <= Self.maxRedirects, let target = request.url else {
@@ -205,6 +234,15 @@ final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard var fetch = fetches[dataTask.taskIdentifier] else { return }
+        if let file = fetch.file {
+            fetch.written += data.count
+            if fetch.written > fetch.maxBytes || (try? file.handle.write(contentsOf: data)) == nil {
+                fetch.cut = true
+                dataTask.cancel()
+            }
+            fetches[dataTask.taskIdentifier] = fetch
+            return
+        }
         fetch.data.append(data)
         fetches[dataTask.taskIdentifier] = fetch
         // Only as much as a preview needs, however large the page is.
@@ -238,6 +276,17 @@ final class WebBridge: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private func finish(_ identifier: Int) {
         guard let fetch = fetches[identifier], let ended = fetch.ended, let wentPublic = fetch.wentPublic else { return }
         fetches.removeValue(forKey: identifier)
+        if let file = fetch.file {
+            try? file.handle.close()
+            let response = ended.response as? HTTPURLResponse
+            guard wentPublic, !fetch.cut, ended.error == nil, fetch.written > 0, let response, (200..<300).contains(response.statusCode), Self.previewable(response.url) else {
+                try? FileManager.default.removeItem(at: file.url)
+                deliver("__zunaWebSaved", [fetch.id, "", "", NSNull(), ended.error?.localizedDescription ?? "The file isn't available."])
+                return
+            }
+            deliver("__zunaWebSaved", [fetch.id, response.url?.absoluteString ?? "", response.mimeType ?? "", file.url.path, NSNull()])
+            return
+        }
         // A task cancelled for having all a preview needs ended well.
         let error = fetch.data.count >= fetch.maxBytes ? nil : ended.error
         let response = ended.response as? HTTPURLResponse

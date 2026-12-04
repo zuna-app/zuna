@@ -48,6 +48,12 @@ declare const __zunaHost: {
   fileDone(path: string, keep: boolean): void;
   /** Fetches a page or picture for a link preview; the result comes back through __zunaWebDone. */
   webFetch(id: number, url: string, maxBytes: number): void;
+  /**
+   * Downloads a public file by the same rules as `webFetch`, a link's video, into a new file in the
+   * protected cache, refusing it past maxBytes. Its path, or why there's none, comes back through
+   * __zunaWebSaved.
+   */
+  webDownload(id: number, url: string, maxBytes: number): void;
   /** Shrinks a picture to fit within maxSize pixels, as a JPEG data URL. */
   imageShrink(bytes: Uint8Array, maxSize: number): { data: string; width: number; height: number } | null;
   /**

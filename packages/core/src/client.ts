@@ -17,7 +17,7 @@ import type { RotationPlan } from "./generations";
 import { equalBytes, fromBase64, fromUtf8, toBase64, toHex, utf8 } from "./encoding";
 import { migrate, type DbProvider, type LocalDb, type SqlValue } from "./db";
 import type { FileAdapter } from "./files";
-import { findLink, makeLinkPreview, makeVideoPreview, type WebAdapter } from "./links";
+import { findLink, findLinkVideo, makeLinkPreview, makeVideoPreview, type WebAdapter } from "./links";
 import { ServerSession } from "./session";
 import { BACKUP, writeBackup } from "./backup/export";
 import { BackupReader, newBackupKey, type BackupSecret, type ByteSource } from "./backup/format";
@@ -317,6 +317,7 @@ export class ZunaClient {
       const web = this.options.web;
       session.linkPreview = (url) => this.linkPreview(url);
       session.videoPreview = (id) => makeVideoPreview(web, id);
+      if (web.download) session.linkVideo = (url, maxBytes) => findLinkVideo(web, url, maxBytes);
     }
     session.setActive(this.activeOn(serverId));
     this.sessions.set(serverId, session);
