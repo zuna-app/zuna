@@ -350,12 +350,14 @@ mod tests {
 mod windows_emoji {
     use std::borrow::Cow;
 
-    use gpui::{FontFallbacks, FontRun, px};
+    use gpui::{FontFallbacks, FontRun, RenderGlyphParams, px};
 
     use super::{FONT_UI, font};
 
-    /// 🥹, which Windows 10's Segoe UI Emoji lacks, is laid out in a color font, in Twemoji when the
-    /// fallbacks name only that, as the system's own fallbacks never reach a font the app added.
+    /// 🥹 and 🥲, which Windows 10's Segoe UI Emoji lacks, are laid out in a color font, in Twemoji
+    /// when the fallbacks name only that, as the system's own fallbacks never reach a font the app
+    /// added, and have bounds to be drawn in. Twemoji's base glyphs have no outline, and GPUI took an
+    /// emoji's bounds from that, so they were empty and the emoji was never drawn.
     #[test]
     fn emoji_fall_back_to_the_apps_twemoji() {
         // A headless platform's text system is GPUI's no-op one: only one that may become windowed
@@ -366,12 +368,12 @@ mod windows_emoji {
         let inter = text_system.font_id(&gpui::font(FONT_UI)).unwrap();
         let twemoji = text_system.font_id(&gpui::font("Twemoji Mozilla")).unwrap();
         let only_twemoji = gpui::Font { fallbacks: Some(FontFallbacks::from_fonts(vec!["Twemoji Mozilla".into()])), ..gpui::font(FONT_UI) };
-        for (descriptor, in_twemoji) in [(only_twemoji, true), (font(FONT_UI), false)] {
+        for (emoji, (descriptor, in_twemoji)) in ["🥹", "🥲"].into_iter().flat_map(|emoji| [(only_twemoji.clone(), true), (font(FONT_UI), false)].map(|case| (emoji, case))) {
             let font_id = text_system.font_id(&descriptor).unwrap();
-            let layout = text_system.layout_line("🥹", px(14.), &[FontRun { len: "🥹".len(), font_id }]);
-            let run = layout.runs.iter().find(|run| !run.glyphs.is_empty()).expect("🥹 has no glyph");
-            assert_ne!(run.font_id, inter, "Inter has no 🥹");
-            assert!(run.glyphs.iter().all(|glyph| glyph.is_emoji && glyph.id.0 != 0), "🥹 isn't in color, in {descriptor:?}");
+            let layout = text_system.layout_line(emoji, px(14.), &[FontRun { len: emoji.len(), font_id }]);
+            let run = layout.runs.iter().find(|run| !run.glyphs.is_empty()).unwrap_or_else(|| panic!("{emoji} has no glyph"));
+            assert_ne!(run.font_id, inter, "Inter has no {emoji}");
+            assert!(run.glyphs.iter().all(|glyph| glyph.is_emoji && glyph.id.0 != 0), "{emoji} isn't in color, in {descriptor:?}");
             if in_twemoji && run.font_id != twemoji {
                 let named = |id| {
                     ["Inter", "Twemoji Mozilla", "Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI"]
@@ -382,15 +384,30 @@ mod windows_emoji {
                 let metrics = |id| text_system.font_metrics(id);
                 panic!(
                     "the fallback didn't reach the app's Twemoji: inter {inter:?}, twemoji {twemoji:?} ({:?}), the run's font {font_id:?}, \
-                     its runs {:?}, laid out in {:?}, named {:?}, {:?}, Twemoji's 🥹 {:?}, fonts named Twemoji {:?}",
+                     its runs {:?}, laid out in {:?}, named {:?}, {:?}, Twemoji's {emoji} {:?}, fonts named Twemoji {:?}",
                     metrics(twemoji),
                     layout.runs.iter().map(|run| (run.font_id, run.glyphs.iter().map(|glyph| (glyph.id, glyph.is_emoji)).collect::<Vec<_>>())).collect::<Vec<_>>(),
                     run.font_id,
                     named(run.font_id),
                     metrics(run.font_id),
-                    text_system.glyph_for_char(twemoji, '🥹'),
+                    emoji.chars().next().and_then(|ch| text_system.glyph_for_char(twemoji, ch)),
                     text_system.all_font_names().into_iter().filter(|name| name.contains("Twemoji")).collect::<Vec<_>>(),
                 );
+            }
+            // 14 px at 150%, so an em is 21 pixels.
+            for glyph in &run.glyphs {
+                let params = RenderGlyphParams {
+                    font_id: run.font_id,
+                    glyph_id: glyph.id,
+                    font_size: px(14.),
+                    subpixel_variant: Default::default(),
+                    scale_factor: 1.5,
+                    is_emoji: true,
+                    subpixel_rendering: false,
+                    dilation: 0,
+                };
+                let bounds = text_system.glyph_raster_bounds(&params).unwrap();
+                assert!(bounds.size.width.0 >= 10 && bounds.size.height.0 >= 10, "{emoji} has bounds of {bounds:?}, too small to draw it in, in {descriptor:?}");
             }
         }
     }
