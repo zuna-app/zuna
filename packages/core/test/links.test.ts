@@ -157,6 +157,7 @@ describe("a link's video", () => {
     const fake = withDownloads({ [api]: { type: "application/json", body: answer() }, "https://cdn.example/image/abc.jpg?Expires=1": { type: "image/jpg", body: "jpg" } });
     const video = await findLinkVideo(fake, "https://streamable.com/abc", 1 << 20);
     expect(video).toMatchObject({ name: "Puppy!.mp4", mime: "video/mp4", size: 614209, width: 848, height: 480, duration: 5.78, thumb: SHRUNK.data });
+    expect(video!.card).toEqual({ url: "https://streamable.com/abc", siteName: "Streamable", title: "Puppy!" });
     expect(fake.downloaded).toEqual([]);
     const blob = await video!.download();
     expect(blob?.size).toBe(3);
@@ -169,6 +170,7 @@ describe("a link's video", () => {
     const video = await findLinkVideo(fake, "https://streamable.com/abc", 1 << 20);
     expect(video).toMatchObject({ name: "a b c.mp4", size: undefined, duration: undefined, thumb: undefined });
     expect(video).not.toHaveProperty("width");
+    expect(video!.card).toMatchObject({ url: "https://streamable.com/abc", siteName: "Streamable" });
     await video!.download();
     expect(fake.downloaded[0]![0]).toBe("https://cdn.example/old.mp4");
   });

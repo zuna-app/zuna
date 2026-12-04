@@ -119,16 +119,15 @@ export abstract class SessionSending extends SessionConversations {
   /**
    * Sends a message. It appears immediately and survives restarts until delivered.
    * With `previewUrl`, a link whose preview isn't made yet, it waits a moment for
-   * that preview, so a link pasted and sent at once still gets one.
+   * that preview, so a link pasted and sent at once still gets one. With `linkVideo`,
+   * which the person's setting gives, a link with a preview that leads to a video
+   * goes with that video as its file, above its preview (`sendLinkVideo`).
    */
-  sendMessage(groupKey: string, body: MessageBody, options: { previewUrl?: string } = {}): MessageView {
-    return this.sendText(groupKey, body, options, true);
+  sendMessage(groupKey: string, body: MessageBody, options: { previewUrl?: string; linkVideo?: boolean } = {}): MessageView {
+    return this.sendText(groupKey, body, options, options.linkVideo === true);
   }
 
-  /**
-   * Sends a message with no files of its own. With `video`, a link with a preview that leads to a
-   * video goes with that video as its file, in the preview's place (`sendLinkVideo`).
-   */
+  /** Sends a message with no files of its own, and with `video`, a link's video as its file. */
   protected sendText(groupKey: string, body: MessageBody, options: { previewUrl?: string }, video: boolean): MessageView {
     assertSendable(body);
     const group = this.groupForKey(groupKey);
@@ -181,10 +180,11 @@ export abstract class SessionSending extends SessionConversations {
   }
 
   /**
-   * Sends a message whose link leads to a video with that video as its file, in its preview's
-   * place: this device downloads it, as it fetched the preview, so nobody the message goes to
-   * contacts the site. One that can't be had, or is over the server's limit, leaves the message
-   * as it was, with its preview.
+   * Sends a message whose link leads to a video with that video as its file: this device
+   * downloads it, as it fetched the preview, so nobody the message goes to contacts the site.
+   * The link's preview stays under it, without its picture, as the video has its own, so the
+   * link to the site is still there to open. One that can't be had, or is over the server's
+   * limit, leaves the message as it was.
    */
   protected async sendLinkVideo(groupKey: string, id: string, groupId: string, body: MessageBody, url: string, previewUrl: string | undefined): Promise<void> {
     const asItWas = () => {
@@ -194,15 +194,16 @@ export abstract class SessionSending extends SessionConversations {
     const limit = (this.info?.max_upload_mb ?? 100) * (1 << 20);
     const video = await this.linkVideo?.(url, limit).catch(() => null);
     if (!video) return asItWas();
-    const { preview: _, ...bare } = body;
+    const { image: _, ...card } = body.preview ?? video.card;
+    const withVideo: MessageBody = { ...body, preview: card };
     const details = { name: video.name, mime: video.mime, width: video.width, height: video.height, thumb: video.thumb, duration: video.duration };
     const placeholder: Attachment = { fileId: "", key: "", prefix: "", chunks: 0, size: video.size ?? 0, ...details };
-    this.setEchoBody(groupId, id, { ...bare, attachments: [placeholder] });
+    this.setEchoBody(groupId, id, { ...withVideo, attachments: [placeholder] });
     try {
       const blob = await video.download();
       const size = blob ? this.files.size(blob) : 0;
       if (!blob || size <= 0 || size > limit) return asItWas();
-      await this.uploadAndSend(groupKey, id, groupId, [{ ...details, blob }], [{ ...placeholder, size }], bare, {});
+      await this.uploadAndSend(groupKey, id, groupId, [{ ...details, blob }], [{ ...placeholder, size }], withVideo, {});
     } catch {
       asItWas();
     }

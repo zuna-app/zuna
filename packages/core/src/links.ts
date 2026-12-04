@@ -375,6 +375,8 @@ export interface LinkVideo {
   height?: number;
   duration?: number;
   thumb?: string;
+  /** The link's card that goes under the video, for a message without one: the site's name and the video's title. */
+  card: LinkPreview;
   /** Downloads it into a file of the host's, or null if what came isn't an MP4. */
   download(): Promise<Blob | null>;
 }
@@ -456,6 +458,7 @@ export async function findLinkVideo(web: WebAdapter, url: string, maxBytes: numb
     if (!source || (size !== undefined && size > maxBytes)) continue;
     const width = sensible(file.width, VIDEO_SIDE);
     const height = sensible(file.height, VIDEO_SIDE);
+    const title = typeof video.title === "string" ? clean(video.title, TITLE_LENGTH) : undefined;
     return {
       name: videoName(video.title, code),
       mime: "video/mp4",
@@ -463,6 +466,7 @@ export async function findLinkVideo(web: WebAdapter, url: string, maxBytes: numb
       ...(width && height ? { width: Math.round(width), height: Math.round(height) } : {}),
       duration: sensible(file.duration, VIDEO_SECONDS),
       thumb: await videoThumb(web, siteFile(video.thumbnail_url, api)).catch(() => undefined),
+      card: { url, siteName: "Streamable", ...(title ? { title } : {}) },
       download: async () => {
         const got = await download.call(web, source, maxBytes);
         return got.type.toLowerCase().startsWith("video/mp4") ? got.file : null;
