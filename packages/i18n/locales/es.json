@@ -2599,6 +2599,8 @@
   "settings.privacy.lead": "Estos ajustes se aplican a {server}. Cada servidor tiene los suyos.",
   "settings.privacy.linkPreviews": "Vistas previas de enlaces",
   "settings.privacy.linkPreviewsHint": "Al escribir un enlace, este dispositivo carga la página para obtener su título e imagen. Zuna envía la vista previa cifrada junto al mensaje. El sitio ve tu IP como si abrieras el enlace. El servidor no puede leer la vista previa.",
+  "settings.privacy.linkVideos": "Enviar videos de Streamable como archivos",
+  "settings.privacy.linkVideosHint": "Si un enlace a un video de Streamable tiene vista previa, este dispositivo descarga el video y lo envía cifrado con el mensaje, así nadie que lo reciba contacta con Streamable. Streamable ve tu IP como si lo descargaras tú. Un video más grande de lo que permite el servidor se envía como enlace.",
   "settings.privacy.onThisDevice": "En este dispositivo",
   "settings.privacy.playYouTube": "Reproducir videos de YouTube",
   "settings.privacy.playYouTubeHint": "En un canal de voz o llamada puedes ver YouTube con los demás. YouTube se carga al pulsar Ver y recibe tu IP y el video que reproduces. Si desactivas la opción, Zuna pregunta antes de reproducir.",

@@ -17,6 +17,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     pub enter_to_send: bool,
     pub link_previews: bool,
+    /// A link's video goes as a file above its preview, downloaded by this device (`findLinkVideo` in the core).
+    pub link_videos: bool,
     pub remove_metadata: bool,
     /// This device may contact YouTube to play a video a voice channel or a call watches together, which its person agreed to once.
     pub play_youtube: bool,
@@ -101,6 +103,7 @@ impl Default for Settings {
             reduce_motion: false,
             enter_to_send: true,
             link_previews: true,
+            link_videos: true,
             remove_metadata: true,
             play_youtube: false,
             list_width: 320.,

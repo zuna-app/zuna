@@ -2599,6 +2599,8 @@
   "settings.privacy.lead": "Diese Einstellungen gelten für {server}. Jeder Server hat eigene.",
   "settings.privacy.linkPreviews": "Linkvorschauen",
   "settings.privacy.linkPreviewsHint": "Wenn du einen Link eingibst, lädt das Gerät den Titel und das Bild der Website. Zuna sendet die Vorschau verschlüsselt mit der Nachricht. Die Website sieht deine IP-Adresse wie beim Öffnen des Links. Der Server kann die Vorschau nicht lesen.",
+  "settings.privacy.linkVideos": "Streamable-Videos als Dateien senden",
+  "settings.privacy.linkVideosHint": "Hat ein Link zu einem Streamable-Video eine Vorschau, lädt das Gerät das Video herunter und sendet es verschlüsselt mit der Nachricht, sodass niemand, der sie bekommt, Streamable kontaktiert. Streamable sieht deine IP-Adresse wie beim eigenen Herunterladen. Ein Video, das größer ist, als der Server erlaubt, geht als Link.",
   "settings.privacy.onThisDevice": "Auf diesem Gerät",
   "settings.privacy.playYouTube": "YouTube-Videos abspielen",
   "settings.privacy.playYouTubeHint": "Im Sprachkanal oder Anruf könnt ihr gemeinsam YouTube schauen. YouTube wird erst geladen, wenn du Ansehen wählst. Dann sieht YouTube deine IP-Adresse und das Video. Ist das aus, fragt Zuna vor der Wiedergabe.",

@@ -2520,6 +2520,8 @@
   "settings.privacy.lead": "この設定は {server} に適用されます。設定はサーバーごとに異なります。",
   "settings.privacy.linkPreviews": "リンクのプレビュー",
   "settings.privacy.linkPreviewsHint": "リンクを入力すると、この端末がページを読み込み、タイトルと画像を取得します。Zuna はプレビューを暗号化してメッセージに添付します。サイトにはリンクを開いたときと同様に IP アドレスが伝わります。サーバーはプレビューを読めません。",
+  "settings.privacy.linkVideos": "Streamable の動画をファイルとして送信",
+  "settings.privacy.linkVideosHint": "Streamable の動画へのリンクにプレビューがあると、この端末が動画をダウンロードし、暗号化してメッセージと一緒に送ります。受け取った人は Streamable に接続しません。Streamable には自分でダウンロードしたときと同様に IP アドレスが伝わります。サーバーの上限を超える動画はリンクとして送られます。",
   "settings.privacy.onThisDevice": "この端末上",
   "settings.privacy.playYouTube": "YouTube 動画を再生",
   "settings.privacy.playYouTubeHint": "ボイスチャンネルや通話で YouTube を一緒に視聴できます。「視聴」を選ぶまで YouTube には接続しません。接続すると IP アドレスと再生する動画が伝わります。この設定がオフの場合、再生前に確認します。",

@@ -2520,6 +2520,8 @@
   "settings.privacy.lead": "这些设置适用于 {server}。每个服务器都有独立设置。",
   "settings.privacy.linkPreviews": "链接预览",
   "settings.privacy.linkPreviewsHint": "输入链接时，此设备会加载网页以获取标题和图片。Zuna 会加密预览并随消息发送。网站会像你亲自打开链接时一样看到你的 IP 地址，服务器无法读取预览。",
+  "settings.privacy.linkVideos": "将 Streamable 视频作为文件发送",
+  "settings.privacy.linkVideosHint": "当 Streamable 视频的链接有预览时，此设备会下载该视频，加密后随消息发送，收到的人不会连接 Streamable。Streamable 会像你亲自下载时一样看到你的 IP 地址。超过服务器上限的视频会以链接形式发送。",
   "settings.privacy.onThisDevice": "在此设备上",
   "settings.privacy.playYouTube": "播放 YouTube 视频",
   "settings.privacy.playYouTubeHint": "语音频道或通话中的用户可以一起看 YouTube。点“观看”才会加载 YouTube，此时 YouTube 会看到你的 IP 地址和所播放的视频。关闭此设置后，Zuna 会在播放前询问。",

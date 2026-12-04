@@ -2599,6 +2599,8 @@
   "settings.privacy.lead": "These settings apply to {server}. Each server has its own settings.",
   "settings.privacy.linkPreviews": "Link previews",
   "settings.privacy.linkPreviewsHint": "When you type a link, this device loads the page to get its title and image. Zuna sends the preview encrypted with your message. The site sees your IP address as if you'd opened the link yourself. The server can't read the preview.",
+  "settings.privacy.linkVideos": "Send Streamable videos as files",
+  "settings.privacy.linkVideosHint": "When a link to a Streamable video has a preview, this device downloads the video and sends it encrypted with your message, so nobody you send it to contacts Streamable. Streamable sees your IP address as if you'd downloaded it yourself. A video larger than the server allows goes as a link.",
   "settings.privacy.onThisDevice": "On this device",
   "settings.privacy.playYouTube": "Play YouTube videos",
   "settings.privacy.playYouTubeHint": "People in a voice channel or call can watch YouTube together. YouTube loads only when you press Watch. It then sees your IP address and which video you play. If this setting is off, Zuna asks before playing.",

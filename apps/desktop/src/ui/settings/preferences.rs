@@ -62,6 +62,17 @@ impl SettingsView {
             switch("link-previews", link_previews, cx).on_click(move |_, _, cx| state_c.update(cx, |state, cx| state.update_settings(|s| s.link_previews = !link_previews, cx))),
             &theme,
         ));
+        // A link's video is found for a link with a preview, so there's none to send without previews.
+        if link_previews {
+            let link_videos = settings.link_videos;
+            let state_v = self.state.clone();
+            parts.push(Self::row(
+                t("settings.privacy.linkVideos"),
+                Some(t("settings.privacy.linkVideosHint")),
+                switch("link-videos", link_videos, cx).on_click(move |_, _, cx| state_v.update(cx, |state, cx| state.update_settings(|s| s.link_videos = !link_videos, cx))),
+                &theme,
+            ));
+        }
         let remove = settings.remove_metadata;
         parts.push(Self::row(
             t("settings.privacy.removeMetadata"),
@@ -422,10 +433,14 @@ mod tests {
         assert!(!app.drawn(cx, "link-previews"));
         section(&app, cx, "device-privacy");
         let before = settings(&app, cx);
+        app.click(cx, "link-videos");
+        assert!(!settings(&app, cx).link_videos);
         app.click(cx, "link-previews");
         app.click(cx, "play-youtube");
         let after = settings(&app, cx);
         assert_eq!((after.link_previews, after.play_youtube), (!before.link_previews, !before.play_youtube));
+        // Without previews there's no video to send with one, nor a switch for it.
+        assert!(!app.drawn(cx, "link-videos"));
         // Keeping files' details is asked about, and a no keeps them removed.
         assert!(after.remove_metadata);
         app.click(cx, "remove-metadata");

@@ -2755,6 +2755,8 @@
   "settings.privacy.lead": "Ustawienia dotyczą {server}. Każdy serwer ma własne.",
   "settings.privacy.linkPreviews": "Podglądy linków",
   "settings.privacy.linkPreviewsHint": "Gdy wpiszesz link, urządzenie pobierze tytuł i obraz ze strony. Zuna wyśle podgląd zaszyfrowany z wiadomością. Strona zobaczy Twój adres IP tak jak przy otwarciu linku. Serwer nie odczyta podglądu.",
+  "settings.privacy.linkVideos": "Wysyłaj filmy ze Streamable jako pliki",
+  "settings.privacy.linkVideosHint": "Gdy link do filmu na Streamable ma podgląd, urządzenie pobierze film i wyśle go zaszyfrowany z wiadomością, więc nikt, do kogo trafi, nie połączy się ze Streamable. Streamable zobaczy Twój adres IP tak jak przy samodzielnym pobraniu. Film większy, niż pozwala serwer, pójdzie jako link.",
   "settings.privacy.onThisDevice": "Na tym urządzeniu",
   "settings.privacy.playYouTube": "Odtwarzaj filmy z YouTube",
   "settings.privacy.playYouTubeHint": "Na kanale głosowym lub w rozmowie można wspólnie oglądać YouTube. Dopiero po wybraniu opcji Oglądaj YouTube poznaje Twój adres IP i odtwarzany film. Po wyłączeniu ustawienia Zuna pyta przed odtworzeniem.",

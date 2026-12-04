@@ -259,12 +259,25 @@ fn typing_suggesting_and_sending(cx: &mut TestAppContext) {
     assert_eq!(sent[0][1]["mentions"], json!([BOB]));
     assert_eq!(sent[0][1]["emotes"]["Kappa"]["id"], "01KAPPA");
     assert_eq!(sent[0][1]["preview"]["title"], "A page");
+    // With a preview, the link's video may go above it, as the setting says.
+    assert_eq!(sent[0][2]["linkVideo"], json!(true));
     assert_eq!(typed(&chat, cx), "");
     assert!(app.read(cx, |state| !state.drafts.contains_key(&format!("user:{BOB}"))));
 
     // Nothing typed sends nothing.
     keys(&app, cx, "enter");
     assert_eq!(app.calls_of("sendMessage").len(), 1);
+
+    // With the setting off, a link goes with its preview alone.
+    app.update(cx, |state, cx| state.update_settings(|s| s.link_videos = false, cx));
+    type_in(&app, cx, "and https://example.com/other");
+    cx.executor().advance_clock(std::time::Duration::from_secs(2));
+    app.run(cx);
+    keys(&app, cx, "enter");
+    let sent = app.calls_of("sendMessage");
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1][1]["preview"]["url"], "https://example.com/other");
+    assert!(sent[1][2].get("linkVideo").is_none());
 
     // Too long to be a message.
     app.window

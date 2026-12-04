@@ -606,9 +606,14 @@ impl ChatView {
         let key = conversation.key.clone();
         let files: Vec<serde_json::Value> = std::mem::take(&mut self.files).into_iter().map(|staged| staged.file).collect();
         let keep_metadata = !state.settings.remove_metadata;
+        let link_video = state.settings.link_videos;
         let server_id = self.server_id.clone();
         self.state.update(cx, |state, cx| {
             if files.is_empty() {
+                // A link's video, above its preview, which is looked for only with a preview.
+                if link_video && (body.get("preview").is_some() || options.get("previewUrl").is_some()) {
+                    options["linkVideo"] = json!(true);
+                }
                 state.act("sendMessage", vec![json!(key), body, options], cx);
             } else {
                 options["keepMetadata"] = json!(keep_metadata);
