@@ -259,7 +259,7 @@ function MediaTile({ message, attachment, video, among }: { message: MessageView
   const ref = useRef<HTMLButtonElement>(null);
   const seen = useSeen(ref);
   const [wanted, setWanted] = useState(() => loadsByItself(attachment));
-  const { url, failed } = useDecryptedUrl(serverId, video ? null : attachment, seen && wanted);
+  const { url, failed, retry } = useDecryptedUrl(serverId, video ? null : attachment, seen && wanted);
   // A video without a frame, too big to load by itself or one this device can't decode, keeps its picture.
   const frame = useVideoFrame(serverId, video ? attachment : null, seen && wanted);
   const picture = video ? frame : url;
@@ -271,13 +271,15 @@ function MediaTile({ message, attachment, video, among }: { message: MessageView
         className="shared-tile"
         onClick={() => {
           if (video) return show();
+          // One whose download failed is asked for again.
+          if (failed) return retry();
           if (!url || !serverId) return setWanted(true);
           // Among the others here, oldest on the left as in the chat.
           setOverlay({ type: "image", serverId, ...picturesAmong([...among].reverse(), attachment, useApp.getState().servers[serverId]?.prefs.blocked) });
         }}
         onContextMenu={onContextMenu}
-        title={formatFull(message.createdAt)}
-        aria-label={video ? t("details.shared.showFile", { name: attachment.name }) : wanted ? t("message.attachment.open", { name: attachment.name }) : t("details.media.load", { name: attachment.name })}
+        title={failed ? t("common.tryAgain") : formatFull(message.createdAt)}
+        aria-label={video ? t("details.shared.showFile", { name: attachment.name }) : failed ? t("common.tryAgain") : wanted ? t("message.attachment.open", { name: attachment.name }) : t("details.media.load", { name: attachment.name })}
       >
         {attachment.thumb && <img className={`shared-tile-thumb${video ? " is-poster" : ""}`} src={attachment.thumb} alt="" draggable={false} />}
         {picture && <img className="shared-tile-full" src={picture} alt="" draggable={false} />}

@@ -462,6 +462,30 @@ async function runIn(name) {
     check("the arrow on the right goes to the next", (await place.innerText()) === "2 of 2" && (await viewer.locator(".image-nav.is-after").count()) === 0);
     await page.keyboard.press("Escape");
     await viewer.waitFor({ state: "detached" });
+
+    // A picture whose download failed shows "!", and a click on it asks for it again, as the native app's does
+    const chunks = /\/api\/files\/[^/?]+\/chunks\/\d+$/;
+    let chunksRefused = 0;
+    const refuse = (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      chunksRefused++;
+      return route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: '{"error":"not_found"}' });
+    };
+    try {
+      await context.route(chunks, refuse);
+      await page.locator('input[type="file"]').setInputFiles([{ name: "lake-again.png", mimeType: "image/png", buffer: picture }]);
+      await page.locator(".file-chip").waitFor();
+      await page.keyboard.press("Enter");
+      const failedTile = page.locator('.msg.is-own .media-tile[aria-label="Try again"]');
+      await failedTile.waitFor({ timeout: 20_000 });
+      await context.unroute(chunks, refuse);
+      await failedTile.click();
+      await page.locator('.msg.is-own .media-full[alt="lake-again.png"]').waitFor({ timeout: 20_000 });
+      check("a picture whose download failed is asked for again with a click on it", chunksRefused > 0, `${chunksRefused} refused`);
+    } catch (error) {
+      await context.unroute(chunks, refuse).catch(() => undefined);
+      check("a picture whose download failed is asked for again with a click on it", false, `${chunksRefused} refused; ${error.message.split("\n")[0]}`);
+    }
     await page.locator(".conv-row", { hasText: "Priya" }).click();
 
     // Voice messages: what each browser can record, and whether an iPhone could play what it sends

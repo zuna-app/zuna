@@ -19,7 +19,7 @@ function ImageAttachment({ attachment, message, serverId, single, uploadProgress
   const uploading = !attachment.fileId;
   // A very large picture waits for a click, as a video does.
   const [wanted, setWanted] = useState(() => loadsByItself(attachment));
-  const { url, failed } = useDecryptedUrl(serverId, attachment, !uploading && wanted);
+  const { url, failed, retry } = useDecryptedUrl(serverId, attachment, !uploading && wanted);
   const setOverlay = useApp((state) => state.setOverlay);
   const width = attachment.width ?? 320;
   const height = attachment.height ?? 240;
@@ -30,13 +30,16 @@ function ImageAttachment({ attachment, message, serverId, single, uploadProgress
       // The box is sized up front, so the list doesn't jump when the image arrives.
       style={single ? { width: Math.max(140, width * scale), minWidth: "100%", aspectRatio: `${width} / ${height}` } : undefined}
       onClick={() => {
+        // One whose download failed is asked for again.
+        if (failed) return retry();
         if (!url) return setWanted(true);
         // With the chat's other pictures loaded, which the viewer goes between.
         const state = useApp.getState();
         const loaded = state.lists[message.groupId]?.items ?? [message];
         setOverlay({ type: "image", serverId, ...picturesAmong(loaded, attachment, state.servers[serverId]?.prefs.blocked) });
       }}
-      aria-label={wanted ? t("message.attachment.open", { name: attachment.name }) : t("message.attachment.load", { name: attachment.name, size: formatBytes(attachment.size) })}
+      aria-label={failed ? t("common.tryAgain") : wanted ? t("message.attachment.open", { name: attachment.name }) : t("message.attachment.load", { name: attachment.name, size: formatBytes(attachment.size) })}
+      title={failed ? t("common.tryAgain") : undefined}
     >
       {attachment.thumb && <img className={`media-thumb${url ? " is-hidden" : ""}`} src={attachment.thumb} alt="" draggable={false} />}
       {url && <img className="media-full" src={url} alt={attachment.name} draggable={false} />}
@@ -110,7 +113,7 @@ function VideoAttachment({ attachment, serverId, uploadProgress }: { attachment:
   const uploading = !attachment.fileId;
   // Those small enough load by themselves, so their first frame shows without pressing anything.
   const [load, setLoad] = useState(() => loadsByItself(attachment));
-  const { url, failed } = useDecryptedUrl(serverId, attachment, load && !uploading);
+  const { url, failed, retry } = useDecryptedUrl(serverId, attachment, load && !uploading);
   const width = attachment.width ?? 16;
   const height = attachment.height ?? 9;
   const scale = Math.min(1, 420 / width, 380 / height);
@@ -120,19 +123,24 @@ function VideoAttachment({ attachment, serverId, uploadProgress }: { attachment:
   return (
     <div className="media-video is-waiting" style={style}>
       {attachment.thumb && <img className="media-poster" src={attachment.thumb} alt="" draggable={false} />}
-      <span className="media-state">
-        {uploading ? (
-          <UploadRing progress={uploadProgress ?? 0} />
-        ) : failed ? (
+      {failed && !uploading ? (
+        // Asked for again with a click anywhere on it.
+        <button className="media-state" onClick={retry} aria-label={t("common.tryAgain")} title={t("common.tryAgain")}>
           <AlertCircle size={22} />
-        ) : load ? (
-          <Spinner delayed />
-        ) : (
-          <button className="media-load" onClick={() => setLoad(true)} aria-label={t("message.attachment.load", { name: attachment.name, size: formatBytes(attachment.size) })}>
-            <Download size={15} /> {formatBytes(attachment.size)}
-          </button>
-        )}
-      </span>
+        </button>
+      ) : (
+        <span className="media-state">
+          {uploading ? (
+            <UploadRing progress={uploadProgress ?? 0} />
+          ) : load ? (
+            <Spinner delayed />
+          ) : (
+            <button className="media-load" onClick={() => setLoad(true)} aria-label={t("message.attachment.load", { name: attachment.name, size: formatBytes(attachment.size) })}>
+              <Download size={15} /> {formatBytes(attachment.size)}
+            </button>
+          )}
+        </span>
+      )}
       <span className="media-badge">
         {uploading
           ? uploadedOf(attachment, uploadProgress ?? 0)
@@ -150,11 +158,13 @@ function VideoAttachment({ attachment, serverId, uploadProgress }: { attachment:
 export function AudioAttachment({ attachment, serverId, uploadProgress }: { attachment: Attachment; serverId: string; uploadProgress?: number }) {
   const [load, setLoad] = useState(false);
   const uploading = !attachment.fileId;
-  const { url, failed } = useDecryptedUrl(serverId, attachment, load && !uploading);
+  const { url, failed, retry } = useDecryptedUrl(serverId, attachment, load && !uploading);
   if (url) return <audio className="media-audio" src={url} controls autoPlay />;
   return (
-    <button className="file-card" onClick={() => setLoad(true)} disabled={uploading}>
-      <span className="file-icon">{uploading ? <UploadRing progress={uploadProgress ?? 0} /> : load && !failed ? <Spinner size={16} /> : <Play size={16} fill="currentColor" />}</span>
+    <button className="file-card" onClick={failed ? retry : () => setLoad(true)} disabled={uploading} title={failed ? t("common.tryAgain") : undefined}>
+      <span className="file-icon">
+        {uploading ? <UploadRing progress={uploadProgress ?? 0} /> : failed ? <AlertCircle size={16} /> : load ? <Spinner size={16} /> : <Play size={16} fill="currentColor" />}
+      </span>
       <span className="file-info">
         <span className="file-name truncate">{attachment.name}</span>
         {uploading && <UploadBar progress={uploadProgress ?? 0} />}
@@ -170,7 +180,7 @@ export function AudioAttachment({ attachment, serverId, uploadProgress }: { atta
 /** A voice message, as in Telegram: play, a waveform that fills as it plays and seeks on a click, and the time. */
 export function VoiceAttachment({ attachment, serverId, own, uploadProgress }: { attachment: Attachment; serverId: string; own: boolean; uploadProgress?: number }) {
   const [load, setLoad] = useState(false);
-  const { url, failed } = useDecryptedUrl(serverId, attachment, load && !!attachment.fileId);
+  const { url, failed, retry } = useDecryptedUrl(serverId, attachment, load && !!attachment.fileId);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
@@ -218,7 +228,9 @@ export function VoiceAttachment({ attachment, serverId, own, uploadProgress }: {
     if (url) start(url, at);
     else {
       pending.current = at;
-      setLoad(true);
+      // One whose download failed is asked for again, and plays once it's here.
+      if (failed) retry();
+      else setLoad(true);
     }
   };
 
@@ -238,7 +250,13 @@ export function VoiceAttachment({ attachment, serverId, own, uploadProgress }: {
   const progress = duration ? position / duration : 0;
   return (
     <div className={`voice${own ? " is-own" : ""}`}>
-      <button className="voice-play" onClick={toggle} disabled={uploading || failed} aria-label={playing ? t("message.voice.pause") : t("message.voice.play")}>
+      <button
+        className="voice-play"
+        onClick={toggle}
+        disabled={uploading}
+        aria-label={failed ? t("common.tryAgain") : playing ? t("message.voice.pause") : t("message.voice.play")}
+        title={failed ? t("common.tryAgain") : undefined}
+      >
         {uploading ? (
           <UploadRing progress={uploadProgress ?? 0} />
         ) : load && !url && !failed ? (

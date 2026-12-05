@@ -42,7 +42,7 @@ export function ImageViewer({ serverId, pictures, from, start, onClose }: { serv
   useReturnFocus();
   const [index, setIndex] = useState(() => Math.min(Math.max(0, start), pictures.length - 1));
   const picture = pictures[index];
-  const { url, failed } = useDecryptedUrl(serverId, picture);
+  const { url, failed, retry } = useDecryptedUrl(serverId, picture);
   // The ones either side, so going to one shows it at once.
   const before = pictures[index - 1];
   const after = pictures[index + 1];
@@ -222,6 +222,9 @@ export function ImageViewer({ serverId, pictures, from, start, onClose }: { serv
       {failed && (
         <span className="image-state">
           <AlertTriangle size={18} /> {t("media.viewer.failed")}
+          <button className="btn btn-small btn-ghost image-retry" onClick={retry}>
+            {t("common.tryAgain")}
+          </button>
         </span>
       )}
       {index > 0 && (

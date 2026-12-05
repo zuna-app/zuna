@@ -481,6 +481,7 @@ button.media-load:hover { background: rgba(0, 0, 0, 0.7); }
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
   color: var(--text-2); font-size: 14px; pointer-events: none;
 }
+.image-retry { pointer-events: auto; }
 /* The pictures either side, as Telegram's desktop app has them. */
 .image-nav { position: absolute; top: 50%; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; background: var(--bg-3); cursor: pointer; }
 .image-nav:hover { background: var(--bg-4); }

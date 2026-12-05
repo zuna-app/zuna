@@ -36,7 +36,7 @@ export function RoundPreview({ stream, progress }: { stream: MediaStream; progre
 export function RoundAttachment({ attachment, serverId, uploadProgress }: { attachment: Attachment; serverId: string; uploadProgress?: number }) {
   const uploading = !attachment.fileId;
   // Small, and seen as soon as it's on screen, so it's fetched as a picture is.
-  const { url, failed } = useDecryptedUrl(serverId, attachment, !uploading);
+  const { url, failed, retry } = useDecryptedUrl(serverId, attachment, !uploading);
   const video = useRef<HTMLVideoElement>(null);
   /** Playing from the start with its sound, rather than by itself without. */
   const [heard, setHeard] = useState(false);
@@ -60,6 +60,8 @@ export function RoundAttachment({ attachment, serverId, uploadProgress }: { atta
   }, [url]);
 
   const toggle = () => {
+    // One whose download failed is asked for again with a click.
+    if (failed) return retry();
     const element = video.current;
     if (!element || !url) return;
     if (heard) {
@@ -79,7 +81,13 @@ export function RoundAttachment({ attachment, serverId, uploadProgress }: { atta
 
   const label = t("message.round.label", { duration: formatDuration(duration) });
   return (
-    <button className={`round${heard ? " is-heard" : ""}`} onClick={toggle} disabled={uploading || failed} aria-label={heard && playing ? t("message.round.pause") : label}>
+    <button
+      className={`round${heard ? " is-heard" : ""}`}
+      onClick={toggle}
+      disabled={uploading}
+      aria-label={failed ? t("common.tryAgain") : heard && playing ? t("message.round.pause") : label}
+      title={failed ? t("common.tryAgain") : undefined}
+    >
       {attachment.thumb && <img className="round-thumb" src={attachment.thumb} alt="" />}
       {url && (
         <video

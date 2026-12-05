@@ -1,7 +1,7 @@
 // Turns encrypted files into displayable URLs, and prepares images for upload.
 
 import type { AvatarRef, Attachment, MessageView } from "@zuna/core";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/state/store";
 import { t } from "@/lib/i18n";
 
@@ -66,11 +66,18 @@ function fetchDecrypted(serverId: string, ref: { fileId: string; key: string; pr
   return pending;
 }
 
+/**
+ * A decrypted file's URL, null until it's here. One whose download failed stays failed, so
+ * drawing it again never asks the server over and over, until `retry` asks again, as a click
+ * on it does.
+ */
 export function useDecryptedUrl(serverId: string | null, ref: AvatarRef | Attachment | null | undefined, enabled = true) {
   const fileId = ref?.fileId;
   const id = serverId && ref?.fileId ? cacheKey(serverId, ref) : null;
   const [url, setUrl] = useState<string | null>(() => (id && ready.get(id)) || null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((count) => count + 1), []);
   useEffect(() => {
     setUrl((id && ready.get(id)) || null);
     setFailed(false);
@@ -86,8 +93,8 @@ export function useDecryptedUrl(serverId: string | null, ref: AvatarRef | Attach
     return () => {
       cancelled = true;
     };
-  }, [serverId, fileId, id, enabled]);
-  return { url, failed };
+  }, [serverId, fileId, id, enabled, attempt]);
+  return { url, failed, retry };
 }
 
 /** A frame's shorter side, enough for a tile on a sharp screen. */
