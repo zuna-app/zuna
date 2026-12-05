@@ -390,6 +390,8 @@ struct RoundVideoCard: View {
     @State private var looping: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
     @State private var failed = false
+    /// Tries after one that failed, each from a tap on it.
+    @State private var attempt = 0
 
     static let diameter: CGFloat = 220
 
@@ -408,7 +410,13 @@ struct RoundVideoCard: View {
             if attachment.fileId.isEmpty || (file == nil && !failed) {
                 ProgressView().tint(.white)
             } else if failed {
-                Image(systemName: "exclamationmark.circle").font(.title2).foregroundStyle(.white)
+                // A tap tries again.
+                Label(t("common.tryAgain"), systemImage: "arrow.clockwise")
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.55), in: .capsule)
             }
             Circle()
                 .trim(from: 0, to: progress)
@@ -438,7 +446,7 @@ struct RoundVideoCard: View {
         .clipShape(.circle)
         .contentShape(.circle)
         .onTapGesture { toggle() }
-        .task(id: attachment.fileId) { await load() }
+        .task(id: "\(attachment.fileId)/\(attempt)") { await load() }
         .onChange(of: mine) { _, playing in
             // Back to playing by itself, without sound, once it's been heard.
             if playing { looping?.pause() } else { looping?.play() }
@@ -452,7 +460,7 @@ struct RoundVideoCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(t("message.round.label", ["duration": Format.duration(duration)]))
-        .accessibilityValue(mine && player.isPlaying ? t("media.playing") : "")
+        .accessibilityValue(failed ? t("media.state.failed") : mine && player.isPlaying ? t("media.playing") : "")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(A11y.Chat.round(messageId))
     }
@@ -475,6 +483,12 @@ struct RoundVideoCard: View {
     }
 
     private func toggle() {
+        if failed {
+            // One whose download failed is asked for again.
+            failed = false
+            attempt += 1
+            return
+        }
         guard let file else { return }
         if player.current == attachment.fileId {
             // A tap pauses it where it is, as Telegram's does, and another carries on from there.

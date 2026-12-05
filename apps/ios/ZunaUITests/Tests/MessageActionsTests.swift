@@ -321,6 +321,52 @@ final class MessageActionsTests: XCTestCase {
         try waitFor("it to finish", timeout: 15) { (firefoxCard.value as? String) != "Playing" }
     }
 
+    func testAsksAgainForAVideoMessageWhoseDownloadFailed() throws {
+        try zuna.launch()
+        try zuna.signIn(as: "bob")
+        try zuna.waitForChats()
+        let alice = try Peer("alice")
+        let before = try videoMessages(alice).count
+
+        // Sent while the phone is on the list, so it isn't fetched before the server loses its file.
+        let recorded = try Data(contentsOf: try XCTUnwrap(Bundle(for: Self.self).url(forResource: "chromium-round", withExtension: "mp4")))
+        _ = try alice.call("sendWithAttachments", [
+            "user:\(bobId)",
+            [[
+                "blob": ["$blob": ["bytes": recorded.base64EncodedString(), "type": "video/mp4"]],
+                "name": "Video message.mp4", "mime": "video/mp4", "width": 480, "height": 480, "duration": 2.4, "round": true,
+            ]],
+            [:],
+        ])
+        try waitFor("alice to send it", timeout: 20) { try self.videoMessages(alice).count == before + 1 }
+        let sent = try XCTUnwrap(try videoMessages(alice).last)
+        let messageId = try XCTUnwrap(sent["id"] as? String)
+        let fileId = try XCTUnwrap((sent["attachments"] as? [[String: Any]])?.first?["fileId"] as? String)
+        try WorldControl.hideFile(fileId, true)
+        defer { try? WorldControl.hideFile(fileId, false) }
+
+        let row = zuna.element(A11y.ChatList.row("user:\(aliceId)"))
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let card = zuna.element(A11y.Chat.round(messageId))
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        let failed = "Couldn't load. Tap to try again"
+        try waitFor("its download to fail", timeout: 20) { (card.value as? String) == failed }
+        zuna.screenshot("121d-video-message-failed")
+
+        // With its file back, a tap asks for it again, and the next plays it with its sound.
+        try WorldControl.hideFile(fileId, false)
+        card.tap()
+        try waitFor("it to load", timeout: 15) { (card.value as? String) != failed }
+        let failure = zuna.toast(startingWith: "Couldn't play")
+        for _ in 0..<5 where (card.value as? String) != "Playing" {
+            card.tap()
+            _ = try? waitFor("it to play", timeout: 3) { (card.value as? String) == "Playing" }
+        }
+        try waitFor(failure.exists ? failure.label : "it to play with its sound", timeout: 5) { (card.value as? String) == "Playing" }
+        zuna.screenshot("121e-video-message-loaded-again")
+    }
+
     func testPicksMessagesToCopyForwardAndDelete() throws {
         try openAlice()
         let alice = try Peer("alice")

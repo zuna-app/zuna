@@ -138,6 +138,15 @@ enum WorldControl {
         return Data(base64Encoded: value?["$bytes"] as? String ?? "") ?? Data()
     }
 
+    /// Takes a file's chunks from the main server, so downloading it fails, or gives them back.
+    static func hideFile(_ fileId: String, _ hidden: Bool) throws {
+        let url = URL(string: "\(World.current.peersUrl)/world")!
+        try blocking {
+            let socket = try await RPCSocket.connect(to: url)
+            _ = try await socket.call("hideFile", [fileId, hidden])
+        }
+    }
+
     /// The sounds from the soundboard a peer has heard someone play, by who and which.
     static func soundsHeard(_ name: String) throws -> [[String: String]] {
         let url = URL(string: "\(World.current.peersUrl)/world")!

@@ -13,7 +13,7 @@
 
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join, relative } from "node:path";
 import { WebSocketServer } from "ws";
@@ -210,6 +210,14 @@ const worldMethods: Record<string, (...args: any[]) => Promise<unknown>> = {
     const file = join(runDir, `push-${Date.now()}.json`);
     writeFileSync(file, JSON.stringify(payload));
     execFileSync("xcrun", ["simctl", "push", udid, BUNDLE_ID, file]);
+    return true;
+  },
+  /** Takes a file's chunks from the main server, which then answers that it has none, or gives them back. */
+  async hideFile(fileId: string, hidden: boolean) {
+    if (!/^[\w-]{2,}$/.test(fileId)) throw new Error(`Not a file's ID: ${fileId}`);
+    const folder = join((server as unknown as { dir: string }).dir, "files", fileId.slice(0, 2), fileId);
+    if (hidden) renameSync(folder, `${folder}.hidden`);
+    else if (existsSync(`${folder}.hidden`)) renameSync(`${folder}.hidden`, folder);
     return true;
   },
   /** A file as a peer decrypts it, as bytes, since a blob can't cross as it is. */
