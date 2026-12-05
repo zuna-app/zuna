@@ -623,6 +623,53 @@ fn a_direct_message_keeps_everything(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_file_that_couldnt_be_downloaded_is_asked_for_again_with_a_click(cx: &mut TestAppContext) {
+    let (app, _) = open_chat(cx, &World::new("media-retry"), &format!("user:{BOB}"));
+    let reachable = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let answers = reachable.clone();
+    app.answer("downloadFile", move |_| {
+        if answers.load(std::sync::atomic::Ordering::SeqCst) { Ok(crate::host::bytes(b"the file's bytes")) } else { Err(refused("Couldn't download the file. Check your connection.")) }
+    });
+    app.settle(cx, |state| state.lists.get(DM).is_some_and(|list| list.loaded));
+    app.run(cx);
+    // The fixtures' files are one file, which the video message asks for as it's drawn.
+    let key = crate::models::Attachment { file_id: "f".repeat(32), key: "a2V5".into(), prefix: "cHJlZml4".into(), ..Default::default() }.cache_id();
+    let failed = |app: &App, cx: &mut TestAppContext| app.read(cx, |state| matches!(state.media_files.get(&key), Some(crate::state::MediaFile::Failed)));
+    let asked = |app: &App| app.calls_of("downloadFile").len();
+    // Jumped to, which brings its message into view.
+    let show = |app: &App, cx: &mut TestAppContext, message: &str| {
+        app.update(cx, |state, cx| state.jump_to_message(DM, message, cx));
+        cx.update(|cx| app.window.update(cx, |_, window, _| window.refresh()).unwrap());
+        app.run(cx);
+    };
+    assert!(failed(&app, cx));
+    // Drawn again, it isn't asked for over and over.
+    let before = asked(&app);
+    app.update(cx, |_, cx| cx.notify());
+    app.run(cx);
+    show(&app, cx, "m08");
+    assert_eq!(asked(&app), before);
+    assert!(app.drawn(cx, &format!("video-retry-{key}")), "the video says it failed");
+
+    // A click on each kind asks for it again, once it can be had, and it's here.
+    reachable.store(true, std::sync::atomic::Ordering::SeqCst);
+    for (id, message) in [("video", "m08"), ("round", "m07"), ("voice-play", "m06"), ("audio-play", "m08")] {
+        app.update(cx, |state, cx| {
+            state.videos.remove(&key);
+            state.media_files.insert(key.clone(), crate::state::MediaFile::Failed);
+            state.clips.insert(key.clone(), crate::state::ClipState::Failed);
+            cx.notify();
+        });
+        show(&app, cx, message);
+        let before = asked(&app);
+        app.click(cx, &format!("{id}-{key}"));
+        app.settle(cx, |state| !matches!(state.media_files.get(&key), Some(crate::state::MediaFile::Loading) | None));
+        assert_eq!(asked(&app), before + 1, "{id} asked again");
+        assert!(app.read(cx, |state| matches!(state.media_files.get(&key), Some(crate::state::MediaFile::Ready(_)))), "{id}'s file is here");
+    }
+}
+
+#[gpui::test]
 fn picking_messages_by_dragging_across_them(cx: &mut TestAppContext) {
     let (app, chat) = open_chat(cx, &World::new("picking-messages"), &format!("user:{BOB}"));
     app.settle(cx, |state| state.lists.get(DM).is_some_and(|list| list.loaded));

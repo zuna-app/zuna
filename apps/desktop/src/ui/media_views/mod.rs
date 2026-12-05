@@ -161,6 +161,8 @@ pub fn voice(attachment: &Attachment, own: bool, context: &ChatContext, cx: &mut
                 }
             }
             state.update(cx, |state, cx| {
+                // One whose download failed is asked for again, and plays once it's here.
+                state.retry_media(&key);
                 let from = at.unwrap_or_else(|| state.paused_at.get(&key).copied().unwrap_or(0.));
                 let speed = state.settings.voice_speed;
                 match state.clip(&server_id, &attachment, cx) {
@@ -234,8 +236,7 @@ pub fn voice(attachment: &Attachment, own: bool, context: &ChatContext, cx: &mut
         .min_w(px(240.))
         .py(px(2.))
         .child(
-            div()
-                .id(SharedString::from(format!("voice-play-{key}")))
+            named_div(SharedString::from(format!("voice-play-{key}")))
                 .size(px(40.))
                 .flex_none()
                 .rounded_full()
@@ -244,7 +245,8 @@ pub fn voice(attachment: &Attachment, own: bool, context: &ChatContext, cx: &mut
                 .justify_center()
                 .bg(button_bg)
                 .when(uploading || failed, |el| el.opacity(0.7))
-                .when(!uploading && !failed, |el| el.cursor_pointer().on_click(move |_, _, cx| play_toggle(None, cx)))
+                .when(failed, |el| el.tooltip(tooltip(t("common.tryAgain"))))
+                .when(!uploading, |el| el.cursor_pointer().on_click(move |_, _, cx| play_toggle(None, cx)))
                 .child(if loading {
                     spinner(16., button_fg).into_any_element()
                 } else if uploading {
@@ -288,6 +290,7 @@ pub fn audio(attachment: &Attachment, own: bool, context: &ChatContext, cx: &mut
             return;
         }
         state.update(cx, |state, cx| {
+            state.retry_media(&key);
             let from = state.paused_at.get(&key).copied().unwrap_or(0.);
             match state.clip(&server_id, &a, cx) {
                 ClipState::Ready(clip) => {
@@ -343,8 +346,7 @@ pub fn audio(attachment: &Attachment, own: bool, context: &ChatContext, cx: &mut
         .w(px(300.))
         .py(px(3.))
         .child(
-            div()
-                .id(SharedString::from(format!("audio-play-{key}")))
+            named_div(SharedString::from(format!("audio-play-{key}")))
                 .size(px(38.))
                 .flex_none()
                 .rounded_full()
@@ -352,6 +354,7 @@ pub fn audio(attachment: &Attachment, own: bool, context: &ChatContext, cx: &mut
                 .items_center()
                 .justify_center()
                 .bg(theme::color(theme::white_a(0.09)))
+                .when(matches!(clip, Some(ClipState::Failed)), |el| el.tooltip(tooltip(t("common.tryAgain"))))
                 .when(!uploading, |el| el.cursor_pointer().on_click(move |_, _, cx| toggle(cx)))
                 .child(button_icon),
         )
@@ -384,7 +387,7 @@ pub fn video(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
     // Its own size where there's room, and narrower, keeping its shape, where the bubble has
     // less, as `max-width: 100%` lets the web's.
     let sized = move |frame: gpui::Stateful<gpui::Div>| div().relative().w_full().max_w(px(w as f32)).my(px(2.)).child(aspect_fill(w as f32, h as f32)).child(frame.absolute().inset_0()).into_any_element();
-    let mut frame = div().id(SharedString::from(format!("video-{key}"))).relative().rounded(RADIUS_M).overflow_hidden().bg(gpui::black());
+    let mut frame = named_div(SharedString::from(format!("video-{key}"))).relative().rounded(RADIUS_M).overflow_hidden().bg(gpui::black());
     if let Some(player) = player {
         return sized(frame.child(context.video_slots.place(player)));
     }
@@ -396,7 +399,7 @@ pub fn video(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
     let center: AnyElement = match file {
         _ if uploading => spinner(22., gpui::white()).into_any_element(),
         Some(MediaFile::Loading) => spinner(22., gpui::white()).into_any_element(),
-        Some(MediaFile::Failed) => icon("circle-alert", 22., gpui::white()).into_any_element(),
+        Some(MediaFile::Failed) => named_div(SharedString::from(format!("video-retry-{key}"))).tooltip(tooltip(t("common.tryAgain"))).child(icon("circle-alert", 22., gpui::white())).into_any_element(),
         _ if gif && crate::ui::shared_media::loads_by_itself(attachment) => spinner(22., gpui::white()).into_any_element(),
         _ => div()
             .size(px(48.))
@@ -447,6 +450,8 @@ pub fn video(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
         let list_id = context.list_id.clone();
         frame = frame.cursor_pointer().on_click(move |_, _, cx| {
             state.update(cx, |state, cx| {
+                // One whose download failed is asked for again, and plays once it's here.
+                state.retry_media(&a.cache_id());
                 state.open_video(&server_id, &list_id, &a, false, cx);
                 cx.notify();
             })
@@ -471,7 +476,7 @@ pub fn round(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
     let failed = matches!(context.state.read(cx).media_files.get(&key), Some(MediaFile::Failed));
     let thumb = attachment.thumb.as_ref().and_then(|thumb| super::message::data_url_image(thumb));
     let duration = attachment.duration.unwrap_or(0.);
-    let mut circle = div().id(SharedString::from(format!("round-{key}"))).relative().size(px(240.)).rounded_full().overflow_hidden().bg(theme.bg3);
+    let mut circle = named_div(SharedString::from(format!("round-{key}"))).relative().size(px(240.)).rounded_full().overflow_hidden().bg(theme.bg3);
     if let Some(thumb) = thumb {
         circle = circle.child(img(thumb).absolute().inset_0().size_full().rounded_full().opacity(0.8));
     }
@@ -481,6 +486,17 @@ pub fn round(attachment: &Attachment, context: &ChatContext, cx: &mut App) -> An
     } else {
         circle = circle.child(div().absolute().inset_0().flex().items_center().justify_center().child(if failed { icon("circle-alert", 22., gpui::white()).into_any_element() } else { spinner(22., gpui::white()).into_any_element() }));
         circle = circle.child(round_time(format_duration(duration)));
+        if failed {
+            // Asked for again with a click, as a video is.
+            let (state, server_id, list_id, a) = (context.state.clone(), context.server_id.clone(), context.list_id.clone(), attachment.clone());
+            circle = circle.cursor_pointer().tooltip(tooltip(t("common.tryAgain"))).on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| {
+                    state.retry_media(&a.cache_id());
+                    state.open_video(&server_id, &list_id, &a, true, cx);
+                    cx.notify();
+                })
+            });
+        }
     }
     circle.into_any_element()
 }

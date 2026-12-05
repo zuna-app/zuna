@@ -157,6 +157,17 @@ impl AppState {
         MediaFile::Loading
     }
 
+    /// Asks again for a file whose download failed, as a click on its "!" does. Until then a
+    /// failed one stays failed, so drawing the chat again never asks the server over and over.
+    pub fn retry_media(&mut self, id: &str) {
+        if matches!(self.media_files.get(id), Some(MediaFile::Failed)) {
+            self.media_files.remove(id);
+            if matches!(self.clips.get(id), Some(ClipState::Failed)) {
+                self.clips.remove(id);
+            }
+        }
+    }
+
     /// A file's sound, decoded away from the window once the file is here.
     pub fn clip(&mut self, server_id: &str, attachment: &crate::models::Attachment, cx: &mut Context<Self>) -> ClipState {
         let id = attachment.cache_id();

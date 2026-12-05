@@ -311,6 +311,11 @@ fn pictures_and_media_files_from_the_core(cx: &mut TestAppContext) {
     app.run(cx);
     assert!(matches!(app.read(cx, |state| state.media_files.get(&gone.cache_id()).cloned()), Some(MediaFile::Failed)));
     assert!(matches!(app.state.update(cx, |state, cx| state.clip(SERVER, &gone, cx)), ClipState::Failed));
+    // A click on its "!" forgets that it failed, so it's asked for again; one that's here stays.
+    app.state.update(cx, |state, _| state.retry_media(&gone.cache_id()));
+    assert!(app.read(cx, |state| !state.media_files.contains_key(&gone.cache_id()) && !state.clips.contains_key(&gone.cache_id())));
+    app.state.update(cx, |state, _| state.retry_media(&sound.cache_id()));
+    assert!(matches!(app.read(cx, |state| state.media_files.get(&sound.cache_id()).cloned()), Some(MediaFile::Ready(_))));
     app.state.update(cx, |state, cx| state.tick_media(cx));
     app.run(cx);
 }
