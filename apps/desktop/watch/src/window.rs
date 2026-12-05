@@ -88,6 +88,16 @@ pub fn run() -> i32 {
         eprintln!("zuna-watch: WebKit's web processes run without bubblewrap, which isn't usable here");
         // SAFETY: nothing else runs yet to read the environment as it changes.
         unsafe { std::env::set_var("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1") };
+    } else if let Some(ranks) = crate::decoders::out_of_the_sandbox() {
+        // NVIDIA's decoders, which can't reach the GPU from the sandbox, left out of the web
+        // processes' GStreamer, after any ranks the person gave, so that these win.
+        eprintln!("zuna-watch: NVIDIA's decoders are left out, as they can't reach the GPU in WebKit's sandbox: {ranks}");
+        let ranks = match std::env::var("GST_PLUGIN_FEATURE_RANK") {
+            Ok(theirs) if !theirs.trim().is_empty() => format!("{theirs},{ranks}"),
+            _ => ranks,
+        };
+        // SAFETY: as above, and loading GStreamer started no thread.
+        unsafe { std::env::set_var("GST_PLUGIN_FEATURE_RANK", ranks) };
     }
     // A video's volume is the app's own slider, which YouTube's player sets on its video, and
     // WebKit on the stream it plays through. PipeWire's session manager would keep that as
