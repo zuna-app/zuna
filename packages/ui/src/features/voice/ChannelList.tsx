@@ -10,6 +10,7 @@ import { useShallow } from "zustand/react/shallow";
 import { selfIsSpeaking, useVoice } from "@/voice/store";
 import { mayOn } from "@/lib/roles";
 import { countBadge } from "@/lib/format";
+import { MemberMenu } from "./VoiceStage";
 
 const COLLAPSED_KEY = "zuna-collapsed-categories";
 
@@ -47,15 +48,20 @@ const NO_CHANNELS: ChannelView[] = [];
 
 export const channelTitle = (channel: ChannelView): string => channel.name || (channel.unreadable ? t("channels.unreadable") : t("channels.untitled"));
 
+/** Someone in a voice channel, under it, ringed while they speak, and on a right click the menu their tile has in the channel. */
 const VoiceOccupant = memo(function VoiceOccupant({ member }: { member: VoiceMember }) {
   const serverId = useApp((state) => state.activeServerId);
   const selfId = useActiveField((server) => server.self?.userId, undefined);
   const inThisCall = useVoice((state) => state.channelId === member.channelId && state.serverId === serverId);
   const speaking = useVoice((state) => (member.userId === selfId ? selfIsSpeaking(state) && state.status === "connected" : inThisCall && !!state.speaking[member.userId]));
+  const localMuted = useVoice((state) => !!state.localMutes[member.userId]);
   const user = useActiveField((server) => server.users[member.userId], undefined);
   const name = user?.displayName ?? t("common.someone");
+  const menu = useContextMenu();
+  // On this person's own row, only while this device is the one there: another of their devices is nothing to do with this one.
+  const hasMenu = member.userId !== selfId || inThisCall;
   return (
-    <div className={`voice-occupant${speaking ? " is-speaking" : ""}`}>
+    <div className={`voice-occupant${speaking ? " is-speaking" : ""}`} onContextMenu={hasMenu ? menu.open : undefined}>
       <span className="voice-occupant-avatar">
         <Avatar name={name} seed={member.userId} avatar={user?.avatar} size={22} />
       </span>
@@ -64,6 +70,8 @@ const VoiceOccupant = memo(function VoiceOccupant({ member }: { member: VoiceMem
       {member.camera && <Camera size={13} className="faint" />}
       {member.serverMuted ? <MicOff size={13} className="voice-server-muted" /> : member.muted && !member.deafened && <MicOff size={13} className="faint" />}
       {member.deafened && <HeadphoneOff size={13} className="faint" />}
+      {localMuted && <VolumeX size={13} className="faint" />}
+      {menu.menu && hasMenu && <MemberMenu userId={member.userId} channelId={member.channelId} call={false} member={member} x={menu.menu.x} y={menu.menu.y} onClose={menu.close} />}
     </div>
   );
 });

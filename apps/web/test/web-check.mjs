@@ -1006,6 +1006,10 @@ async function runIn(name) {
     await other.locator(".channel-row", { hasText: "Lounge" }).click({ timeout: 45_000 });
     await other.locator(".voice-panel-status.is-connected").waitFor({ timeout: 30_000 });
     await again.locator(".voice-occupant").waitFor({ timeout: 15_000 });
+    // Their own row, for a device of theirs that isn't this one, has no menu here.
+    await again.locator(".voice-occupant").click({ button: "right" });
+    await sleep(300);
+    check("someone's own row under a voice channel opens no menu while another of their devices is the one there", (await again.locator(".menu").count()) === 0);
     await again.locator(".conv-row", { hasText: "Priya" }).click();
     await again.locator(".channel-row", { hasText: "Lounge" }).click();
     const askMove = again.locator(".modal", { hasText: "Join on this device?" });
@@ -1026,6 +1030,14 @@ async function runIn(name) {
     await again.locator(".voice-panel-status.is-connected").waitFor({ timeout: 30_000 });
     await other.getByText("You joined this voice channel on another device.").waitFor({ timeout: 15_000 });
     check("Join here comes in, and takes the other device out", (await other.locator(".voice-panel").count()) === 0 && (await again.locator(".voice-occupant").count()) === 1);
+    // Now it's this device there, a right click on their own row has what the buttons below the call do.
+    await again.locator(".voice-occupant").click({ button: "right" });
+    const ownMenu = again.locator(".menu");
+    await ownMenu.waitFor({ timeout: 5_000 });
+    const ownEntries = await ownMenu.innerText();
+    await again.keyboard.press("Escape");
+    await ownMenu.waitFor({ state: "detached", timeout: 5_000 });
+    check("someone's own row under the voice channel they're in has Deafen and Voice settings", ownEntries.includes("Deafen") && ownEntries.includes("Voice settings") && !ownEntries.includes("Mute for me"), ownEntries.replace(/\n/g, " "));
     await again.getByRole("button", { name: "Disconnect from voice" }).click();
     await again.locator(".voice-panel").waitFor({ state: "detached", timeout: 10_000 });
     leaving.add(other);
@@ -1134,8 +1146,40 @@ async function runIn(name) {
     await again.locator(".watch-stage").waitFor({ state: "detached", timeout: 10_000 });
     check("stopping watching here leaves it on for the others, and Stop ends it for everyone", stillOn?.state === 1 && (await fakeOf(gone)) === null);
     await again.getByRole("button", { name: "Disconnect from voice" }).click();
-    await gone.getByRole("button", { name: "Disconnect from voice" }).click();
     await again.locator(".voice-panel").waitFor({ state: "detached", timeout: 10_000 });
+
+    // From outside the channel, a right click on someone under it has their menu: their volume, muting
+    // them here, and for an admin over them, muting them for everyone and disconnecting them.
+    const leeRow = again.locator(".voice-occupant", { hasText: "Lee Leaving" });
+    await leeRow.click({ button: "right" });
+    const leeMenu = again.locator(".menu");
+    await leeMenu.waitFor({ timeout: 5_000 });
+    const leeEntries = await leeMenu.innerText();
+    check(
+      "a right click on someone under a voice channel, from outside it, has their volume, Mute for me, Verify and an admin's mute and disconnect",
+      ["Volume", "Mute for me", "Verify with emoji", "Mute for everyone", "Disconnect"].every((entry) => leeEntries.includes(entry)) && (await leeMenu.locator(".member-volume input").count()) === 1,
+      leeEntries.replace(/\n/g, " "),
+    );
+    await sleep(300);
+    await again.screenshot({ path: prefix("08c-occupant-menu") });
+    await leeMenu.getByRole("menuitem", { name: "Mute for me", exact: true }).click();
+    await leeRow.locator(".lucide-volume-x").waitFor({ timeout: 5_000 });
+    await leeRow.click({ button: "right" });
+    await leeMenu.getByRole("menuitem", { name: "Unmute for me", exact: true }).click();
+    await leeRow.locator(".lucide-volume-x").waitFor({ state: "detached", timeout: 5_000 });
+    check("Mute for me from the list marks them there, and Unmute for me takes the mark away", true);
+    await leeRow.click({ button: "right" });
+    await leeMenu.getByRole("menuitem", { name: "Mute for everyone", exact: true }).click();
+    await leeRow.locator(".voice-server-muted").waitFor({ timeout: 10_000 });
+    check("an admin mutes someone for everyone from outside the channel", true);
+    await leeRow.click({ button: "right" });
+    await leeMenu.getByRole("menuitem", { name: "Let them talk", exact: true }).click();
+    await leeRow.locator(".voice-server-muted").waitFor({ state: "detached", timeout: 10_000 });
+    await leeRow.click({ button: "right" });
+    await leeMenu.getByRole("menuitem", { name: "Disconnect", exact: true }).click();
+    await gone.locator(".voice-panel").waitFor({ state: "detached", timeout: 10_000 });
+    await leeRow.waitFor({ state: "detached", timeout: 10_000 });
+    check("an admin disconnects someone from outside the channel", true);
 
     // They report someone from the bottom of that person's profile, and the admins see whom and why alone.
     await gone.locator(".conv-row", { hasText: "Priya Nair" }).click();

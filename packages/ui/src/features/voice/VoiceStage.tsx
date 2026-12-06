@@ -108,7 +108,12 @@ function StreamVolume({ userId }: { userId: string }) {
   );
 }
 
-function MemberMenu({ userId, channelId, call, member, x, y, onClose }: { userId: string; channelId: string; /** In a call, which is between the people in it, admins have no say. */ call: boolean; member?: VoiceMember; x: number; y: number; onClose: () => void }) {
+/**
+ * Someone's menu in a voice channel or a call, from their tile or their row under the channel in the
+ * list: how loud they are and their share's sound, muting them here, verifying them, and what whoever
+ * may moderate there may do to them. On yourself, what the buttons below the call do.
+ */
+export function MemberMenu({ userId, channelId, call, member, x, y, onClose }: { userId: string; channelId: string; /** In a call, which is between the people in it, admins have no say. */ call: boolean; member?: VoiceMember; x: number; y: number; onClose: () => void }) {
   const server = useActiveServer();
   const session = useApp((state) => state.session);
   const setOverlay = useApp((state) => state.setOverlay);
