@@ -334,7 +334,8 @@ impl ConversationList {
         });
     }
 
-    /// Someone in a voice channel, under it, with a green ring while they speak.
+    /// Someone in a voice channel, under it, with a green ring while they speak, and on a right
+    /// click the menu their tile has in the channel.
     pub(super) fn voice_occupant(&self, server: &ServerState, member: &VoiceMember, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);
         let user = server.users.get(&member.user_id);
@@ -344,7 +345,14 @@ impl ConversationList {
             self.state.update(cx, |state, cx| state.decrypted_picture(&server_id, &avatar, cx))
         });
         let speaking = crate::voice::is_speaking(&server.entry.id, member, cx);
-        div()
+        let local_muted = crate::voice::get(cx).is_some_and(|voice| voice.read(cx).local_mutes.contains(&member.user_id));
+        let (state, server_id, menu_member) = (self.state.clone(), server.entry.id.clone(), member.clone());
+        named_div(SharedString::from(format!("occupant-{}", member.device_id)))
+            .on_mouse_down(gpui::MouseButton::Right, move |event, _, cx| {
+                let Some(voice) = crate::voice::get(cx) else { return };
+                let (channel_id, user_id) = (menu_member.channel_id.clone(), menu_member.user_id.clone());
+                crate::ui::voice_stage::open_member_menu(&state, &voice, &server_id, &channel_id, false, user_id, Some(menu_member.clone()), event.position, cx);
+            })
             .flex()
             .items_center()
             .gap(px(7.))
@@ -370,6 +378,7 @@ impl ConversationList {
             .when(member.server_muted, |el| el.child(icon("mic-off", 13., theme.red)))
             .when(!member.server_muted && member.muted && !member.deafened, |el| el.child(icon("mic-off", 13., theme.text3)))
             .when(member.deafened, |el| el.child(icon("headphone-off", 13., theme.text3)))
+            .when(local_muted, |el| el.child(icon("volume-x", 13., theme.text3)))
             .into_any_element()
     }
 

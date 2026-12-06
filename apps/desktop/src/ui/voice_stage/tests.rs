@@ -197,6 +197,46 @@ fn only_a_role_that_may_moderate_there_reaches_people_below_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn someone_under_a_voice_channel_in_the_list_has_their_menu(cx: &mut TestAppContext) {
+    let mut world = World::new("occupant-menu");
+    world.server["getCalls"] = json!([]);
+    let app = App::open(cx, &world);
+    crate::ui::motion::set_reduced(true);
+    app.answer("voiceDisconnect", |_| Ok(serde_json::Value::Null));
+    app.update(cx, |state, cx| {
+        state.settings.reduce_motion = true;
+        state.select_server(SERVER, cx);
+    });
+    // From outside the channel, Bob's row offers how loud he is, muting him here and, as the
+    // server's owner, what an admin may do.
+    let labels = right_click(&app, cx, "occupant-d-bob");
+    assert_eq!(labels, ["Mute for me", "Verify with emoji", "Mute for everyone", "Stop their screen share", "Disconnect"]);
+    // A press a quarter of the way along the slider makes him half as loud.
+    let slider = bounds(&app, cx, "member-volume");
+    let at = gpui::point(slider.left() + slider.size.width * 0.25, slider.center().y);
+    gpui::VisualTestContext::from_window(app.window.into(), cx).simulate_event(gpui::MouseDownEvent { position: at, modifiers: gpui::Modifiers::none(), button: gpui::MouseButton::Left, click_count: 1, first_mouse: false });
+    app.run(cx);
+    let volume = voice(cx).read_with(cx, |voice, _| voice.volumes.get(BOB).copied()).expect("Bob's volume is set");
+    assert!((volume - 0.5).abs() < 0.01, "{volume}");
+    choose(&app, cx, "Mute for me");
+    assert!(voice(cx).read_with(cx, |voice, _| voice.local_mutes.contains(BOB)));
+    assert_eq!(right_click(&app, cx, "occupant-d-bob")[0], "Unmute for me");
+    choose(&app, cx, "Disconnect");
+    assert_eq!(app.calls_of("voiceDisconnect"), vec![vec![json!(LOUNGE), json!(BOB)]]);
+    // This person's other device in the channel has nothing here to do.
+    app.update(cx, |state, cx| {
+        let member = VoiceMember { channel_id: LOUNGE.into(), user_id: ME.into(), device_id: "d-elsewhere".into(), since: NOW, ..Default::default() };
+        state.servers.get_mut(SERVER).unwrap().voice.insert("d-elsewhere".into(), member);
+        cx.notify();
+    });
+    assert!(right_click(&app, cx, "occupant-d-elsewhere").is_empty());
+    // This device, once in it, has what the buttons below the call do.
+    join(&app, cx, LOUNGE, false);
+    let own = right_click(&app, cx, "occupant-d-1");
+    assert!(own.contains(&"Deafen".to_string()) && own.contains(&"Voice settings".to_string()), "{own:?}");
+}
+
+#[gpui::test]
 fn the_stages_videos_their_menus_focus_and_full_screen(cx: &mut TestAppContext) {
     let mut world = World::new("stage-videos");
     world.server["getCalls"] = json!([]);

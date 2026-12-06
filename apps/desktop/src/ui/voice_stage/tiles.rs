@@ -5,89 +5,105 @@ use super::*;
 
 impl VoiceStage {
     pub(super) fn open_member_menu(&self, user_id: String, member: Option<VoiceMember>, position: gpui::Point<Pixels>, cx: &mut App) {
-        let state = self.state.read(cx);
-        let Some(server) = state.servers.get(&self.room.server_id) else { return };
-        let voice = self.voice.read(cx);
-        let self_id = server.self_id().to_string();
-        let is_self = user_id == self_id;
-        // In a call, which is between the people in it, nobody's role has a say. In a voice channel,
-        // whoever's role may moderate there may, over people whose role is below theirs.
-        let may_moderate = server.channels.iter().any(|channel| channel.id == self.room.id && channel.may("voice.moderate"));
-        let can_moderate = !self.room.call && !is_self && may_moderate && server.users.get(&user_id).is_some_and(|user| user.outranked);
-        let stream_sound = voice.videos.iter().any(|video| video.user_id == user_id && video.sound);
-        let mut entries = Vec::new();
-        let voice_entity = self.voice.clone();
-        if is_self {
-            // On yourself, what the buttons below the call do, as there's nothing to do to yourself.
-            if !voice.server_muted && !voice.no_mic {
-                let voice = voice_entity.clone();
-                let off = voice_entity.read(cx).muted || voice_entity.read(cx).deafened;
-                entries.push(MenuEntry::new(if off { t("voice.controls.unmute") } else { t("voice.controls.mute") }, if off { "mic" } else { "mic-off" }, move |_, cx| voice.update(cx, |voice, cx| voice.toggle_mute(cx))));
-            }
-            let deafened = voice.deafened;
-            let deafen = voice_entity.clone();
-            entries.push(MenuEntry::new(if deafened { t("voice.controls.undeafen") } else { t("voice.controls.deafen") }, if deafened { "headphones" } else { "headphone-off" }, move |_, cx| deafen.update(cx, |voice, cx| voice.toggle_deafen(cx))));
-            let settings = self.state.clone();
-            entries.push(MenuEntry::new(t("voice.controls.settings"), "settings", move |_, cx| settings.update(cx, |state, cx| state.set_overlay(Some(Overlay::Settings { section: Some("voice".into()) }), cx))));
-        } else {
-            let local_muted = voice.local_mutes.contains(&user_id);
-            let (mute, user) = (voice_entity.clone(), user_id.clone());
-            entries.push(MenuEntry::new(if local_muted { t("voice.stage.unmuteForMe") } else { t("voice.stage.muteForMe") }, if local_muted { "volume-2" } else { "volume-x" }, move |_, cx| mute.update(cx, |voice, cx| voice.toggle_local_mute(&user, cx))));
-            let (verify, user) = (self.state.clone(), user_id.clone());
-            entries.push(MenuEntry::new(t("voice.stage.verify"), "lock", move |_, cx| verify.update(cx, |state, cx| state.set_overlay(Some(Overlay::Verify { user_id: user.clone() }), cx))));
-        }
-        if can_moderate {
-            entries.push(MenuEntry::separator());
-            let server_muted = member.as_ref().is_some_and(|member| member.server_muted);
-            let act = |method: &'static str, args: Vec<serde_json::Value>| {
-                let (state, server_id) = (self.state.clone(), self.room.server_id.clone());
-                move |_: &mut Window, cx: &mut App| {
-                    let args = args.clone();
-                    state.update(cx, |state, cx| state.act_on(&server_id, method, args, cx))
-                }
-            };
-            let channel = serde_json::json!(self.room.id);
-            let user = serde_json::json!(user_id);
-            entries.push(MenuEntry::new(if server_muted { t("voice.stage.letTalk") } else { t("voice.stage.muteForEveryone") }, "shield-off", act("voiceMute", vec![channel.clone(), user.clone(), serde_json::json!(!server_muted)])));
-            if member.as_ref().is_some_and(|member| member.screen) {
-                entries.push(MenuEntry::new(t("voice.stage.stopTheirShare"), "monitor-off", act("voiceScreenStopOf", vec![channel.clone(), user.clone()])));
-            }
-            entries.push(MenuEntry::new(t("voice.controls.disconnect"), "user-x", act("voiceDisconnect", vec![channel, user])).danger());
-        }
-        let header: Option<Header> = (!is_self).then(|| {
-            let (voice, user) = (voice_entity.clone(), user_id.clone());
-            Rc::new(move |_: &mut Window, cx: &mut App| -> AnyElement {
-                let theme = theme(cx);
-                let current = voice.read(cx);
-                let level = current.volumes.get(&user).copied().unwrap_or(1.);
-                let stream = current.stream_volumes.get(&user).copied().unwrap_or(1.);
-                let row = |id: &'static str, label: &'static str, value: f32, stream_volume: bool, voice: Entity<Voice>, user: String, cx: &App| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .px(px(10.))
-                        .pt(px(6.))
-                        .pb(px(6.))
-                        .min_w(px(210.))
-                        .text_size(px(13.))
-                        .text_color(theme.text2)
-                        .child(div().flex().gap(px(4.)).child(label).child(div().font_weight(FontWeight::MEDIUM).text_color(theme.text1).child(format!("{}%", (value * 100.).round()))))
-                        .child(slider(id, value / 2., move |fraction, _, cx| {
-                            let user = user.clone();
-                            voice.update(cx, |voice, cx| if stream_volume { voice.set_stream_volume(&user, fraction * 2., cx) } else { voice.set_volume(&user, fraction * 2., cx) })
-                        }, cx))
-                };
-                let mut header = div().flex().flex_col().child(row("member-volume", t("voice.soundboard.volume"), level, false, voice.clone(), user.clone(), cx));
-                if stream_sound {
-                    header = header.child(row("member-stream-volume", t("voice.stage.streamVolume"), stream, true, voice.clone(), user.clone(), cx));
-                }
-                header.into_any_element()
-            }) as Header
-        });
-        open_menu_with_header(position, header, entries, false, cx);
+        open_member_menu(&self.state, &self.voice, &self.room.server_id, &self.room.id, self.room.call, user_id, member, position, cx);
     }
+}
 
+/// Someone's menu in a voice channel or a call, from their tile or their row under the channel in
+/// the list (`MemberMenu` in VoiceStage.tsx): how loud they are and their share's sound, muting them
+/// for this device, verifying them, and what whoever may moderate there may do to them. On yourself,
+/// what the buttons below the call do, only while this device is the one in it.
+#[allow(clippy::too_many_arguments)]
+pub fn open_member_menu(state: &Entity<AppState>, voice: &Entity<Voice>, server_id: &str, channel_id: &str, call: bool, user_id: String, member: Option<VoiceMember>, position: gpui::Point<Pixels>, cx: &mut App) {
+    let menu_state = state.clone();
+    let state = state.read(cx);
+    let Some(server) = state.servers.get(server_id) else { return };
+    let voice_entity = voice.clone();
+    let voice = voice.read(cx);
+    let self_id = server.self_id().to_string();
+    let is_self = user_id == self_id;
+    if is_self && voice::connected_channel(cx).is_none_or(|(server, channel)| server != server_id || channel != channel_id) {
+        // Another of this person's devices: nothing here is about it.
+        return;
+    }
+    // In a call, which is between the people in it, nobody's role has a say. In a voice channel,
+    // whoever's role may moderate there may, over people whose role is below theirs.
+    let may_moderate = server.channels.iter().any(|channel| channel.id == channel_id && channel.may("voice.moderate"));
+    let can_moderate = !call && !is_self && may_moderate && server.users.get(&user_id).is_some_and(|user| user.outranked);
+    let stream_sound = voice.videos.iter().any(|video| video.user_id == user_id && video.sound);
+    let mut entries = Vec::new();
+    if is_self {
+        // On yourself, what the buttons below the call do, as there's nothing to do to yourself.
+        if !voice.server_muted && !voice.no_mic {
+            let toggle = voice_entity.clone();
+            let off = voice.muted || voice.deafened;
+            entries.push(MenuEntry::new(if off { t("voice.controls.unmute") } else { t("voice.controls.mute") }, if off { "mic" } else { "mic-off" }, move |_, cx| toggle.update(cx, |voice, cx| voice.toggle_mute(cx))));
+        }
+        let deafened = voice.deafened;
+        let deafen = voice_entity.clone();
+        entries.push(MenuEntry::new(if deafened { t("voice.controls.undeafen") } else { t("voice.controls.deafen") }, if deafened { "headphones" } else { "headphone-off" }, move |_, cx| deafen.update(cx, |voice, cx| voice.toggle_deafen(cx))));
+        let settings = menu_state.clone();
+        entries.push(MenuEntry::new(t("voice.controls.settings"), "settings", move |_, cx| settings.update(cx, |state, cx| state.set_overlay(Some(Overlay::Settings { section: Some("voice".into()) }), cx))));
+    } else {
+        let local_muted = voice.local_mutes.contains(&user_id);
+        let (mute, user) = (voice_entity.clone(), user_id.clone());
+        entries.push(MenuEntry::new(if local_muted { t("voice.stage.unmuteForMe") } else { t("voice.stage.muteForMe") }, if local_muted { "volume-2" } else { "volume-x" }, move |_, cx| mute.update(cx, |voice, cx| voice.toggle_local_mute(&user, cx))));
+        let (verify, user) = (menu_state.clone(), user_id.clone());
+        entries.push(MenuEntry::new(t("voice.stage.verify"), "lock", move |_, cx| verify.update(cx, |state, cx| state.set_overlay(Some(Overlay::Verify { user_id: user.clone() }), cx))));
+    }
+    if can_moderate {
+        entries.push(MenuEntry::separator());
+        let server_muted = member.as_ref().is_some_and(|member| member.server_muted);
+        let act = |method: &'static str, args: Vec<serde_json::Value>| {
+            let (state, server_id) = (menu_state.clone(), server_id.to_string());
+            move |_: &mut Window, cx: &mut App| {
+                let args = args.clone();
+                state.update(cx, |state, cx| state.act_on(&server_id, method, args, cx))
+            }
+        };
+        let channel = serde_json::json!(channel_id);
+        let user = serde_json::json!(user_id);
+        entries.push(MenuEntry::new(if server_muted { t("voice.stage.letTalk") } else { t("voice.stage.muteForEveryone") }, "shield-off", act("voiceMute", vec![channel.clone(), user.clone(), serde_json::json!(!server_muted)])));
+        if member.as_ref().is_some_and(|member| member.screen) {
+            entries.push(MenuEntry::new(t("voice.stage.stopTheirShare"), "monitor-off", act("voiceScreenStopOf", vec![channel.clone(), user.clone()])));
+        }
+        entries.push(MenuEntry::new(t("voice.controls.disconnect"), "user-x", act("voiceDisconnect", vec![channel, user])).danger());
+    }
+    let header: Option<Header> = (!is_self).then(|| {
+        let (voice, user) = (voice_entity.clone(), user_id.clone());
+        Rc::new(move |_: &mut Window, cx: &mut App| -> AnyElement {
+            let theme = theme(cx);
+            let current = voice.read(cx);
+            let level = current.volumes.get(&user).copied().unwrap_or(1.);
+            let stream = current.stream_volumes.get(&user).copied().unwrap_or(1.);
+            let row = |id: &'static str, label: &'static str, value: f32, stream_volume: bool, voice: Entity<Voice>, user: String, cx: &App| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .px(px(10.))
+                    .pt(px(6.))
+                    .pb(px(6.))
+                    .min_w(px(210.))
+                    .text_size(px(13.))
+                    .text_color(theme.text2)
+                    .child(div().flex().gap(px(4.)).child(label).child(div().font_weight(FontWeight::MEDIUM).text_color(theme.text1).child(format!("{}%", (value * 100.).round()))))
+                    .child(slider(id, value / 2., move |fraction, _, cx| {
+                        let user = user.clone();
+                        voice.update(cx, |voice, cx| if stream_volume { voice.set_stream_volume(&user, fraction * 2., cx) } else { voice.set_volume(&user, fraction * 2., cx) })
+                    }, cx))
+            };
+            let mut header = div().flex().flex_col().child(row("member-volume", t("voice.soundboard.volume"), level, false, voice.clone(), user.clone(), cx));
+            if stream_sound {
+                header = header.child(row("member-stream-volume", t("voice.stage.streamVolume"), stream, true, voice.clone(), user.clone(), cx));
+            }
+            header.into_any_element()
+        }) as Header
+    });
+    open_menu_with_header(position, header, entries, false, cx);
+}
+
+impl VoiceStage {
     /// A person in the stage: their camera, cut to the tile's 16:9 unless `whole`, or their picture.
     pub(super) fn person_tile(&mut self, member: &VoiceMember, camera: Option<&VideoTile>, size: (f32, f32), whole: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx);

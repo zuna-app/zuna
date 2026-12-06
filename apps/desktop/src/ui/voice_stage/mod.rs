@@ -4,6 +4,8 @@
 
 mod tiles;
 mod controls;
+
+pub use tiles::open_member_menu;
 mod watch;
 #[cfg(test)]
 mod tests;

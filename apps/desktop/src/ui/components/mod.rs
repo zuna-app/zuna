@@ -487,8 +487,7 @@ pub fn slider(id: impl Into<ElementId>, value: f32, on_change: impl Fn(f32, &mut
     let (press, drag) = (on_change.clone(), on_change);
     let (press_bounds, drag_bounds) = (bounds.clone(), bounds);
     let at = |bounds: gpui::Bounds<Pixels>, x: Pixels| if bounds.size.width > px(0.) { ((x - bounds.left()) / bounds.size.width).clamp(0., 1.) } else { 0. };
-    div()
-        .id(id)
+    named_div(id)
         .relative()
         .w_full()
         .h(px(18.))
