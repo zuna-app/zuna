@@ -726,8 +726,12 @@ describe("media, stickers and groups", () => {
     expect(await session.searchStickers(" 🐱 ")).toEqual([cat, other]);
     expect(engine.requests("getStickers").at(-1)).toMatchObject({ sticker_type: { "@type": "stickerTypeRegular" }, query: "🐱", chat_id: 0 });
     expect(engine.requests("searchStickers").at(-1)).toMatchObject({ sticker_type: { "@type": "stickerTypeRegular" }, emojis: "🐱", query: "" });
-    // A word goes as one, with the languages it may be in.
+    expect(engine.requests("searchEmojis")).toHaveLength(0);
+    // A word goes as one, with the languages it may be in, and as the emoji it stands for, which
+    // find the account's own stickers of them.
     expect(await session.searchStickers("kot")).toEqual([cat, other]);
+    expect(engine.requests("searchEmojis").at(-1)).toMatchObject({ text: "kot", input_language_codes: ["en"] });
+    expect(engine.requests("getStickers").slice(-2).map((request) => request.query).sort()).toEqual(["kot", "🐱 😺"]);
     expect(engine.requests("searchStickers").at(-1)).toMatchObject({ emojis: "", query: "kot", input_language_codes: ["en"] });
     // Nothing typed asks nothing.
     const asked = engine.requests("searchStickers").length;

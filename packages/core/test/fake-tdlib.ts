@@ -308,7 +308,9 @@ export class FakeTdlib implements TelegramAdapter {
         return answer({ "@type": "stickerSet", id: "77", title: "Cats", stickers: [sticker(801, "🐱"), sticker(802, "😺"), sticker(803, "🙀", false)] });
       // The account's own stickers for an emoji or a word, and public ones, as Telegram finds them.
       case "getStickers":
-        return answer({ "@type": "stickers", stickers: request.query === "🐱" || request.query === "kot" ? [sticker(801, "🐱")] : [] });
+        return answer({ "@type": "stickers", stickers: request.query.split(" ").includes("🐱") ? [sticker(801, "🐱")] : [] });
+      case "searchEmojis":
+        return answer({ "@type": "emojiKeywords", emoji_keywords: request.text === "kot" ? [{ "@type": "emojiKeyword", emoji: "🐱", keyword: "kot" }, { "@type": "emojiKeyword", emoji: "😺", keyword: "kotek" }, { "@type": "emojiKeyword", emoji: "🐱", keyword: "kotka" }] : [] });
       case "searchStickers": {
         const found = request.emojis === "🐱" || request.query === "kot" ? [sticker(801, "🐱"), { ...sticker(901, "🐈"), set_id: "90" }, sticker(803, "🙀", false)] : [];
         return answer({ "@type": "stickers", stickers: found });

@@ -2207,8 +2207,9 @@ export class TelegramSession {
 
   /**
    * Stickers for what's typed in the picker's search, as Telegram's apps find them: by emoji, or
-   * by words in the languages Telegram knows its stickers' keywords in, from the account's own
-   * sets first and then public ones, which are sent as they are. What's typed goes to Telegram.
+   * by a word, which stands for the emoji Telegram's keywords give it in the person's language
+   * and English, and for the keywords sets give their own stickers. The account's own sets come
+   * first, then public ones, which are sent as they are. What's typed goes to Telegram.
    */
   async searchStickers(query: string): Promise<StickerChoice[]> {
     const text = typeof query === "string" ? query.trim().slice(0, 64) : "";
@@ -2217,13 +2218,31 @@ export class TelegramSession {
     // Only emoji are looked for as emoji, and anything with a letter or a digit as words.
     const emoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text) && !/[\p{L}\p{N}]/u.test(text);
     const languages = [...new Set([languageTag(), "en"])];
-    const own: TdObject = { "@type": "getStickers", sticker_type: regular, query: text, limit: 100, chat_id: 0 };
+    const own = (query: string): TdObject => ({ "@type": "getStickers", sticker_type: regular, query, limit: 100, chat_id: 0 });
     const others: TdObject = { "@type": "searchStickers", sticker_type: regular, emojis: emoji ? text : "", query: emoji ? "" : text, input_language_codes: languages, offset: 0, limit: 100 };
-    const [mine, found] = await Promise.all([this.engine.request(own).catch(() => null), this.engine.request(others).catch(() => null)]);
-    this.note(mine, own);
-    this.note(found, others);
+    const ask = async (request: TdObject): Promise<StickerChoice[]> => {
+      const answer = await this.engine.request(request).catch(() => null);
+      this.note(answer, request);
+      return stickerChoices(answer?.stickers);
+    };
+    const meant = emoji ? Promise.resolve(text) : this.emojiFor(text, languages);
+    const [byKeyword, byEmoji, found] = await Promise.all([
+      emoji ? Promise.resolve([]) : ask(own(text)),
+      meant.then((emojis) => (emojis ? ask(own(emojis)) : [])),
+      ask(others),
+    ]);
     const seen = new Set<number>();
-    return [...stickerChoices(mine?.stickers), ...stickerChoices(found?.stickers)].filter((choice) => !seen.has(choice.file) && seen.add(choice.file)).slice(0, 200);
+    return [...byKeyword, ...byEmoji, ...found].filter((choice) => !seen.has(choice.file) && seen.add(choice.file)).slice(0, 200);
+  }
+
+  /** The emoji a word stands for by Telegram's keywords, up to ten of them, apart by spaces. */
+  private async emojiFor(text: string, languages: string[]): Promise<string> {
+    const keywords = await this.engine.request({ "@type": "searchEmojis", text, input_language_codes: languages }).catch(() => null);
+    const emoji = list(keywords?.emoji_keywords, 100)
+      .filter(isObject)
+      .map((keyword) => str(keyword.emoji, 16))
+      .filter((value) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value) && !/\s/u.test(value));
+    return [...new Set(emoji)].slice(0, 10).join(" ");
   }
 
   /** Sends one of the account's stickers, as Telegram's apps do. */

@@ -84,6 +84,7 @@
     "getStickerSet": true,
     "getStickers": { "sticker_type": [{ "@type": "stickerTypeRegular" }] },
     "searchStickers": { "sticker_type": [{ "@type": "stickerTypeRegular" }] },
+    "searchEmojis": true,
 
     "createCall": { "protocol": [{ "@type": "callProtocol", "udp_p2p": true, "udp_reflector": true, "min_layer": 65, "max_layer": 92, "library_versions": ["13.0.0"] }] },
     "acceptCall": { "protocol": [{ "@type": "callProtocol", "udp_p2p": true, "udp_reflector": true, "min_layer": 65, "max_layer": 92, "library_versions": ["13.0.0"] }] },
