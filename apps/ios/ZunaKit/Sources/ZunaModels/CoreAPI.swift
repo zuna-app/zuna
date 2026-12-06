@@ -158,6 +158,8 @@ public struct SessionCalls: Sendable {
     /// The account's own sticker sets, each with a picture of its first sticker.
     public func getStickerSets() async throws -> [TelegramStickerSet] { try await call("getStickerSets") }
     public func getStickers(_ setId: String) async throws -> [TelegramSticker] { try await call("getStickers", [setId]) }
+    /// Stickers for what's typed, as Telegram finds them: by emoji or by word, the account's own first.
+    public func searchStickers(_ query: String) async throws -> [TelegramSticker] { try await call("searchStickers", [query]) }
     public func sendSticker(_ conversationKey: String, _ sticker: TelegramSticker) async throws {
         try await run("sendSticker", [conversationKey, sticker.file, sticker.emoji, sticker.width, sticker.height])
     }

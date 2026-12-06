@@ -56,8 +56,7 @@ struct EmojiPicker: View {
     var body: some View {
         if let panel {
             VStack(spacing: 8) {
-                // Stickers aren't searched.
-                if tab != .stickers { searchField }
+                searchField
                 content
             }
             .padding(.top, 8)
@@ -145,7 +144,7 @@ struct EmojiPicker: View {
                 switch tab {
                 case .emotes: emotes(needle)
                 case .emoji: emoji(needle)
-                case .stickers: TelegramStickers(onPick: { onPick(.sticker($0)) })
+                case .stickers: TelegramStickers(query: needle, onPick: { onPick(.sticker($0)) })
                 }
             }
         }

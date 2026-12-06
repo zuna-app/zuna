@@ -3,17 +3,36 @@ import ZunaModels
 
 /// The linked Telegram account's own sticker sets, in the picker's Stickers tab, as the desktop's
 /// picker has them: a set at a time, its stickers in a grid, one sent as it's tapped. Still
-/// stickers show as they are, and animated ones as their still picture.
+/// stickers show as they are, and animated ones as their still picture. While something is
+/// typed in the picker's search, what Telegram finds for it once typing stops (`searchStickers`).
 struct TelegramStickers: View {
     @Environment(AppModel.self) private var model
+    /// What's typed in the picker's search, trimmed and in lower case.
+    let query: String
     let onPick: (TelegramSticker) -> Void
     @State private var sets: [TelegramStickerSet]?
     @State private var shown: String?
     @State private var stickers: [String: [TelegramSticker]] = [:]
+    /// What Telegram found, and for what.
+    @State private var found: [TelegramSticker] = []
+    @State private var foundFor: String?
+
+    /// How long typing has to stop before what's typed goes to Telegram.
+    private static let searchAfter: Duration = .milliseconds(300)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let sets, sets.isEmpty {
+            if !query.isEmpty {
+                if foundFor != query {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                        .accessibilityLabel(t("emoji.searchingStickers"))
+                } else if found.isEmpty {
+                    ContentUnavailableView(t("emoji.noStickerMatches"), systemImage: "magnifyingglass")
+                        .padding(.top, 40)
+                } else {
+                    grid(found)
+                }
+            } else if let sets, sets.isEmpty {
                 ContentUnavailableView(t("telegram.stickers.none"), systemImage: "face.smiling", description: Text(t("telegram.stickers.noneHint")))
                     .padding(.top, 40)
             } else if let sets {
@@ -30,18 +49,7 @@ struct TelegramStickers: View {
                 }
                 if let shown {
                     if let list = stickers[shown] {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) {
-                            ForEach(list, id: \.file) { sticker in
-                                Button { onPick(sticker) } label: {
-                                    StickerPicture(fileId: sticker.picture)
-                                        .frame(width: 72, height: 72)
-                                        .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(sticker.emoji.isEmpty ? t("telegram.sticker") : t("telegram.stickers.emoji", ["emoji": sticker.emoji]))
-                            }
-                        }
-                        .padding(.horizontal)
+                        grid(list)
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
                     }
@@ -59,6 +67,34 @@ struct TelegramStickers: View {
             guard let shown, stickers[shown] == nil else { return }
             stickers[shown] = (try? await model.core.session(ServerEntry.telegram).getStickers(shown)) ?? []
         }
+        // A new query cancels the one before, so only what's typed last goes, once typing stops.
+        .task(id: query) {
+            let asked = query
+            guard !asked.isEmpty, foundFor != asked else { return }
+            try? await Task.sleep(for: Self.searchAfter)
+            guard !Task.isCancelled else { return }
+            let list = (try? await model.core.session(ServerEntry.telegram).searchStickers(asked)) ?? []
+            guard !Task.isCancelled else { return }
+            found = list
+            foundFor = asked
+        }
+    }
+
+    /// Stickers in a grid, each sent as it's tapped.
+    private func grid(_ list: [TelegramSticker]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) {
+            ForEach(list, id: \.file) { sticker in
+                Button { onPick(sticker) } label: {
+                    StickerPicture(fileId: sticker.picture)
+                        .frame(width: 72, height: 72)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(sticker.emoji.isEmpty ? t("telegram.sticker") : t("telegram.stickers.emoji", ["emoji": sticker.emoji]))
+                .accessibilityIdentifier("telegram.stickers.sticker.\(sticker.file)")
+            }
+        }
+        .padding(.horizontal)
     }
 }
 
