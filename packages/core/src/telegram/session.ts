@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { languageTag, t } from "../i18n";
 // A Telegram account linked on this device, as the interface sees it: a session under the server
 // ID `telegram` that answers the calls a ServerSession does, for the part of them Telegram has,
 // with the same shapes and the same CoreEvents (docs/TELEGRAM_PLAN.md, The adapter). It maps and
@@ -2197,19 +2197,33 @@ export class TelegramSession {
   }
 
   /** A set's stickers, each with the picture the app shows of it and what sending it takes. */
-  async getStickers(setId: string): Promise<{ file: number; picture: string; emoji: string; width: number; height: number }[]> {
+  async getStickers(setId: string): Promise<StickerChoice[]> {
     if (!/^\d+$/.test(setId)) return [];
     const asked: TdObject = { "@type": "getStickerSet", set_id: setId };
     const set = await this.engine.request(asked).catch(() => null);
     this.note(set, asked);
-    return list(set?.stickers, 200)
-      .filter(isObject)
-      .flatMap((sticker) => {
-        const file = int((sticker.sticker as TdObject | undefined)?.id, 1, 2 ** 31 - 1, 0);
-        const picture = stickerPicture(sticker);
-        if (!file || !picture) return [];
-        return [{ file, picture: picture.fileId, emoji: str(sticker.emoji, 16), width: int(sticker.width, 1, 2048, 512), height: int(sticker.height, 1, 2048, 512) }];
-      });
+    return stickerChoices(set?.stickers);
+  }
+
+  /**
+   * Stickers for what's typed in the picker's search, as Telegram's apps find them: by emoji, or
+   * by words in the languages Telegram knows its stickers' keywords in, from the account's own
+   * sets first and then public ones, which are sent as they are. What's typed goes to Telegram.
+   */
+  async searchStickers(query: string): Promise<StickerChoice[]> {
+    const text = typeof query === "string" ? query.trim().slice(0, 64) : "";
+    if (!text) return [];
+    const regular = { "@type": "stickerTypeRegular" };
+    // Only emoji are looked for as emoji, and anything with a letter or a digit as words.
+    const emoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text) && !/[\p{L}\p{N}]/u.test(text);
+    const languages = [...new Set([languageTag(), "en"])];
+    const own: TdObject = { "@type": "getStickers", sticker_type: regular, query: text, limit: 100, chat_id: 0 };
+    const others: TdObject = { "@type": "searchStickers", sticker_type: regular, emojis: emoji ? text : "", query: emoji ? "" : text, input_language_codes: languages, offset: 0, limit: 100 };
+    const [mine, found] = await Promise.all([this.engine.request(own).catch(() => null), this.engine.request(others).catch(() => null)]);
+    this.note(mine, own);
+    this.note(found, others);
+    const seen = new Set<number>();
+    return [...stickerChoices(mine?.stickers), ...stickerChoices(found?.stickers)].filter((choice) => !seen.has(choice.file) && seen.add(choice.file)).slice(0, 200);
   }
 
   /** Sends one of the account's stickers, as Telegram's apps do. */
@@ -2352,6 +2366,27 @@ function uploadName(name: string): string {
 }
 
 /** The picture the app shows of a sticker: itself if it's still, its still thumbnail if not. */
+/** A sticker the picker offers: the picture the app shows of it and what sending it takes. */
+export interface StickerChoice {
+  file: number;
+  picture: string;
+  emoji: string;
+  width: number;
+  height: number;
+}
+
+/** What the picker offers of Telegram's stickers, leaving out any it has no picture of. */
+function stickerChoices(stickers: unknown): StickerChoice[] {
+  return list(stickers, 200)
+    .filter(isObject)
+    .flatMap((sticker) => {
+      const file = int((sticker.sticker as TdObject | undefined)?.id, 1, 2 ** 31 - 1, 0);
+      const picture = stickerPicture(sticker);
+      if (!file || !picture) return [];
+      return [{ file, picture: picture.fileId, emoji: str(sticker.emoji, 16), width: int(sticker.width, 1, 2048, 512), height: int(sticker.height, 1, 2048, 512) }];
+    });
+}
+
 function stickerPicture(sticker: TdObject): { fileId: string } | null {
   const found = attachmentsOf({ "@type": "messageSticker", sticker });
   return found?.[0] ? { fileId: found[0].fileId } : null;

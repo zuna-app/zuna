@@ -206,7 +206,7 @@ The list is the chats the account has, not everyone on a server. Someone new is 
 | Deleting | For everyone where Telegram allows it, otherwise for the person alone, and the menu says which | |
 | Photos, videos, albums, files | Both ways. Nothing downloads until it's on screen, and large files wait for a click | |
 | Voice and video messages | Both ways, through the recorder the app has | |
-| Stickers | Still pictures, received and sent from the person's own sets | Animated ones |
+| Stickers | Still pictures, received and sent from the person's own sets, and found by emoji or word among those and public sets, as Telegram's apps search them | Animated ones |
 | GIFs | Received and played. No search, here either | |
 | Link previews | Telegram's. Telegram's server fetches the page, as for its own apps, so the device contacts no site and the app's own preview maker is off on this rail | |
 | Locations and contacts | Shown as Zuna's are. No map loads | Sending a location |

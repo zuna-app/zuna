@@ -718,6 +718,24 @@ describe("media, stickers and groups", () => {
     await expect(session.sendSticker(`user:${GRACE}`, 0, "", 1, 1)).rejects.toThrow("That isn't one of your stickers.");
   });
 
+  it("finds stickers by emoji or by a word, the account's own first", async () => {
+    const { engine, session } = await ready();
+    const cat = { file: 801, picture: "tg:801", emoji: "🐱", width: 512, height: 512 };
+    const other = { file: 901, picture: "tg:901", emoji: "🐈", width: 512, height: 512 };
+    // An emoji is looked for as one, among the account's sets and public ones, each sticker once.
+    expect(await session.searchStickers(" 🐱 ")).toEqual([cat, other]);
+    expect(engine.requests("getStickers").at(-1)).toMatchObject({ sticker_type: { "@type": "stickerTypeRegular" }, query: "🐱", chat_id: 0 });
+    expect(engine.requests("searchStickers").at(-1)).toMatchObject({ sticker_type: { "@type": "stickerTypeRegular" }, emojis: "🐱", query: "" });
+    // A word goes as one, with the languages it may be in.
+    expect(await session.searchStickers("kot")).toEqual([cat, other]);
+    expect(engine.requests("searchStickers").at(-1)).toMatchObject({ emojis: "", query: "kot", input_language_codes: ["en"] });
+    // Nothing typed asks nothing.
+    const asked = engine.requests("searchStickers").length;
+    expect(await session.searchStickers("  ")).toEqual([]);
+    expect(engine.requests("searchStickers")).toHaveLength(asked);
+    expect(await session.searchStickers("pies")).toEqual([]);
+  });
+
   it("archives what's hidden here, and brings it back", async () => {
     const { engine, session } = await ready();
     await session.updatePreferences({ hidden: [`user:${BOT}`] });

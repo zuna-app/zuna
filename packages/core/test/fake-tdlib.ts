@@ -306,6 +306,13 @@ export class FakeTdlib implements TelegramAdapter {
       case "getStickerSet":
         if (request.set_id !== "77") return fail(400, "STICKERSET_INVALID");
         return answer({ "@type": "stickerSet", id: "77", title: "Cats", stickers: [sticker(801, "🐱"), sticker(802, "😺"), sticker(803, "🙀", false)] });
+      // The account's own stickers for an emoji or a word, and public ones, as Telegram finds them.
+      case "getStickers":
+        return answer({ "@type": "stickers", stickers: request.query === "🐱" || request.query === "kot" ? [sticker(801, "🐱")] : [] });
+      case "searchStickers": {
+        const found = request.emojis === "🐱" || request.query === "kot" ? [sticker(801, "🐱"), { ...sticker(901, "🐈"), set_id: "90" }, sticker(803, "🙀", false)] : [];
+        return answer({ "@type": "stickers", stickers: found });
+      }
       case "createNewBasicGroupChat": {
         const chat: Td = { "@type": "chat", id: -400, type: { "@type": "chatTypeBasicGroup", basic_group_id: 400 }, title: request.title, positions: [position("9900")], unread_count: 0, notification_settings: settings() };
         this.chats.set(chat.id, chat);
