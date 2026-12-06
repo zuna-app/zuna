@@ -96,7 +96,13 @@ struct Stickers {
     chosen: Option<String>,
     shown: Vec<Sticker>,
     loading: bool,
+    /// What was last typed to search for, and what Telegram found for it once it answered.
+    asked: String,
+    found: Option<(String, Vec<Sticker>)>,
 }
+
+/// How long typing has to stop before what's typed goes to Telegram as a search.
+const SEARCH_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
 
 #[derive(Clone)]
 enum Hovered {
@@ -126,6 +132,8 @@ pub struct PickerLayer {
     /// variation selectors, or None until it's said. Most emoji aren't reactions there.
     offered: Option<Option<std::collections::HashSet<String>>>,
     search: Entity<TextInput>,
+    /// A search for stickers waiting for typing to stop, or for Telegram's answer.
+    sticker_search: Option<gpui::Task<()>>,
     /// The line under the grid that names what's hovered: a view of its own, so that moving
     /// over hundreds of cells draws it again and not the grid.
     footer: Entity<PickerFooter>,
@@ -201,12 +209,13 @@ pub fn picker_layer(window: &mut Window, cx: &mut App) -> Entity<PickerLayer> {
             }
             InputEvent::Changed => {
                 to_top();
+                layer.search_stickers(cx);
                 cx.notify();
             }
             _ => cx.notify(),
         })];
         let footer = cx.new(|_| PickerFooter { hovered: None });
-        PickerLayer { open: None, closing: None, opened: 0, emotes_tab: false, stickers: None, offered: None, search, footer, _subscriptions: subscriptions }
+        PickerLayer { open: None, closing: None, opened: 0, emotes_tab: false, stickers: None, offered: None, search, sticker_search: None, footer, _subscriptions: subscriptions }
     });
     cx.set_global(PickerGlobal(layer.clone()));
     layer
@@ -234,6 +243,7 @@ fn open(position: Point<Pixels>, stays_for_emoji: bool, reacting: Option<(String
     let telegram = stays_for_emoji && store(cx).read(cx).active().is_some_and(|server| server.entry.is_telegram());
     layer.update(cx, |layer, cx| {
         layer.stickers = telegram.then(|| Stickers { loading: true, ..Default::default() });
+        layer.sticker_search = None;
         if telegram {
             layer.load_sticker_sets(cx);
         }
@@ -315,16 +325,60 @@ impl PickerLayer {
         cx.notify();
     }
 
+    /// Asks Telegram for stickers matching what's typed, once typing stops for a moment, while
+    /// the Stickers tab is the one open (`searchStickers`).
+    fn search_stickers(&mut self, cx: &mut Context<Self>) {
+        let needle = self.search.read(cx).text().trim().to_lowercase();
+        let emotes_tab = self.emotes_tab;
+        let Some(stickers) = self.stickers.as_mut() else { return };
+        if !emotes_tab || stickers.asked == needle {
+            return;
+        }
+        stickers.asked = needle.clone();
+        if needle.is_empty() {
+            self.sticker_search = None;
+            return;
+        }
+        self.sticker_search = Some(cx.spawn(async move |layer, cx| {
+            cx.background_executor().timer(SEARCH_AFTER).await;
+            let Ok(call) = layer.update(cx, |_, cx| store(cx).read(cx).core.call(Some(crate::telegram::SERVER_ID), "searchStickers", vec![serde_json::json!(needle)])) else { return };
+            let found: Vec<Sticker> = call.await.ok().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+            layer
+                .update(cx, |layer, cx| {
+                    if let Some(stickers) = layer.stickers.as_mut().filter(|stickers| stickers.asked == needle) {
+                        stickers.found = Some((needle, found));
+                        cx.notify();
+                    }
+                })
+                .ok();
+        }));
+    }
+
     /// A Telegram sticker's picture, downloaded through the engine as any of its files.
     fn sticker_picture(file_id: &str, cx: &mut Context<Self>) -> Option<std::sync::Arc<gpui::Image>> {
         let reference = crate::models::AvatarRef { file_id: file_id.to_string(), key: String::new(), prefix: String::new(), chunks: 0., mime: "image/webp".into() };
         store(cx).update(cx, |state, cx| state.decrypted_picture(crate::telegram::SERVER_ID, &reference, cx))
     }
 
-    /// The account's sets along the top, and the chosen one's stickers below.
-    fn sticker_grid(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The account's sets along the top, and the chosen one's stickers below, or while something
+    /// is typed, what Telegram found for it.
+    fn sticker_grid(&self, needle: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = theme(cx);
         let Some(stickers) = self.stickers.clone() else { return Vec::new() };
+        if !needle.is_empty() {
+            let message = |text: &'static str| div().p(px(16.)).text_center().text_size(px(13.)).text_color(theme.text2).child(text).into_any_element();
+            return match stickers.found.filter(|(asked, _)| asked == needle) {
+                None => vec![message(t("emoji.searchingStickers"))],
+                Some((_, found)) if found.is_empty() => vec![message(t("emoji.noStickerMatches"))],
+                Some((_, found)) => {
+                    let mut grid = div().flex().flex_wrap().gap(px(4.));
+                    for sticker in &found {
+                        grid = grid.child(self.sticker_cell(sticker, cx));
+                    }
+                    vec![grid.into_any_element()]
+                }
+            };
+        }
         if stickers.sets.is_empty() {
             let message = if stickers.loading { t("emoji.loadingStickers") } else { t("emoji.noStickers") };
             return vec![div().p(px(16.)).text_center().text_size(px(13.)).text_color(theme.text2).child(message).into_any_element()];
@@ -353,32 +407,37 @@ impl PickerLayer {
             );
         }
         let mut grid = div().flex().flex_wrap().gap(px(4.));
-        for sticker in stickers.shown {
-            let picture = Self::sticker_picture(&sticker.picture, cx);
-            let picked = sticker.clone();
-            grid = grid.child(
-                named_div(SharedString::from(format!("sticker-{}", sticker.file)))
-                    .size(px(74.))
-                    .rounded(RADIUS_M)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(theme.hover))
-                    .on_click(cx.listener(move |layer, _, window, cx| {
-                        if let Some(open) = layer.open.clone() {
-                            layer.close();
-                            (open.on_pick)(Pick::Sticker(picked.clone()), window, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .map(|el| match picture {
-                        Some(image) => el.child(img(image).size(px(64.)).object_fit(gpui::ObjectFit::Contain).id(SharedString::from(format!("sticker-picture-{}", sticker.file)))),
-                        None => el.child(div().text_size(px(24.)).child(sticker.emoji.clone())),
-                    }),
-            );
+        for sticker in &stickers.shown {
+            grid = grid.child(self.sticker_cell(sticker, cx));
         }
         vec![sets.into_any_element(), grid.into_any_element()]
+    }
+
+    /// One sticker, which goes as a message of its own at a click.
+    fn sticker_cell(&self, sticker: &Sticker, cx: &mut Context<Self>) -> AnyElement {
+        let theme = theme(cx);
+        let picture = Self::sticker_picture(&sticker.picture, cx);
+        let picked = sticker.clone();
+        named_div(SharedString::from(format!("sticker-{}", sticker.file)))
+            .size(px(74.))
+            .rounded(RADIUS_M)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |style| style.bg(theme.hover))
+            .on_click(cx.listener(move |layer, _, window, cx| {
+                if let Some(open) = layer.open.clone() {
+                    layer.close();
+                    (open.on_pick)(Pick::Sticker(picked.clone()), window, cx);
+                }
+                cx.notify();
+            }))
+            .map(|el| match picture {
+                Some(image) => el.child(img(image).size(px(64.)).object_fit(gpui::ObjectFit::Contain).id(SharedString::from(format!("sticker-picture-{}", sticker.file)))),
+                None => el.child(div().text_size(px(24.)).child(sticker.emoji.clone())),
+            })
+            .into_any_element()
     }
 }
 
@@ -630,6 +689,7 @@ impl Render for PickerLayer {
                 .on_click(cx.listener(move |layer, _, _, cx| {
                     layer.emotes_tab = id == "tab-emotes";
                     to_top();
+                    layer.search_stickers(cx);
                     cx.notify();
                 }))
                 .child(label)
@@ -645,7 +705,7 @@ impl Render for PickerLayer {
         };
         let telegram = self.stickers.is_some();
         let body = if emotes_tab && telegram {
-            self.sticker_grid(cx)
+            self.sticker_grid(&needle, cx)
         } else if emotes_tab {
             self.emote_grid(&server_url, &needle, near, cx)
         } else {
@@ -889,5 +949,46 @@ mod tests {
         app.answer("getStickerSets", |_| Ok(json!([])));
         open(&app, cx, true, &picked);
         assert!(cx.read(|cx| layer_of(cx).read(cx).stickers.as_ref().is_some_and(|stickers| stickers.sets.is_empty() && !stickers.loading)));
+    }
+
+    #[gpui::test]
+    fn stickers_are_searched_once_typing_stops(cx: &mut TestAppContext) {
+        let mut world = World::new("picker-sticker-search");
+        world.client["listServers"].as_array_mut().unwrap().push(json!({ "id": crate::telegram::SERVER_ID, "kind": "telegram", "name": "Telegram", "userId": "tg-me" }));
+        let app = Running::open(cx, &world);
+        still(&app, cx);
+        app.answer("getStickerSets", |_| Ok(json!([{ "id": "cats", "title": "Cats" }])));
+        app.answer("getStickers", |_| Ok(json!([{ "file": 21, "picture": "41", "emoji": "🐱", "width": 512, "height": 512 }])));
+        app.answer("searchStickers", |args| Ok(if args[0] == "kot" { json!([{ "file": 51, "picture": "61", "emoji": "🐈", "width": 512, "height": 512 }]) } else { json!([]) }));
+        app.answer("downloadFile", |_| Err(crate::testing::refused("Not yet.")));
+        app.update(cx, |state, cx| state.select_server(crate::telegram::SERVER_ID, cx));
+        let picked = Rc::new(RefCell::new(Vec::new()));
+        open(&app, cx, true, &picked);
+        // Typed on the emoji tab, it narrows the emoji alone, and asks Telegram for nothing.
+        search(&app, cx, "ko");
+        assert!(app.calls_of("searchStickers").is_empty());
+        // Going to the Stickers tab looks for what's typed.
+        app.click(cx, "tab-emotes");
+        assert_eq!(app.calls_of("searchStickers"), vec![vec![json!("ko")]]);
+        // Then it goes once typing stops, and only the last of it.
+        let input = cx.read(|cx| layer_of(cx).read(cx).search.clone());
+        for text in ["Ko", "Kot", "Kot "] {
+            input.update(cx, |input, cx| input.set_text(text, cx));
+        }
+        cx.run_until_parked();
+        assert_eq!(app.calls_of("searchStickers").len(), 1, "waiting for typing to stop");
+        assert!(!app.drawn(cx, "sticker-21"), "the set's stickers out of the way");
+        app.run(cx);
+        assert_eq!(app.calls_of("searchStickers")[1], vec![json!("kot")]);
+        app.click(cx, "sticker-51");
+        assert_eq!(*picked.borrow(), vec!["sticker:51".to_string()]);
+        // Nothing found says so, and an empty search brings the sets back.
+        open(&app, cx, true, &picked);
+        app.click(cx, "tab-emotes");
+        search(&app, cx, "pies");
+        assert!(cx.read(|cx| layer_of(cx).read(cx).stickers.as_ref().is_some_and(|stickers| stickers.found.as_ref().is_some_and(|(asked, found)| asked == "pies" && found.is_empty()))));
+        search(&app, cx, "");
+        assert!(app.drawn(cx, "sticker-set-cats") && app.drawn(cx, "sticker-21"));
+        assert_eq!(app.calls_of("searchStickers").len(), 3);
     }
 }
