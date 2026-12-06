@@ -202,6 +202,93 @@ final class VoiceTests: XCTestCase {
         try carol.call("setVoiceState", [NSNull(), NSNull()])
     }
 
+    func testOpensSomeonesSheetFromTheirRowUnderAVoiceChannel() throws {
+        let alice = try Peer("alice")
+        let carol = try Peer("carol")
+        let lounge = try channelId(alice, "Lounge")
+        let (aliceId, carolId) = (World.current["alice"].userId, World.current["carol"].userId)
+        // Carol is in, and so is another of Alice's devices, as far as the server can tell.
+        try carol.call("setVoiceState", [lounge, here])
+        try alice.call("setVoiceState", [lounge, here])
+        defer {
+            _ = try? carol.call("setVoiceState", [NSNull(), NSNull()])
+            _ = try? alice.call("setVoiceState", [NSNull(), NSNull()])
+        }
+        try zuna.launch()
+        try zuna.signIn(as: "alice")
+        try zuna.waitForChats()
+        let inLounge = try members(alice).filter { $0["channelId"] as? String == lounge }
+        let carolDevice = try XCTUnwrap(inLounge.first { $0["userId"] as? String == carolId }?["deviceId"] as? String)
+        let aliceElsewhere = try XCTUnwrap(inLounge.first { $0["userId"] as? String == aliceId }?["deviceId"] as? String)
+        let carols = { try self.members(alice).first { $0["deviceId"] as? String == carolDevice } }
+        zuna.tab("Channels").tap()
+        let carolRow = zuna.element(A11y.Channels.occupant(carolDevice))
+        XCTAssertTrue(carolRow.waitForExistence(timeout: 30))
+        let sheet = zuna.element(A11y.Voice.memberSheet)
+        let disconnect = zuna.element(A11y.Voice.disconnect)
+        // The sheet opens halfway, which leaves Disconnect below, where a list draws nothing.
+        let disconnectShown = {
+            for _ in 0..<4 where !(disconnect.exists && disconnect.isHittable) { sheet.swipeUp(velocity: .slow) }
+            return disconnect
+        }
+
+        // Her own row, for another of her devices, opens nothing.
+        zuna.element(A11y.Channels.occupant(aliceElsewhere)).tap()
+        XCTAssertFalse(sheet.waitForExistence(timeout: 2))
+
+        // Carol's, from outside the channel: how loud she is, muting her here alone, and what an admin may.
+        carolRow.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(zuna.element(A11y.Voice.volume).exists)
+        XCTAssertTrue(zuna.element(A11y.Voice.muteForEveryone).exists)
+        zuna.element(A11y.Voice.muteForMe).switches.firstMatch.tap()
+        zuna.screenshot("97b-voice-occupant")
+        XCTAssertTrue(disconnectShown().exists)
+        zuna.app.buttons["Done"].tap()
+        try waitFor("carol marked muted here") { carolRow.label.contains("muted for you") }
+
+        // Muted for everyone, and let talk again.
+        carolRow.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        zuna.element(A11y.Voice.muteForEveryone).tap()
+        try waitFor("carol muted for everyone") { try carols()?["serverMuted"] as? Bool == true }
+        try waitFor("the sheet to close") { !sheet.exists }
+        carolRow.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertEqual(zuna.element(A11y.Voice.muteForEveryone).label, "Let them talk")
+        zuna.element(A11y.Voice.muteForEveryone).tap()
+        try waitFor("carol talking again") { try carols()?["serverMuted"] as? Bool == false }
+        try waitFor("the sheet to close") { !sheet.exists }
+
+        // Disconnected, off the list.
+        carolRow.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        disconnectShown().tap()
+        try waitFor("carol out of the channel") { try carols() == nil }
+        try waitFor("her row gone") { !carolRow.exists }
+
+        // Once this phone is the one there, a long press on her own row has what the call's buttons do.
+        zuna.element(A11y.Channels.row(lounge)).tap()
+        let question = zuna.app.alerts["Join on this device?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        question.buttons["Join here"].tap()
+        XCTAssertTrue(zuna.element(A11y.Voice.stage).waitForExistence(timeout: 10))
+        let phone = try phoneDevice()
+        let phones = { try self.members(alice).first { $0["deviceId"] as? String == phone } }
+        try waitFor("alice's phone in the channel", timeout: 30) { try phones() != nil }
+        zuna.element(A11y.Voice.minimize).tap()
+        let ownRow = zuna.element(A11y.Channels.occupant(phone))
+        XCTAssertTrue(ownRow.waitForExistence(timeout: 10))
+        ownRow.press(forDuration: 1.0)
+        let deafen = zuna.app.buttons["Deafen"]
+        XCTAssertTrue(deafen.waitForExistence(timeout: 5))
+        zuna.screenshot("97c-voice-own-row")
+        deafen.tap()
+        try waitFor("alice's phone deafened") { try phones()?["deafened"] as? Bool == true }
+        zuna.element(A11y.Voice.barLeave).tap()
+        try waitFor("alice's phone out") { try phones() == nil }
+    }
+
     func testHoldsAVoiceChannelToWhatBobsRoleMayThere() throws {
         let alice = try Peer("alice")
         let tag = UUID().uuidString.prefix(4)

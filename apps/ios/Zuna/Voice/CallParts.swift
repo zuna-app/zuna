@@ -3,7 +3,8 @@ import SwiftUI
 import UIKit
 import ZunaModels
 
-/// Someone in the call, from a long press on them: how loud they and their shared
+/// Someone in the call, from a long press on them, or in a voice channel, from a tap on them
+/// under it in the list, from outside it too: how loud they and their shared
 /// screen are for this device, muting them for yourself, checking their keys, and
 /// what whoever's role may moderate the voice channel can do. The desktop's MemberMenu.
 struct MemberSheet: View {
@@ -89,12 +90,12 @@ struct MemberSheet: View {
         }
     }
 
-    /// Whoever's role may moderate the voice channel, over someone whose role is below theirs, as the server allows.
+    /// Whoever's role may moderate the voice channel, over someone whose role is below theirs, as the server allows,
+    /// whether this device is in it or not.
     private var canModerate: Bool {
-        // A call is between the people in it.
-        guard member.userId != server.me?.userId, !voice.isCall else { return false }
-        let channel = server.channels.first { $0.id == member.channelId }
-        return channel?.may.contains(.voiceModerate) == true && server.users[member.userId]?.outranked == true
+        // A call is between the people in it, and isn't one of the server's channels.
+        guard member.userId != server.me?.userId, let channel = server.channels.first(where: { $0.id == member.channelId }) else { return false }
+        return channel.may.contains(.voiceModerate) && server.users[member.userId]?.outranked == true
     }
 
     private func moderate(_ action: @escaping (SessionCalls, String) async throws -> Void) {

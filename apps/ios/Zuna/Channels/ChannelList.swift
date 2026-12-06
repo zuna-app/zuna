@@ -63,6 +63,8 @@ struct ChannelRows: View {
     @State private var collapsed = AppSettings.collapsedCategories
     /// A voice channel tapped during a call, which coming into would end the call: asked first.
     @State private var leavingCallFor: ChannelView?
+    /// Someone under a voice channel whose sheet is open: how loud they are, and what an admin can do.
+    @State private var shownMember: VoiceMember?
 
     private struct Heading: Identifiable {
         let name: String
@@ -302,12 +304,16 @@ struct ChannelRows: View {
         return server.voice.values.filter { $0.channelId == channel.id }.sorted { $0.since < $1.since }
     }
 
+    /// Someone in a voice channel, under it, ringed while they speak. A tap on someone else opens what a
+    /// long press on their tile in the call does, from outside the channel too, and a long press on this
+    /// person's own row, while this device is the one there, has what the buttons below the call do.
     private func occupantRow(_ member: VoiceMember) -> some View {
         let user = server.users[member.userId]
         let name = user?.displayName ?? t("notify.someone")
+        let isSelf = member.userId == server.me?.userId
         // Who's talking shows only to those in the same call, as only they hear it.
         let inThisCall = voice.status == .connected && voice.serverId == server.entry.id && voice.channelId == member.channelId
-        let speaking = inThisCall && voice.speaking.contains(member.userId) && !(member.userId == server.me?.userId && voice.micOff)
+        let speaking = inThisCall && voice.speaking.contains(member.userId) && !(isSelf && voice.micOff)
         return HStack(spacing: 8) {
             AvatarView(name: name, seed: member.userId, source: user?.avatar.map { .avatar($0, serverId: server.entry.id) } ?? .none, size: 22)
                 .overlay {
@@ -337,14 +343,32 @@ struct ChannelRows: View {
             if member.deafened {
                 Image(systemName: "speaker.slash.fill").font(.caption2).accessibilityLabel(t("voice.status.deafened"))
             }
+            if !isSelf, voice.localMutes.contains(member.userId) {
+                Image(systemName: "speaker.zzz.fill").font(.caption2).accessibilityLabel(t("voice.tile.mutedForYou"))
+            }
         }
         .foregroundStyle(Theme.channelMuted)
         .padding(.leading, 40)
         .frame(minHeight: 30)
+        .contentShape(.rect)
+        .onTapGesture { if !isSelf { shownMember = member } }
+        .contextMenu {
+            // On their own row, only while this device is the one there: another of their devices is nothing to do with this one.
+            if isSelf, inThisCall {
+                if !voice.serverMuted, !voice.noMic {
+                    Button(voice.micOff ? t("voice.controls.unmute") : t("voice.controls.mute"), systemImage: voice.micOff ? "mic.fill" : "mic.slash.fill") { voice.toggleMute() }
+                }
+                Button(voice.deafened ? t("voice.controls.undeafen") : t("voice.controls.deafen"), systemImage: voice.deafened ? "speaker.wave.2.fill" : "speaker.slash.fill") { voice.toggleDeafen() }
+            }
+        }
+        .sheet(isPresented: Binding(get: { shownMember?.deviceId == member.deviceId }, set: { if !$0 { shownMember = nil } })) {
+            MemberSheet(server: server, member: member)
+        }
         .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 16))
         .listRowBackground(Theme.bg0)
         .listRowSeparator(.hidden)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelf ? [] : .isButton)
         .accessibilityIdentifier(A11y.Channels.occupant(member.deviceId))
     }
 
