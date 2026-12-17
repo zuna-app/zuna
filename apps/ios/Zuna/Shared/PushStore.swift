@@ -18,9 +18,9 @@ enum PushStore {
     /// The category of message notifications, which the relay gives a message's push too.
     static let messageCategory = "message"
 
-    /// Hiding a notification needs Apple's notification filtering entitlement.
-    /// Until it's granted, servers are told which chats are muted instead.
-    static let canFilter = false
+    /// Hiding a notification needs Apple's notification filtering entitlement, which the extension
+    /// has, so servers aren't told which chats are muted: the extension drops what shouldn't show.
+    static let canFilter = true
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: SharedStorage.appGroup) ?? .standard

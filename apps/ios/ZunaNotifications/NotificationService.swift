@@ -50,8 +50,13 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         }
         if opened == nil, !PushStore.registrations().isEmpty {
             // Not sealed for a server this device is on, such as one it left, which can push until its handle
-            // stops working. Without the filtering entitlement iOS shows it all the same, so it's quiet and
-            // doesn't count. With no registrations to read, as before the phone is first unlocked, it can't tell.
+            // stops working: a server's shows nothing. One of a shape it doesn't know, which may be Telegram's,
+            // shows quietly and doesn't count. With no registrations to read, as before the phone is first
+            // unlocked, it can't tell.
+            if PushStore.canFilter, request.content.userInfo["zuna"] != nil {
+                finish(UNNotificationContent())
+                return
+            }
             mutable.sound = nil
             finish(mutable)
             return
@@ -107,15 +112,14 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     }
 
     /// Telegram's push as the app words Telegram's notifications, with the chat's picture, counted
-    /// in the app's own badge rather than Telegram's. What shows nothing in Telegram's app is quiet
-    /// here too, as far as iOS lets a push be without the filtering entitlement, and a chat read or
-    /// messages deleted elsewhere take their notifications with them.
+    /// in the app's own badge rather than Telegram's. What shows nothing in Telegram's app shows
+    /// nothing here either, and a chat read or messages deleted elsewhere take their notifications
+    /// with them.
     private static func telegram(_ push: TelegramPush, _ content: UNMutableNotificationContent, settings: NotificationSettings) async -> UNNotificationContent {
         guard push.kind == .message else {
             content.sound = nil
             content.badge = nil
-            guard push.kind == .read || push.kind == .deleted else { return content }
-            if await TelegramPush.clear(push) > 0 { content.badge = NSNumber(value: PushStore.badge) }
+            if push.kind == .read || push.kind == .deleted, await TelegramPush.clear(push) > 0 { content.badge = NSNumber(value: PushStore.badge) }
             guard PushStore.canFilter else { return content }
             let hidden = UNMutableNotificationContent()
             hidden.badge = content.badge
@@ -151,7 +155,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     }
 
     /// The message's notification. Empty when it shouldn't show at all, which
-    /// only takes effect with Apple's filtering entitlement.
+    /// Apple's filtering entitlement lets the extension do.
     private func fill(_ content: UNMutableNotificationContent, for push: PushStore.Message, messageId: String, settings: NotificationSettings) async -> UNNotificationContent {
         guard let runtime = Self.makeRuntime() else {
             logger.info("The device key is locked; showing the push's own text")

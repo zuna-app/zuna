@@ -195,6 +195,8 @@ targets:
       path: ZunaNotifications/ZunaNotifications.entitlements
       properties:
         com.apple.developer.usernotifications.communication: true
+        # Apple's notification filtering entitlement, granted on request: an empty notification shows nothing.
+        com.apple.developer.usernotifications.filtering: true
         com.apple.security.application-groups:
           - group.chat.zuna.mobile
         keychain-access-groups:
