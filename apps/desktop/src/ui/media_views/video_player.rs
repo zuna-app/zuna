@@ -35,6 +35,8 @@ pub struct VideoPlayer {
     /// Its length, as its message gives it.
     duration: f64,
     heard: bool,
+    /// Its frames are decoded and drawn: while it holds, only until the first from where
+    /// it was moved shows, as it's paused all along. `plays` says what the person sees.
     playing: bool,
     clip: Option<Clip>,
     frame: Option<Arc<RenderImage>>,
@@ -299,7 +301,7 @@ impl VideoPlayer {
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        if self.playing {
+        if self.plays() {
             self.playing = false;
             self.from = self.position;
             player::pause(&self.key);
@@ -316,14 +318,20 @@ impl VideoPlayer {
 
     /// Paused, if it's playing.
     pub fn pause(&mut self, cx: &mut Context<Self>) {
-        if self.playing {
+        if self.plays() {
             self.toggle_pause(cx);
         }
     }
 
+    /// Playing, as the person sees it: not while it only fetches the picture from where it
+    /// was moved while paused, however long the decoder takes to give it.
+    fn plays(&self) -> bool {
+        self.playing && !self.hold
+    }
+
     #[cfg(test)]
     pub fn is_playing(&self) -> bool {
-        self.playing
+        self.plays()
     }
 
     /// Played to its end, so playing it again starts over.
@@ -362,7 +370,8 @@ impl VideoPlayer {
 
     fn settle(&mut self, cx: &mut Context<Self>) {
         let Some(at) = self.seeking.take() else { return };
-        self.hold = !self.playing;
+        // Moved again before the picture from the last move showed, it's still paused.
+        self.hold = !self.plays();
         self.start(at, cx);
         cx.notify();
     }
@@ -407,7 +416,7 @@ impl VideoPlayer {
     /// Over the whole screen: the picture fitted to the box the viewer gives it, and a bar
     /// along its bottom to play, pause, move through it and leave full screen.
     fn render_full(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let playing = self.playing;
+        let playing = self.plays();
         let length = self.length();
         let fraction = if length > 0. { (self.position / length).clamp(0., 1.) as f32 } else { 0. };
         let control = |id: &'static str, name: &'static str| {
@@ -519,7 +528,7 @@ impl Render for VideoPlayer {
         }
         // A video's own controls: play or pause, how far it's got, the time, and full screen.
         let duration = self.length();
-        let playing = self.playing;
+        let playing = self.plays();
         let can_open = self.source.is_some();
         stage
             .id(SharedString::from(format!("video-stage-{}", self.key)))
@@ -635,5 +644,43 @@ mod tests {
         }
         assert!(cx.read(|cx| player.read(cx).is_playing()), "it starts again each time it ends");
         assert!(!cx.read(|cx| player.read(cx).heard));
+    }
+
+    #[gpui::test]
+    fn moved_while_paused_it_stays_paused_however_long_the_picture_from_there_takes(cx: &mut gpui::TestAppContext) {
+        // A file that can't be read, and no tick but the test's, so the picture from where it was
+        // moved is as late as the slowest decoder's until the test lets it come.
+        let source = VideoSource { server_id: "s".into(), list_id: "g".into(), attachment: Attachment::default() };
+        let path = std::env::temp_dir().join(format!("zuna-video-hold-{}.mp4", std::process::id()));
+        let player = cx.new(|cx| VideoPlayer::new("video-hold".into(), path, false, 10., None, source, cx));
+        let playing = |cx: &mut gpui::TestAppContext| cx.read(|cx| player.read(cx).is_playing());
+        let holding = |cx: &mut gpui::TestAppContext| cx.read(|cx| player.read(cx).hold);
+        let moved = |cx: &mut gpui::TestAppContext, at: f64| {
+            player.update(cx, |player, cx| {
+                player.seek(at, cx);
+                player.settle(cx);
+            })
+        };
+        player.update(cx, |player, cx| player.toggle_pause(cx));
+        assert!(!playing(cx));
+
+        moved(cx, 4.);
+        assert!(holding(cx), "waiting for the picture from there");
+        assert!(!playing(cx), "and paused meanwhile");
+        moved(cx, 6.);
+        assert!(holding(cx) && !playing(cx), "moved again before it came, still paused");
+        for _ in 0..200 {
+            if player.update(cx, |player, cx| player.tick(cx).is_none()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!holding(cx) && !playing(cx), "paused there once it came");
+
+        // Pressed while it waits, it plays from there rather than pausing again.
+        moved(cx, 3.);
+        player.update(cx, |player, cx| player.toggle_pause(cx));
+        assert!(playing(cx) && !holding(cx));
+        assert_eq!(cx.read(|cx| player.read(cx).position()), 3.);
     }
 }
