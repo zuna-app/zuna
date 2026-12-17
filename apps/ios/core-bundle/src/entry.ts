@@ -173,9 +173,10 @@ g.__zunaPreviewPush = (
   groupId: string,
   messageId: string,
   pictures: boolean,
+  reactionId: string | null,
   done: (error: string | null, json: string | null) => void,
 ) => {
-  previewPush({ db: nativeDbProvider, deviceKey }, serverId, groupId, messageId, pictures).then(
+  previewPush({ db: nativeDbProvider, deviceKey }, serverId, groupId, messageId, pictures, reactionId ?? undefined).then(
     (preview) => done(null, JSON.stringify(preview)),
     (error: Error) => done(error?.stack ?? String(error), null),
   );

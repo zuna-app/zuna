@@ -316,7 +316,7 @@ func (s *Server) handleSealedReact(w http.ResponseWriter, r *http.Request, q *se
 	}
 	// One added again cost nothing and changed nothing, so it's told to nobody, as a message sent again.
 	if added {
-		s.broadcastReaction(r, change)
+		s.pushReaction(s.broadcastReaction(r, change), change)
 	}
 	// What changed, never the message: this can't tell who's asking, and someone added to the
 	// group after it without its history mustn't be handed it.

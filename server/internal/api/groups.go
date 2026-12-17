@@ -573,12 +573,13 @@ func (s *Server) broadcastMessage(r *http.Request, groupID string, message *stor
 }
 
 // broadcastReaction tells the same devices about one reaction added or taken back.
-func (s *Server) broadcastReaction(r *http.Request, change *store.ReactionChange) {
+func (s *Server) broadcastReaction(r *http.Request, change *store.ReactionChange) []string {
 	members, err := s.db.MessageAudience(r.Context(), change.GroupID, change.Seq)
 	if err != nil {
-		return
+		return nil
 	}
 	s.hub.ToUsers(members, Event{Type: "reaction", Data: change})
+	return members
 }
 
 // handleClearReaction is a group's admin dropping a reaction that opens for nobody, which

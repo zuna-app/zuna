@@ -1328,8 +1328,9 @@ public enum CoreEvent: Sendable, Equatable {
     /// Every device the person is asked about now on this server, whenever that changes.
     case newDevices(serverId: String, devices: [NewDevice])
     /// A new message to tell the person about. `inUse` is whether the server took this device to be in use
-    /// when it came, which is when it pushes a phone nothing: the app shows it itself then.
-    case notify(serverId: String, title: String, body: String, conversationKey: String, groupId: String, messageId: String, inUse: Bool)
+    /// when it came, which is when it pushes a phone nothing: the app shows it itself then. With `reactionId`,
+    /// it's someone's reaction to the person's message `messageId`, which counts nowhere as unread.
+    case notify(serverId: String, title: String, body: String, conversationKey: String, groupId: String, messageId: String, inUse: Bool, reactionId: String? = nil)
     /// Whether the person is using another of their devices, where notifications go instead.
     case activity(serverId: String, elsewhere: Bool)
     /// Where linking the Telegram account stands changed.
@@ -1351,7 +1352,7 @@ extension CoreEvent {
              let .messageRemoved(serverId, _, _), let .messageMoved(serverId, _, _), let .users(serverId),
              let .presence(serverId, _, _, _), let .typing(serverId, _, _), let .read(serverId, _, _, _),
              let .settings(serverId, _), let .storage(serverId, _), let .roles(serverId), let .emotes(serverId), let .sounds(serverId), let .sound(serverId, _, _, _), let .watch(serverId, _, _), let .preferences(serverId),
-             let .signedOut(serverId, _), let .signedIn(serverId), let .security(serverId, _, _), let .newDevices(serverId, _), let .notify(serverId, _, _, _, _, _, _),
+             let .signedOut(serverId, _), let .signedIn(serverId), let .security(serverId, _, _), let .newDevices(serverId, _), let .notify(serverId, _, _, _, _, _, _, _),
              let .activity(serverId, _), let .telegram(serverId, _), let .telegramCall(serverId, _), let .telegramCallMedia(serverId, _, _),
              let .backupProgress(serverId, _, _, _, _):
             serverId
@@ -1365,7 +1366,7 @@ extension CoreEvent {
 
 extension CoreEvent: Codable {
     private enum Keys: String, CodingKey {
-        case type, serverId, state, message, isNew, groupId, id, fromGroupId, userId, online, lastSeenAt, seq, info, reason, title, body, conversationKey, elsewhere, messageId, inUse
+        case type, serverId, state, message, isNew, groupId, id, fromGroupId, userId, online, lastSeenAt, seq, info, reason, title, body, conversationKey, elsewhere, messageId, inUse, reactionId
         case channelId, deviceId, member, call, soundId, devices, watch, link, replaces, callId, media
         case job, stage, done, total, storage
     }
@@ -1424,7 +1425,8 @@ extension CoreEvent: Codable {
                 conversationKey: try c.decode(String.self, forKey: .conversationKey),
                 groupId: try c.decode(String.self, forKey: .groupId),
                 messageId: try c.decode(String.self, forKey: .messageId),
-                inUse: try c.decode(Bool.self, forKey: .inUse)
+                inUse: try c.decode(Bool.self, forKey: .inUse),
+                reactionId: try c.decodeIfPresent(String.self, forKey: .reactionId)
             )
         case "activity": self = .activity(serverId: serverId, elsewhere: try c.decode(Bool.self, forKey: .elsewhere))
         case "telegram": self = .telegram(serverId: serverId, link: try c.decode(TelegramLink.self, forKey: .link))
@@ -1502,9 +1504,9 @@ extension CoreEvent: Codable {
             try c.encode("security", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(userId, forKey: .userId); try c.encode(message, forKey: .message)
         case let .newDevices(serverId, devices):
             try c.encode("new_devices", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(devices, forKey: .devices)
-        case let .notify(serverId, title, body, conversationKey, groupId, messageId, inUse):
+        case let .notify(serverId, title, body, conversationKey, groupId, messageId, inUse, reactionId):
             try c.encode("notify", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(title, forKey: .title); try c.encode(body, forKey: .body); try c.encode(conversationKey, forKey: .conversationKey)
-            try c.encode(groupId, forKey: .groupId); try c.encode(messageId, forKey: .messageId); try c.encode(inUse, forKey: .inUse)
+            try c.encode(groupId, forKey: .groupId); try c.encode(messageId, forKey: .messageId); try c.encode(inUse, forKey: .inUse); try c.encodeIfPresent(reactionId, forKey: .reactionId)
         case let .activity(serverId, elsewhere):
             try c.encode("activity", forKey: .type); try c.encode(serverId, forKey: .serverId); try c.encode(elsewhere, forKey: .elsewhere)
         case let .telegram(serverId, link):

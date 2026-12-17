@@ -100,6 +100,29 @@ fn a_notification_says_as_much_as_the_preview_setting_lets_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_reaction_to_ones_message_says_so_and_stays_once_its_chat_is_read(cx: &mut TestAppContext) {
+    let app = open(cx, &world("notify-reaction"));
+    let bob = format!("user:{BOB}");
+    let react = |app: &App, cx: &mut TestAppContext| {
+        app.event(cx, json!({ "type": "notify", "serverId": SERVER, "conversationKey": bob, "title": "Bob", "body": "Reacted 👍 to your message “hi”", "messageId": "m-1", "reactionId": "r-1" }));
+    };
+    // As the core words it, for the message it's on, with nothing to answer.
+    react(&app, cx);
+    let full = shown();
+    assert_eq!(said(&full), vec![("Bob".into(), "Reacted 👍 to your message “hi”".into())]);
+    assert_eq!((full[0].message_id.as_str(), full[0].can_reply), ("m-1", false));
+    // It leaves nothing unread, so a chat with nothing unread doesn't take it back.
+    assert!(!app.read(cx, |state| state.notified.get(SERVER).is_some_and(|chats| chats.contains_key(&bob))));
+    // By name, it says what it is, and with none, only that there's something.
+    app.update(cx, |state, _| state.settings.notification_preview = "name".into());
+    react(&app, cx);
+    assert_eq!(said(&shown()), vec![("Bob".into(), "New reaction".into())]);
+    app.update(cx, |state, _| state.settings.notification_preview = "none".into());
+    react(&app, cx);
+    assert_eq!(said(&shown()), vec![("Zuna".into(), "New reaction".into())]);
+}
+
+#[gpui::test]
 fn a_telegram_notification_says_it_is_telegrams(cx: &mut TestAppContext) {
     let app = open(cx, &world("notify-telegram"));
     let telegram = crate::telegram::SERVER_ID;

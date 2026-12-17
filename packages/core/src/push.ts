@@ -9,20 +9,20 @@ import { t } from "./i18n";
 // ringing is worded from what's on the device alone, with nothing to fetch.
 
 import * as wasm from "@zuna/crypto";
-import { Api, ApiError, decode, type ApiChannel, type ApiMessage } from "./api";
+import { Api, ApiError, decode, type ApiChannel, type ApiMessage, type ApiReaction } from "./api";
 import { openChannelDetails } from "./channels";
 import type { AccountState } from "./account";
 import { INDEX_DB, decodeAccount, label, serverDbName, serverKeyFor } from "./client";
-import { CONTENT_LABEL, checkEnvelope, namesItsSender, parseCertificate, type Signer } from "./crypto";
+import { CONTENT_LABEL, checkEnvelope, namesItsSender, parseCertificate, readSigned, type Signer } from "./crypto";
 import type { DbProvider, LocalDb } from "./db";
 import { concat, equalBytes, fromBase64, fromUtf8, toBase64, u64Bytes, utf8 } from "./encoding";
-import { notificationText, previewText } from "./notify";
+import { notificationText, previewText, reactionText } from "./notify";
 import { readRoster } from "./roster";
 import { parseRulesEntry, RulesLog } from "./permissions";
 import { couldBeSent, sealedRows } from "./sendable";
 import { CHUNK_SIZE } from "./session/shared";
 import { isMuted, onlyMentionsNotify, type AvatarRef, type Preferences, type Profile } from "./types";
-import { parseChannelDetails, parseMessageBody } from "./validate";
+import { parseChannelDetails, parseMessageBody, parseReaction } from "./validate";
 
 export interface PushPreview {
   serverId: string;
@@ -221,6 +221,12 @@ export async function previewPush(
   messageId: string,
   /** Also download and decrypt the sender's and the group's pictures, as base64. */
   pictures = false,
+  /**
+   * Someone's reaction to the message, which then has to be this person's own: its notification says who
+   * reacted with what, and counts nowhere as unread. Whatever can't be checked shows nothing, as a reaction
+   * wakes every member's phone, the server not knowing whose message it's on.
+   */
+  reactionId?: string,
 ): Promise<PushPreview> {
   const { key, server, account, db, read, user, nameOf } = await openServer(options, serverId);
 
@@ -255,7 +261,7 @@ export async function previewPush(
       sentAt,
       ...fields,
     };
-    return { ...shown, counts: fields.counts ?? (!shown.hidden && counted) };
+    return { ...shown, counts: !reactionId && (fields.counts ?? (!shown.hidden && counted)) };
   };
 
   const deadline = Date.now() + pushTiming.budget;
@@ -286,11 +292,78 @@ export async function previewPush(
   };
   // A message that can't be read: that there is one, and in which chat. Its picture isn't asked for from a server that didn't answer.
   const unread = async (reached = true): Promise<PushPreview> => {
+    if (reactionId) return preview({ hidden: true });
     if (!group) return preview({});
     const peer = group.kind === "dm" ? user(group.peerId) : null;
     const avatar = !reached ? null : group.kind === "dm" ? peer?.profile.avatar : group.kind === "group" ? group.meta.avatar : null;
     return preview({ chat: { id: group.kind === "dm" ? (group.peerId ?? group.id) : group.id, name: group.kind === "dm" ? nameOf(peer) : groupName, picture: await picture(avatar) } });
   };
+
+  // Who reacted to this person's message with what, judged as the session judges a reaction (`readReactions`).
+  const previewReaction = async (reaction: ApiReaction, mine: Parameters<typeof previewText>[0]): Promise<PushPreview> => {
+    const hidden = preview({ hidden: true });
+    if (!group) return hidden;
+    const keyRow = db.get<{ key: Uint8Array }>("SELECT key FROM epoch_keys WHERE group_id = ? AND epoch = ?", [groupId, reaction.epoch]);
+    const followed = keyRow ? null : await follow({ api, db, key, account }, groupId, reaction.epoch, deadline);
+    if (!keyRow && !followed) return hidden;
+    const epochKey = keyRow ? wasm.aeadOpen(key, keyRow.key, label(`epoch|${groupId}:${reaction.epoch}`)) : followed!.key;
+    const signed = readSigned(decode(reaction.data));
+    if (!signed || signed.epoch !== reaction.epoch) return hidden;
+    const checked = checkEnvelope<{ id?: unknown }>(epochKey, "reaction", groupId, messageId, reaction.epoch, signed.envelope, deviceKeyOf);
+    const parsed = checked.state === "signed" && checked.value?.id === reaction.id ? parseReaction(checked.value) : null;
+    if (checked.state !== "signed" || !parsed) return hidden;
+    const { userId: reactorId, deviceId } = checked.signer;
+    const reactor = user(reactorId);
+    if (reactorId === account.userId || prefs.blocked?.includes(reactorId) || !reactor || reactor.trust === "changed") return hidden;
+    if (reactor.devices.find((item) => item.id === deviceId)?.revoked === true) return hidden;
+    // Not from a device under an epoch it had left by, nor, of an epoch followed to, one that wasn't in it.
+    const departureRow = db.get<{ epoch: Uint8Array }>("SELECT epoch FROM device_departures WHERE group_id = ? AND user_id = ? AND device_id = ?", [groupId, reactorId, deviceId]);
+    let left: number | null = null;
+    if (departureRow) {
+      try {
+        left = read<number>(sealedRows.departure.name, sealedRows.departure.row(groupId, reactorId, deviceId), departureRow.epoch);
+      } catch {
+        left = sealedRows.departure.careful;
+      }
+    }
+    if (left !== null && reaction.epoch >= left) return hidden;
+    if (followed && !followed.holds(checked.signer, deviceKeyOf(checked.signer)!)) return hidden;
+    // Someone who could react then: the other person of a direct message, a group's member its roster let write
+    // in that epoch, or someone whose role let them in a channel, by the rules log.
+    if (group.kind === "dm" && reactorId !== group.peerId) return hidden;
+    if (group.kind === "group") {
+      const row = db.get<{ data: Uint8Array }>("SELECT data FROM group_rosters WHERE group_id = ? AND epoch = ?", [groupId, reaction.epoch]);
+      const then = row ? read<{ admins: string[]; may: string[] }>("roster", `${groupId}:${reaction.epoch}`, row.data) : followed?.roster ? (readRoster(groupId, followed.roster)?.roster ?? null) : null;
+      if (!then || (!then.admins.includes(reactorId) && !then.may.includes("send"))) return hidden;
+      if (followed && !(readRoster(groupId, followed.roster!)?.roster.members.includes(reactorId) ?? false)) return hidden;
+    }
+    if (group.kind === "channel") {
+      const rules = await rulesLog(db, read, api, deadline);
+      if (!rules || (!rules.empty && !rules.allowed(reactorId, !!reactor.bot, "messages.react", groupId, reaction.created_at))) return hidden;
+    }
+    const words = reactionText(group.kind, groupName, nameOf(reactor), parsed, mine);
+    return preview({
+      title: words.title,
+      body: words.body,
+      text: words.text,
+      decrypted: true,
+      // A muted chat, or one that notifies only about mentions, says nothing of reactions either.
+      muted: onlyMentionsNotify(prefs, conversationKey!),
+      sender: { id: reactorId, name: nameOf(reactor), picture: await picture(reactor.profile.avatar) },
+      group: group.kind === "dm" ? undefined : { name: groupName, picture: group.kind === "group" ? await picture(group.meta.avatar) : undefined },
+    });
+  };
+  // Who signed something is a device the account holds, with its signing key.
+  const deviceKeyOf = (signer: Signer) => {
+    const device = user(signer.userId)?.devices.find((item) => item.id === signer.deviceId);
+    return device && fromBase64(device.signatureKey);
+  };
+
+  // Most phones a reaction wakes hold its message already, as someone else's: there's nothing to fetch.
+  if (reactionId) {
+    const held = db.get<{ sender_user: string | null }>("SELECT sender_user FROM messages WHERE group_id = ? AND id = ?", [groupId, messageId]);
+    if (held?.sender_user && held.sender_user !== account.userId) return preview({ hidden: true });
+  }
 
   let message: ApiMessage | null = null;
   for (let attempt = 0; !message; attempt++) {
@@ -306,6 +379,12 @@ export async function previewPush(
   if (!message) return unread(false);
   if (Number.isSafeInteger(message.created_at)) sentAt = message.created_at;
   if (message.deleted_at || !message.envelope) return preview({ hidden: true });
+  const reaction = reactionId ? message.reactions?.find((item) => item.id === reactionId) : undefined;
+  if (reactionId) {
+    // Taken back since, it's nothing to tell.
+    if (!reaction) return preview({ hidden: true });
+    sentAt = Number.isSafeInteger(reaction.created_at) ? reaction.created_at : undefined;
+  }
 
   if (!group) return unread();
   const epochRow = db.get<{ key: Uint8Array }>("SELECT key FROM epoch_keys WHERE group_id = ? AND epoch = ?", [groupId, message.epoch]);
@@ -314,13 +393,16 @@ export async function previewPush(
   if (!epochRow && !followed) return unread();
   const epochKey = epochRow ? wasm.aeadOpen(key, epochRow.key, label(`epoch|${groupId}:${message.epoch}`)) : followed!.key;
   // Who sent it is inside, under their device's signature: the server isn't told.
-  const deviceKey = (signer: Signer) => {
-    const device = user(signer.userId)?.devices.find((item) => item.id === signer.deviceId);
-    return device && fromBase64(device.signatureKey);
-  };
+  const deviceKey = deviceKeyOf;
   const checked = checkEnvelope<unknown>(epochKey, "message", groupId, message.id, message.epoch, decode(message.envelope), deviceKey);
   if (checked.state !== "signed" || !namesItsSender(checked.value, checked.signer.userId, checked.signer.deviceId)) return unread();
   const { userId: senderUser, deviceId: senderDevice } = checked.signer;
+  if (reaction) {
+    // Only a reaction to this person's own message, signed by one of their devices.
+    const body = senderUser === account.userId ? parseMessageBody(checked.value) : null;
+    if (!body || body.signal) return preview({ hidden: true });
+    return previewReaction(reaction, { text: body.text ?? "", attachments: body.attachments ?? [], location: body.location });
+  }
   if (senderUser === account.userId) return preview({ hidden: true });
   const sender = user(senderUser);
   if (!sender) return unread();

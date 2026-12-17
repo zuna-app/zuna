@@ -78,11 +78,12 @@ export function Privacy() {
             first with Apple through a silent push with nothing in it, and hands both back sealed with its own key, as a different handle for each of your
             servers, and keeps no list of them. Servers only ever see the handles, and can't tell that theirs are for the same phone.
           </li>
-          <li>When a server sends a push, a handle and a payload that the server sealed for your phone, holding nothing but a conversation's and a message's IDs, or, to clear a notification, which conversation was read on another device and when.</li>
+          <li>When a server sends a push, a handle and a payload that the server sealed for your phone, holding nothing but a conversation's and a message's IDs, and a reaction's for one, or, to clear a notification, which conversation was read on another device and when.</li>
         </ul>
         <h3>What it can tell</h3>
         <p>
-          Which server addresses send pushes, when, how big the sealed payloads are, which phone each push is for, and whether it's a call. It never learns who
+          Which server addresses send pushes, when, how big the sealed payloads are, which phone each push is for, and whether it's a call or one that changes
+          notifications already shown, which reactions are sent as too, to every phone that sees the message. It never learns who
           wrote what, or anything in a message: your phone fetches the message from your server and decrypts it itself.
         </p>
         <h3>What it keeps</h3>

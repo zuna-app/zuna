@@ -44,18 +44,23 @@ impl AppState {
         self.clear_notifications(Some(server_id), Some(&keys), None, cx);
     }
 
-    /// A message the core says to notify about, unless its chat is open in front of the person (notify in store.ts).
+    /// A message the core says to notify about, unless its chat is open in front of the person (notify in store.ts),
+    /// or someone's reaction to the person's own message (`reactionId`).
     pub(super) fn notify(&mut self, event: &Value, cx: &mut Context<Self>) {
         let text = |name: &str| event.get(name).and_then(Value::as_str).unwrap_or_default().to_string();
         let server_id = text("serverId");
         let key = text("conversationKey");
+        let reaction = event.get("reactionId").and_then(Value::as_str).is_some();
         let open_here = self.window_in_front()
             && self.active_server.as_deref() == Some(server_id.as_str())
             && self.active().is_some_and(|server| server.active_key.as_deref() == Some(key.as_str()));
         if open_here || !self.settings.notifications {
             return;
         }
-        self.notified.entry(server_id.clone()).or_default().insert(key.clone(), now_ms());
+        // A reaction leaves nothing unread, so it isn't one to take back once its chat is read: it would go at once.
+        if !reaction {
+            self.notified.entry(server_id.clone()).or_default().insert(key.clone(), now_ms());
+        }
         let system = crate::platform::notification_state();
         if self.settings.notification_sound && system.sound {
             crate::platform::play_notification_sound();
@@ -74,7 +79,13 @@ impl AppState {
         } else {
             text("title")
         };
-        let body = if preview == "full" { text("body") } else { t("notify.newMessage").to_string() };
+        let body = if preview == "full" {
+            text("body")
+        } else if reaction {
+            t("notify.newReaction").to_string()
+        } else {
+            t("notify.newMessage").to_string()
+        };
         // The same picture as beside the chat in the list.
         let picture = if preview == "none" {
             None
@@ -95,8 +106,8 @@ impl AppState {
             message_id: text("messageId"),
             kind: conversation.as_ref().map(|c| c.kind.clone()).unwrap_or_else(|| "dm".into()),
             picture,
-            // Writing back needs to show what's being answered, and somewhere to write it.
-            can_reply: preview == "full" && !conversation.as_ref().is_some_and(|c| c.removed),
+            // Writing back needs to show what's being answered, and somewhere to write it: a message, not a reaction.
+            can_reply: preview == "full" && !reaction && !conversation.as_ref().is_some_and(|c| c.removed),
             wait_for_input: system.wait_for_input,
         };
         let avatar = conversation.as_ref().and_then(|c| c.avatar.clone());

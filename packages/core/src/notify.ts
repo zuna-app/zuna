@@ -74,3 +74,22 @@ export function notificationText(
   if (kind === "dm") return { title: senderName, body: previewText(view) };
   return { title: groupName || t("notify.group"), body: t("notify.senderAndText", { sender: senderName, text: previewText(view) }) };
 }
+
+/**
+ * A notification for someone's reaction to this person's message: who reacted, in a direct message the
+ * title, and with what, to which message. `text` is the line without the name, for a layout that shows
+ * whose it is apart.
+ */
+export function reactionText(
+  kind: "dm" | "group" | "channel",
+  groupName: string | undefined,
+  reactorName: string,
+  reaction: { key: string; emote?: unknown },
+  message: Preview,
+): { title: string; body: string; text: string } {
+  // An emote is called by its name, as it's typed.
+  const shown = reaction.emote ? `:${reaction.key}:` : reaction.key;
+  const text = t("notify.reactedToYourMessage", { reaction: shown, text: previewText(message) });
+  if (kind === "dm") return { title: reactorName, body: text, text };
+  return { title: groupName || t("notify.group"), body: t("notify.personReactedToYourMessage", { sender: reactorName, reaction: shown, text: previewText(message) }), text };
+}

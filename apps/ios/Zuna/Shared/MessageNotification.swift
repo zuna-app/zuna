@@ -11,7 +11,8 @@ import ZunaModels
 /// in Debug builds by the app too, for the simulator, where `simctl push`
 /// skips the extension.
 enum MessageNotification {
-    static func content(for preview: PushPreview, settings: NotificationSettings, base: UNMutableNotificationContent) async -> UNNotificationContent {
+    /// With `reaction`, it's someone's reaction to the person's message, which says so where it says only who.
+    static func content(for preview: PushPreview, settings: NotificationSettings, base: UNMutableNotificationContent, reaction: Bool = false) async -> UNNotificationContent {
         base.userInfo["serverId"] = preview.serverId
         // A chat read elsewhere before this was sent doesn't take it away.
         if let sentAt = preview.sentAt { base.userInfo["sentAt"] = sentAt }
@@ -27,7 +28,7 @@ enum MessageNotification {
             return base
         case .sender:
             base.title = preview.title
-            base.body = t("notify.newMessage")
+            base.body = t(reaction ? "notify.newReaction" : "notify.newMessage")
         case .full:
             base.title = preview.title
             base.body = preview.body

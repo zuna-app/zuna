@@ -115,6 +115,8 @@ enum PushStore {
             case message, read, delete
             /// A message edited, whose notification, if one shows, takes the new words.
             case edit
+            /// Someone's reaction to a message, which shows only on the phone of the person who wrote it.
+            case react
             case call
             case callEnd = "call_end"
         }
@@ -129,6 +131,8 @@ enum PushStore {
         var startedAt: Int? = nil
         /// For a chat read elsewhere: when, by the server's clock (ms), as its messages' times are.
         var readAt: Int? = nil
+        /// For a reaction: which.
+        var reactionId: String? = nil
 
         /// The messages it names.
         var messageIds: Set<String> {
@@ -151,7 +155,8 @@ enum PushStore {
               let groupId = fields["g"] else { return nil }
         return Message(
             kind: kind, serverId: registration.serverId, groupId: groupId, messageId: fields["m"],
-            callerId: fields["c"], startedAt: fields["s"].flatMap { Int($0) }, readAt: fields["a"].flatMap { Int($0) }
+            callerId: fields["c"], startedAt: fields["s"].flatMap { Int($0) }, readAt: fields["a"].flatMap { Int($0) },
+            reactionId: fields["r"]
         )
     }
 

@@ -194,6 +194,41 @@ func (s *Server) pushMessage(groupID string, message *store.Message) {
 	}()
 }
 
+// pushReaction wakes the phones of everyone who sees a message when someone reacts to it.
+// Nothing says whose message it is, or whose reaction, so each phone looks for itself and
+// shows it only on its own person's message: in an alert that shows nothing unless the
+// phone's notification extension words it. It waits as a message's push does, and goes
+// unsent if the chat is read, or the message deleted, meanwhile. A phone in use shows it
+// itself. It counts nowhere as showing a notification for the chat, as most show none.
+func (s *Server) pushReaction(members []string, change *store.ReactionChange) {
+	if len(s.cfg.PushRelays) == 0 || len(members) == 0 || change == nil || change.Reaction == nil {
+		return
+	}
+	groupID, messageID, reactionID := change.GroupID, change.MessageID, change.Reaction.ID
+	sent := time.Now()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
+		registrations, err := s.db.PushRegistrationsOf(ctx, members)
+		cancel()
+		if err != nil {
+			slog.Warn("listing devices to tell of a reaction", "error", err)
+			return
+		}
+		fields := map[string]string{"t": "react", "g": groupID, "m": messageID, "r": reactionID}
+		for _, target := range registrations {
+			wait, inUse := s.hub.pushWait(target.UserID, target.DeviceID, s.pushWait())
+			if inUse {
+				continue
+			}
+			s.waiting.hold(groupID, target.UserID, messageID, sent, max(wait, s.pushHold()), func() {
+				if _, inUse := s.hub.pushWait(target.UserID, target.DeviceID, 0); !inUse {
+					s.push(target, pushClear, fields, collapseID(target.Key, reactionID))
+				}
+			})
+		}
+	}()
+}
+
 func (s *Server) pushHold() time.Duration {
 	if s.cfg.PushHold > 0 {
 		return s.cfg.PushHold

@@ -60,6 +60,7 @@ final class EventCodingTests: XCTestCase {
             .security(serverId: "s", userId: "u", message: "Their keys changed."),
             .newDevices(serverId: "s", devices: [NewDevice(id: "d2", name: "iPad", createdAt: 3, secret: nil)]),
             .notify(serverId: "s", title: "Someone", body: "hi", conversationKey: "user:u", groupId: "g", messageId: "m1", inUse: false),
+            .notify(serverId: "s", title: "Someone", body: "Reacted 👍", conversationKey: "user:u", groupId: "g", messageId: "m1", inUse: true, reactionId: "r1"),
             .activity(serverId: "s", elsewhere: true),
             .message(serverId: "s", message: try message("m3"), isNew: true, replaces: "m-pending"),
             .telegram(serverId: "s", link: .starting),
@@ -92,6 +93,11 @@ final class EventCodingTests: XCTestCase {
         {"type":"notify","serverId":"s","title":"Ann","body":"Lunch?","conversationKey":"user:a","groupId":"g","messageId":"m","inUse":true}
         """#.utf8))
         XCTAssertEqual(notify, .notify(serverId: "s", title: "Ann", body: "Lunch?", conversationKey: "user:a", groupId: "g", messageId: "m", inUse: true))
+        // And someone's reaction to the person's message.
+        let reaction = try decoder.decode(CoreEvent.self, from: Data(#"""
+        {"type":"notify","serverId":"s","title":"Ann","body":"Reacted 👍","conversationKey":"user:a","groupId":"g","messageId":"m","inUse":false,"reactionId":"r"}
+        """#.utf8))
+        XCTAssertEqual(reaction, .notify(serverId: "s", title: "Ann", body: "Reacted 👍", conversationKey: "user:a", groupId: "g", messageId: "m", inUse: false, reactionId: "r"))
     }
 
     func testAListKeepsTheRowsItCanRead() throws {

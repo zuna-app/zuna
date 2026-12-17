@@ -311,7 +311,7 @@ final class AppModel {
     @ObservationIgnored var onServersChanged: (() -> Void)?
     /// Called for a new message the person should hear about while the app runs: server, group and message,
     /// and whether the server took this device to be in use when it came, when it pushes it nothing.
-    @ObservationIgnored var onNotify: ((String, String, String, Bool) -> Void)?
+    @ObservationIgnored var onNotify: ((String, String, String, String?, Bool) -> Void)?
     /// Called when a message was deleted, so its notification goes too: server, group and message.
     @ObservationIgnored var onMessageGone: ((String, String, String) -> Void)?
     /// Called when a server's conversations are up to date: caught up with the server, and no refresh on its way.
@@ -782,11 +782,11 @@ final class AppModel {
             toast(message, .security)
         case let .newDevices(serverId, devices):
             servers[serverId]?.newDevices = devices
-        case let .notify(serverId, title, body, conversationKey, groupId, messageId, inUse):
+        case let .notify(serverId, title, body, conversationKey, groupId, messageId, inUse, reactionId):
             if servers[serverId]?.entry.isTelegram == true {
                 onTelegramNotify?(title, body, conversationKey, groupId, messageId)
             } else {
-                onNotify?(serverId, groupId, messageId, inUse)
+                onNotify?(serverId, groupId, messageId, reactionId, inUse)
             }
         case .activity:
             // The core already holds notifications back while the person is on another device.

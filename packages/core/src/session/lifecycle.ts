@@ -516,7 +516,7 @@ export abstract class SessionLifecycle extends SessionServer {
       this.backgroundSync(change.group_id);
       return;
     }
-    this.applyReactionChange(change);
+    this.applyReactionChange(change, true);
     const synced = this.syncedSeq(change.group_id);
     if (change.updated_seq === synced + 1) {
       this.setSyncedSeq(change.group_id, change.updated_seq);

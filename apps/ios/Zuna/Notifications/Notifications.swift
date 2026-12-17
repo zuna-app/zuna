@@ -39,8 +39,9 @@ final class Notifications {
         didSet { if callToken != oldValue { Task { await refresh() } } }
     }
 
-    /// Fetches and decrypts a message as the extension does, with pictures; set by the core controller.
-    @ObservationIgnored var preview: ((String, String, String) async throws -> PushPreview)?
+    /// Fetches and decrypts a message, or a reaction to the person's own, as the extension does, with pictures;
+    /// set by the core controller.
+    @ObservationIgnored var preview: ((String, String, String, String?) async throws -> PushPreview)?
     /// Makes sure a Telegram chat's picture is kept for its notifications, by its chat ID; set by the core controller.
     @ObservationIgnored var keepTelegramPicture: ((String) async -> Void)?
 
@@ -344,26 +345,31 @@ final class Notifications {
     /// server's word (`inUse`), not where the app is now: the two differ for a
     /// moment as the app leaves the screen, when going by the app would show
     /// nothing at all, and while another server's chats are open, when it would
-    /// show the message twice.
+    /// show the message twice. With `reactionId`, it's someone's reaction to the
+    /// person's message, which counts nowhere in the badge.
     @discardableResult
-    func showLive(serverId: String, groupId: String, messageId: String, inUse: Bool) async -> Bool {
+    func showLive(serverId: String, groupId: String, messageId: String, reactionId: String? = nil, inUse: Bool) async -> Bool {
         guard settings.enabled, allowed, let preview else { return false }
         let pushed = pushes(serverId: serverId)
         if pushed, !inUse { return false }
         do {
-            let message = try await preview(serverId, groupId, messageId)
+            let message = try await preview(serverId, groupId, messageId, reactionId)
             guard !message.hidden, !message.muted else { return false }
             let base = UNMutableNotificationContent()
             base.title = "Zuna"
-            base.body = t("notify.newMessage")
+            base.body = t(reactionId == nil ? "notify.newMessage" : "notify.newReaction")
             base.sound = settings.sound ? .default : nil
             base.categoryIdentifier = Self.messageCategory
             base.userInfo["groupId"] = groupId
             base.userInfo["messageId"] = messageId
-            // The server counts this device as showing it, as it would one it pushed (`PushStore.clearRead`).
-            if pushed { base.userInfo["counted"] = true }
-            let content = await MessageNotification.content(for: message, settings: settings, base: base)
-            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: messageId, content: content, trigger: nil))
+            if let reactionId {
+                base.userInfo["reactionId"] = reactionId
+            } else if pushed {
+                // The server counts this device as showing it, as it would one it pushed (`PushStore.clearRead`).
+                base.userInfo["counted"] = true
+            }
+            let content = await MessageNotification.content(for: message, settings: settings, base: base, reaction: reactionId != nil)
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: reactionId ?? messageId, content: content, trigger: nil))
             return true
         } catch {
             logger.warning("A message's notification couldn't be shown: \(String(describing: error), privacy: .public)")

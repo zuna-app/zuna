@@ -390,7 +390,48 @@ describe("notifications from a push", () => {
     expect(await previewPush(extension(bob), bob.serverId, groupId, received(bob, "quiet please").id)).toMatchObject({ muted: false, counts: true });
   });
 
-  it("has the server push sealed IDs through a relay, skipping muted chats", async () => {
+  it("tells someone of a reaction to their own message, as it comes and from a push, and nobody else", async () => {
+    const groupId = await bob.session.createGroup("Reaction club", [alice.userId, carol.userId], false);
+    const key = `group:${groupId}`;
+    await waitFor(() => [alice, carol].every((app) => app.session.getConversations().some((item) => item.groupId === groupId)), "everyone to join");
+    const sent = bob.session.sendMessage(key, { text: "react to **this**" });
+    await waitFor(() => [alice, carol].every((app) => app.texts(key).includes("react to **this**")), "delivery");
+    const reactions = (app: TestApp) => app.events.filter((event): event is Extract<CoreEvent, { type: "notify" }> => event.type === "notify" && !!event.reactionId);
+    const before = reactions(bob).length;
+
+    await alice.session.toggleReaction(groupId, sent.id, "👍");
+    await waitFor(() => reactions(bob).length > before, "bob's notification");
+    const notify = reactions(bob).at(-1)!;
+    expect(notify).toMatchObject({ title: "Reaction club", body: "alice reacted 👍 to your message “react to this”", conversationKey: key, groupId, messageId: sent.id });
+    // A phone woken for it words it the same, and counts nothing.
+    const preview = await previewPush(extension(bob), bob.serverId, groupId, sent.id, false, notify.reactionId);
+    expect(preview).toMatchObject({ title: notify.title, body: notify.body, text: "Reacted 👍 to your message “react to this”", decrypted: true, muted: false, hidden: false, counts: false, sender: { id: alice.userId, name: "alice" } });
+    // Nobody else's: carol's phone, woken for it too, shows nothing, and her app says nothing.
+    expect(await previewPush(extension(carol), carol.serverId, groupId, sent.id, false, notify.reactionId)).toMatchObject({ hidden: true, counts: false });
+    expect(reactions(carol)).toHaveLength(0);
+    expect(await previewPush(extension(bob), bob.serverId, groupId, sent.id, false, "a".repeat(32))).toMatchObject({ hidden: true, counts: false });
+
+    // A muted chat says nothing of reactions, as of messages that don't mention you.
+    await bob.session.updatePreferences({ muted: [key] });
+    expect(await previewPush(extension(bob), bob.serverId, groupId, sent.id, false, notify.reactionId)).toMatchObject({ muted: true, counts: false });
+    const muted = reactions(bob).length;
+    await carol.session.toggleReaction(groupId, sent.id, "🎉");
+    const seen = (emoji: string) => bob.events.some((event) => event.type === "message" && event.message.id === sent.id && event.message.reactions.some((item) => item.key === emoji));
+    await waitFor(() => seen("🎉"), "bob to see carol's reaction");
+    await sleep(300);
+    expect(reactions(bob)).toHaveLength(muted);
+    await bob.session.updatePreferences({ muted: [] });
+
+    // An emote is called by its name, and one taken back is nothing to show.
+    await alice.session.toggleReaction(groupId, sent.id, "👍");
+    await waitFor(async () => (await previewPush(extension(bob), bob.serverId, groupId, sent.id, false, notify.reactionId)).hidden, "the reaction to be taken back");
+    const emotes = reactions(bob).length;
+    await alice.session.toggleReaction(groupId, sent.id, "catJAM", { id: "01F6MQ33FG000FFJ97ZB8MWV52" });
+    await waitFor(() => reactions(bob).length > emotes, "the emote's notification");
+    expect(reactions(bob).at(-1)!.body).toBe("alice reacted :catJAM: to your message “react to this”");
+  });
+
+  it("has the server push sealed IDs through a relay, muted chats' too", async () => {
     const key = new Uint8Array(32).fill(9);
     const registration = "a".repeat(32);
     const dm = `user:${alice.userId}`;
@@ -415,21 +456,20 @@ describe("notifications from a push", () => {
     expect(push).toMatchObject({ handle: "bob-phone", data: { r: registration }, collapse_id: collapseId });
     expect(open(push)).toEqual({ g: sent.groupId, m: sent.id });
 
-    // Muting the DM tells the server, which stops pushing it.
+    // Muting the DM tells the server, for its calls alone: its messages are pushed all the same, and the phone hides them.
     await bob.session.updatePreferences({ muted: [dm] });
-    await sleep(300);
-    const quiet = relay.pushes.length;
-    alice.session.sendMessage(`user:${bob.userId}`, { text: "shh" });
-    await waitFor(() => bob.texts(dm).includes("shh"), "delivery to bob");
-    await sleep(300);
-    expect(relay.pushes.length).toBe(quiet);
+    const muted = relay.pushes.length;
+    const shh = alice.session.sendMessage(`user:${bob.userId}`, { text: "shh" });
+    await waitFor(() => relay.pushes.length > muted, "the muted chat's push");
+    expect(open(relay.pushes.at(-1)!)).toEqual({ g: shh.groupId, m: shh.id });
     await bob.session.updatePreferences({ muted: [] });
 
     // Turned off, nothing more is pushed.
     await bob.session.setPush(null);
+    const quiet = relay.pushes.length;
     alice.session.sendMessage(`user:${bob.userId}`, { text: "anyone?" });
     await waitFor(() => bob.texts(dm).includes("anyone?"), "delivery to bob");
-    await sleep(300);
+    await sleep(2_000);
     expect(relay.pushes.length).toBe(quiet);
   });
 

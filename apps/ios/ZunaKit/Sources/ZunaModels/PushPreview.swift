@@ -41,9 +41,9 @@ public struct PushPreview: Decodable, Sendable, Equatable {
 }
 
 extension CoreRuntime {
-    /// Fetches and decrypts one pushed message, for the notification extension.
-    public func pushPreview(serverId: String, groupId: String, messageId: String, pictures: Bool = false) async throws -> PushPreview {
-        let json = try await previewPush(serverId: serverId, groupId: groupId, messageId: messageId, pictures: pictures)
+    /// Fetches and decrypts one pushed message, or a reaction to the person's own, for the notification extension.
+    public func pushPreview(serverId: String, groupId: String, messageId: String, reactionId: String? = nil, pictures: Bool = false) async throws -> PushPreview {
+        let json = try await previewPush(serverId: serverId, groupId: groupId, messageId: messageId, pictures: pictures, reactionId: reactionId)
         return try JSONDecoder().decode(PushPreview.self, from: Data(json.utf8))
     }
 

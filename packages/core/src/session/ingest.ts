@@ -5,7 +5,7 @@ import { ApiError, decode, type ApiChannel, type ApiMessage, type ApiPinChange, 
 import { checkEnvelope, namesItsSender, randomId, readSigned, type CheckedEnvelope, type Signer } from "../crypto";
 import { equalBytes, toBase64 } from "../encoding";
 import { mediaIn } from "../media";
-import { notificationDelay, notificationText, previewText } from "../notify";
+import { notificationDelay, notificationText, previewText, reactionText } from "../notify";
 import { SEARCH_INDEX_VERSION, indexTokens } from "../search";
 import { couldBeSent, sealedRows } from "../sendable";
 import { MAX_EXPIRES_IN, parseMessageBody, parseReaction } from "../validate";
@@ -164,8 +164,9 @@ export abstract class SessionIngest extends SessionRoles {
    * One reaction added to a message, or taken back, as the server sends them: on its own, never
    * with the message and all its others. Only a change from after what's held changes anything,
    * so a copy that comes late, as the answer to this device's own request may, undoes nothing.
+   * One that came `live` from the server, added to this person's message, may notify them.
    */
-  protected applyReactionChange(change: ApiReactionChange): void {
+  protected applyReactionChange(change: ApiReactionChange, live = false): void {
     if (!validReactionChange(change)) return;
     const row = this.messageRow(change.group_id, change.message_id);
     if (!row) return;
@@ -187,6 +188,7 @@ export abstract class SessionIngest extends SessionRoles {
     }
     let seen = stored.seen ?? [];
     let pending = waiting;
+    let added: SeenReaction[] = [];
     if (change.removed) {
       seen = seen.filter((item) => item.id !== change.removed);
       pending = waiting.filter((item) => item.id !== change.removed);
@@ -194,9 +196,11 @@ export abstract class SessionIngest extends SessionRoles {
       const read = this.readReactions(change.group_id, change.message_id, [change.reaction!], row.seq);
       seen = [...seen, ...read.seen];
       pending = [...waiting, ...read.waiting];
+      added = read.seen;
       this.afterReadingReactions(change.group_id, change.message_id, read);
     }
     this.storeReactions(row, stored, seen, pending, change.updated_seq);
+    if (live) for (const reaction of added) this.maybeNotifyReaction(change.group_id, change.message_id, reaction);
   }
 
   /** Keeps what a message's reactions now are, and shows it. */
@@ -982,6 +986,54 @@ export abstract class SessionIngest extends SessionRoles {
       if (event) this.emit(event);
     }, delay);
     this.waitingNotifications.add(timer);
+  }
+
+  /**
+   * Someone's reaction to this person's message, as it comes, notified about as a message is (maybeNotify):
+   * held while they're on another device, and not shown if it was taken back, or the chat muted, meanwhile.
+   */
+  protected maybeNotifyReaction(groupId: string, messageId: string, reaction: SeenReaction): void {
+    const inUse = this.seenInUse;
+    if (!this.reactionNotification(groupId, messageId, reaction, inUse)) return;
+    const delay = notificationDelay({
+      here: this.active || inUse,
+      leftHereAt: this.leftHereAt,
+      elsewhereNow: this.activeElsewhere,
+      usedElsewhereAt: this.usedElsewhereAt,
+    });
+    const show = () => {
+      const event = this.reactionNotification(groupId, messageId, reaction, inUse);
+      if (event) this.emit(event);
+    };
+    if (delay === 0) {
+      show();
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.waitingNotifications.delete(timer);
+      show();
+    }, delay);
+    this.waitingNotifications.add(timer);
+  }
+
+  /**
+   * The notification for someone else's reaction to this person's message, as it stands, or null if it
+   * shouldn't notify: taken back, from someone blocked, or in a chat muted or notifying only about mentions.
+   */
+  protected reactionNotification(groupId: string, messageId: string, reaction: SeenReaction, inUse: boolean): Extract<CoreEvent, { type: "notify" }> | null {
+    const group = this.groups.get(groupId);
+    const row = this.messageRow(groupId, messageId);
+    const self = this.account.userId;
+    if (!group || !row || row.deleted_at !== null || row.sender_user !== self || reaction.user === self || this.isBlocked(reaction.user)) return null;
+    const key = this.conversationKey(group);
+    if (onlyMentionsNotify(this.prefs, key)) return null;
+    const stored = this.storedBody(row);
+    if (!stored?.seen?.some((item) => item.id === reaction.id)) return null;
+    const reactor = this.users.get(reaction.user);
+    const name = reactor?.profile.displayName || reactor?.username || t("notify.someone");
+    const groupName = group.kind === "channel" ? `#${this.channels.get(group.id)?.details?.name ?? "channel"}` : group.meta.name;
+    const { title, body } = reactionText(group.kind, groupName, name, reaction, this.toMessageView(row, stored));
+    return { type: "notify", serverId: this.serverId, title, body, conversationKey: key, groupId, messageId, inUse, reactionId: reaction.id };
   }
 
   /** The notification for a new message from someone else, or null if it shouldn't notify. */

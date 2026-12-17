@@ -248,14 +248,14 @@ final class CoreController {
             notifications.callToken = token
             self?.giveTelegramVoipToken()
         }
-        notifications.preview = { serverId, groupId, messageId in
-            try await runtime.pushPreview(serverId: serverId, groupId: groupId, messageId: messageId, pictures: true)
+        notifications.preview = { serverId, groupId, messageId, reactionId in
+            try await runtime.pushPreview(serverId: serverId, groupId: groupId, messageId: messageId, reactionId: reactionId, pictures: true)
         }
         model.onServersChanged = { Task { await notifications.refresh() } }
         model.onNetworkChanged = { runtime.networkChanged() }
         model.onActiveServerChanged = { [weak self] in self?.reportActivity() }
-        model.onNotify = { serverId, groupId, messageId, inUse in
-            Task { await notifications.showLive(serverId: serverId, groupId: groupId, messageId: messageId, inUse: inUse) }
+        model.onNotify = { serverId, groupId, messageId, reactionId, inUse in
+            Task { await notifications.showLive(serverId: serverId, groupId: groupId, messageId: messageId, reactionId: reactionId, inUse: inUse) }
         }
         model.onTelegramNotify = { title, body, conversationKey, groupId, messageId in
             Task { await notifications.showTelegram(title: title, body: body, conversationKey: conversationKey, groupId: groupId, messageId: messageId) }

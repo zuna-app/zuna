@@ -389,13 +389,17 @@ export function coreEvents(
     if (isOpenAndVisible) return;
     const { settings } = state;
     if (!settings.notifications) return;
-    if (!notified.has(event.serverId)) notified.set(event.serverId, new Map());
-    notified.get(event.serverId)!.set(event.conversationKey, Date.now());
+    // Someone's reaction to the person's message leaves nothing unread, so it isn't one to take back once its
+    // chat is read: it would go at once.
+    if (!event.reactionId) {
+      if (!notified.has(event.serverId)) notified.set(event.serverId, new Map());
+      notified.get(event.serverId)!.set(event.conversationKey, Date.now());
+    }
     if (settings.notificationSound) playNotificationSound();
     const preview = settings.notificationPreview;
     platform.notify({
       title: preview === "none" ? "Zuna" : event.title,
-      body: preview === "full" ? event.body : t("notify.newMessage"),
+      body: preview === "full" ? event.body : t(event.reactionId ? "notify.newReaction" : "notify.newMessage"),
       route: { serverId: event.serverId, key: event.conversationKey },
       messageId: event.messageId,
     });

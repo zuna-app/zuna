@@ -178,9 +178,31 @@ func TestPushesWakeOtherMembersWithSealedIDsOnly(t *testing.T) {
 	}
 	relay.none(t)
 
-	// Reactions don't.
+	// A reaction wakes every phone that sees the message, its reactor's too, as nothing says whose it
+	// is or whose the message, in an alert only the phone of the message's author shows anything for.
 	reaction := store.NewID()
 	h.sealedMust("POST", "/api/sealed/groups/"+group.ID+"/messages/"+id+"/reactions", owner.sealedAs(group.ID, 1, nil), map[string]any{"id": reaction, "data": []byte("r"), "item_key": itemKeyFor(reaction)}, nil)
+	reacted := map[string]relayPush{}
+	for range 2 {
+		push := relay.next(t)
+		reacted[push.Handle] = push
+	}
+	if _, ok := reacted["bob-phone"]; !ok || len(reacted) != 2 || reacted[owner.device].Handle != owner.device {
+		t.Fatalf("a reaction pushed %v", reacted)
+	}
+	mac = hmac.New(sha256.New, key)
+	mac.Write([]byte("zuna/push-collapse/v1|" + reaction))
+	for _, push := range reacted {
+		if push.Type != "clear" || push.CollapseID != hex.EncodeToString(mac.Sum(nil)[:16]) {
+			t.Fatalf("a reaction's push: %+v", push)
+		}
+		if fields := openPush(t, key, push); fields["t"] != "react" || fields["g"] != group.ID || fields["m"] != id || fields["r"] != reaction || len(fields) != 4 {
+			t.Fatalf("a reaction's push says %v", fields)
+		}
+	}
+	relay.none(t)
+	// Taking it back doesn't.
+	h.sealedMust("DELETE", "/api/sealed/groups/"+group.ID+"/messages/"+id+"/reactions/"+reaction, owner.sealedAs(group.ID, 1, itemSecretFor(reaction)), nil, nil)
 	relay.none(t)
 
 	// A muted chat's messages are pushed all the same: the phone hides them, and shows what mentions its person.

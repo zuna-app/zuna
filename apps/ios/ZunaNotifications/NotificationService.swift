@@ -56,6 +56,14 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             }
             return
         }
+        // Someone's reaction, which every phone that sees the message is woken for: only its author's shows it.
+        if let push = opened, push.kind == .react, let messageId = push.messageId, let reactionId = push.reactionId {
+            nonisolated(unsafe) let content = mutable
+            Task {
+                finish(await reacted(content, for: push, messageId: messageId, reactionId: reactionId, settings: settings))
+            }
+            return
+        }
         // A message edited: the notification shown for it takes the new words, under the same identifier,
         // as the push has the collapse ID of the message's own.
         if let push = opened, push.kind == .edit, let messageId = push.messageId {
@@ -233,7 +241,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             let content = notification.request.content
             let info = content.userInfo
             let opened = PushStore.open(info)
-            guard content.categoryIdentifier == PushStore.messageCategory else { return false }
+            guard content.categoryIdentifier == PushStore.messageCategory, info["reactionId"] == nil else { return false }
             return (info["messageId"] as? String ?? opened?.messageId) == messageId
                 && (info["groupId"] as? String ?? opened?.groupId) == push.groupId
                 && (info["serverId"] as? String ?? opened?.serverId) == push.serverId
@@ -258,6 +266,33 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         // One the app showed itself has an identifier of its own, which this one doesn't take the place of.
         if shown.request.identifier != identifier { center.removeDeliveredNotifications(withIdentifiers: [shown.request.identifier]) }
         return await MessageNotification.content(for: preview, settings: settings, base: content)
+    }
+
+    /// Someone's reaction to the person's own message, worded as the app words it, with a message's sound and
+    /// counted nowhere in the badge. Nothing shows for anyone else's message, a reaction taken back since, one
+    /// in a chat muted or notifying only about mentions, or one that can't be checked.
+    private func reacted(_ content: UNMutableNotificationContent, for push: PushStore.Message, messageId: String, reactionId: String, settings: NotificationSettings) async -> UNNotificationContent {
+        guard let runtime = Self.makeRuntime() else { return UNNotificationContent() }
+        do {
+            let preview = try await runtime.pushPreview(serverId: push.serverId, groupId: push.groupId, messageId: messageId, reactionId: reactionId, pictures: settings.preview != .none)
+            guard preview.decrypted, !preview.hidden, !preview.muted, PushStore.readBadge()?.wasRead(chat: push.chat, at: preview.sentAt) != true else {
+                return UNNotificationContent()
+            }
+            content.title = "Zuna"
+            content.body = t("notify.newReaction")
+            content.categoryIdentifier = PushStore.messageCategory
+            content.sound = settings.sound ? .default : nil
+            content.badge = nil
+            content.userInfo["serverId"] = push.serverId
+            content.userInfo["groupId"] = push.groupId
+            // A reply to it answers in the chat, and the message deleted takes it away.
+            content.userInfo["messageId"] = messageId
+            content.userInfo["reactionId"] = reactionId
+            return await MessageNotification.content(for: preview, settings: settings, base: content, reaction: true)
+        } catch {
+            logger.error("A reaction's push couldn't be previewed: \(String(describing: error), privacy: .public)")
+            return UNNotificationContent()
+        }
     }
 
     /// A call ringing, worded as the app would, with a ringtone unless the conversation is muted.
