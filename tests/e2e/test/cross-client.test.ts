@@ -434,7 +434,10 @@ describe("an iOS client with a desktop client", () => {
   it("takes the server's time for what it signs when its clock is an hour off", async () => {
     // The server refuses the stale proof with its own time, which the core reads from a copy
     // of the response before trying again.
-    await alice.session.updateServerSettings({ allow_member_invites: true });
+    // Making invites is Member's to be given, as the phone is a member.
+    const member = alice.session.getRoles().find((role) => role.id === "member")!;
+    await alice.session.updateRole("member", { permissions: [...member.permissions, "invites.create"] });
+    await waitFor(async () => (await phone.session.getSelf()).may.includes("invites.create"), "the phone to hear members may invite");
     await phone.evaluate("__zunaTest.setClockOffset(-3600000)");
     try {
       expect(await phone.session.createInvite(0, 0)).toBeTruthy();
@@ -442,7 +445,7 @@ describe("an iOS client with a desktop client", () => {
       expect(Math.abs(offset - 3600_000)).toBeLessThan(60_000);
     } finally {
       await phone.evaluate("__zunaTest.setClockOffset(0); __zunaTest.client().sessions.values().next().value.api.clockOffset = 0");
-      await alice.session.updateServerSettings({ allow_member_invites: false });
+      await alice.session.updateRole("member", { permissions: member.permissions });
     }
   });
 
