@@ -91,6 +91,8 @@ describe("a group that notifies only about mentions", () => {
     const extension = { db: bob.db, deviceKey: bob.deviceKey };
     const preview = async (text: string) => (await previewPush(extension, bob.serverId, groupId, received(bob, text).id)).muted;
     expect(await preview("just chatting")).toBe(true);
+    // It shows nothing, but counts, as its unread messages do in the app.
+    expect(await previewPush(extension, bob.serverId, groupId, received(bob, "just chatting").id)).toMatchObject({ muted: true, counts: true });
     expect(await preview("hey @bob")).toBe(false);
     expect(await preview("I am")).toBe(false);
 

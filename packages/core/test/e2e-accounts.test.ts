@@ -382,10 +382,12 @@ describe("notifications from a push", () => {
     await waitFor(() => bob.texts(key).includes("hey @bob"), "delivery to bob");
 
     const quiet = await previewPush(extension(bob), bob.serverId, groupId, received(bob, "quiet please").id);
-    expect(quiet).toMatchObject({ title: "Push club", body: "alice: quiet please", conversationKey: key, muted: true });
+    expect(quiet).toMatchObject({ title: "Push club", body: "alice: quiet please", conversationKey: key, muted: true, counts: false });
     const mention = await previewPush(extension(bob), bob.serverId, groupId, received(bob, "hey @bob").id);
-    expect(mention).toMatchObject({ body: "alice: hey @bob", muted: false });
+    // It shows, but a muted chat's messages don't count, as in the app.
+    expect(mention).toMatchObject({ body: "alice: hey @bob", muted: false, counts: false });
     await bob.session.updatePreferences({ muted: [] });
+    expect(await previewPush(extension(bob), bob.serverId, groupId, received(bob, "quiet please").id)).toMatchObject({ muted: false, counts: true });
   });
 
   it("has the server push sealed IDs through a relay, skipping muted chats", async () => {
@@ -589,10 +591,11 @@ describe("notifications from a push", () => {
     bob.session.sendMessage(`user:${alice.userId}`, { text: "my own words" });
     await waitFor(() => alice.texts(`user:${bob.userId}`).includes("my own words"), "delivery to alice");
     const own = received(bob, "my own words");
-    expect((await previewPush(extension(bob), bob.serverId, own.groupId, own.id)).hidden).toBe(true);
+    expect(await previewPush(extension(bob), bob.serverId, own.groupId, own.id)).toMatchObject({ hidden: true, counts: false });
 
+    // One that can't be read counts, as it may well be unread.
     const missing = await previewPush(extension(bob), bob.serverId, own.groupId, "no-such-message");
-    expect(missing).toMatchObject({ title: "alice", body: "New message", decrypted: false, conversationKey: `user:${alice.userId}` });
+    expect(missing).toMatchObject({ title: "alice", body: "New message", decrypted: false, conversationKey: `user:${alice.userId}`, counts: true });
   });
 
   it("asks for the message again when the server couldn't be reached", async () => {

@@ -36,6 +36,11 @@ export interface PushPreview {
   muted: boolean;
   /** Nothing to show: your own message, one deleted since, one from someone you blocked, or one no chat shows. */
   hidden: boolean;
+  /**
+   * It's one of the unread messages the app counts, which a phone's badge goes by, whether it shows or not:
+   * none in a muted chat, a mention there included, and in a channel only what mentions you or replies to you.
+   */
+  counts: boolean;
   /** For a notification laid out as a conversation: who wrote it, with their picture when asked for. */
   sender?: { id: string; name: string; picture?: string };
   /** The group it's in, with the group's picture when asked for. */
@@ -232,19 +237,26 @@ export async function previewPush(
     return `#${name ?? t("notify.unnamedChannel")}`;
   };
   const groupName = group?.kind === "channel" ? channelName() : group?.meta.name || t("notify.group");
+  const prefsRow = db.get<{ v: Uint8Array }>("SELECT v FROM kv WHERE k = ?", ["prefs"]);
+  const prefs = prefsRow ? read<Partial<Preferences>>("kv", "prefs", prefsRow.v) : {};
+  // Until it's read, a message counts unless its chat is muted, and a channel's only once it's known to mention you.
+  const counted = !group || (group.kind !== "channel" && !isMuted(prefs, conversationKey!));
   let sentAt: number | undefined;
-  const preview = (fields: Partial<PushPreview>): PushPreview => ({
-    serverId,
-    conversationKey,
-    // Without the message, at least the chat; without the chat, the server.
-    title: group ? (group.kind === "dm" ? nameOf(user(group.peerId)) : groupName) : server.name,
-    body: t("notify.newMessage"),
-    decrypted: false,
-    muted: false,
-    hidden: false,
-    sentAt,
-    ...fields,
-  });
+  const preview = (fields: Partial<PushPreview>): PushPreview => {
+    const shown = {
+      serverId,
+      conversationKey,
+      // Without the message, at least the chat; without the chat, the server.
+      title: group ? (group.kind === "dm" ? nameOf(user(group.peerId)) : groupName) : server.name,
+      body: t("notify.newMessage"),
+      decrypted: false,
+      muted: false,
+      hidden: false,
+      sentAt,
+      ...fields,
+    };
+    return { ...shown, counts: fields.counts ?? (!shown.hidden && counted) };
+  };
 
   const deadline = Date.now() + pushTiming.budget;
   const api = new Api(account.serverUrl);
@@ -371,8 +383,6 @@ export async function previewPush(
     if (then && !then.admins.includes(senderUser) && !then.may.includes("send")) return preview({ hidden: true });
   }
 
-  const prefsRow = db.get<{ v: Uint8Array }>("SELECT v FROM kv WHERE k = ?", ["prefs"]);
-  const prefs = prefsRow ? read<Partial<Preferences>>("kv", "prefs", prefsRow.v) : {};
   if (prefs.blocked?.includes(senderUser)) return preview({ hidden: true });
   // A reply counts if this device holds the message replied to, as for the session's "@".
   const repliedTo = body.replyTo ? db.get<{ sender_user: string }>("SELECT sender_user FROM messages WHERE group_id = ? AND id = ?", [groupId, body.replyTo]) : undefined;
@@ -383,6 +393,8 @@ export async function previewPush(
     decrypted: true,
     // Everything said in a channel isn't for everyone in it: only what's said to them.
     muted: !mentioned && (group.kind === "channel" || onlyMentionsNotify(prefs, conversationKey!)),
+    // A mention in a muted chat shows, but isn't counted, as the app doesn't count a muted chat's messages.
+    counts: !isMuted(prefs, conversationKey!) && (group.kind !== "channel" || mentioned),
     sender: { id: senderUser, name: nameOf(sender), picture: await picture(sender.profile.avatar) },
     group: group.kind === "dm" ? undefined : { name: groupName, picture: group.kind === "group" ? await picture(group.meta.avatar) : undefined },
     text: previewText(content),

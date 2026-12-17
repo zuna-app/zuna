@@ -143,8 +143,9 @@ describe("text channels", () => {
     // A phone words them the same way, from what's on it alone.
     const extension = { db: alice.db, deviceKey: alice.deviceKey };
     const preview = (text: string) => previewPush(extension, alice.serverId, id, received(alice, text)!.id);
-    expect(await preview("@alice look")).toMatchObject({ title: "#general", body: "bob: @alice look", muted: false, group: { name: "#general" } });
-    expect(await preview("nothing for alice")).toMatchObject({ title: "#general", muted: true });
+    expect(await preview("@alice look")).toMatchObject({ title: "#general", body: "bob: @alice look", muted: false, counts: true, group: { name: "#general" } });
+    // In a channel, only what's said to you counts, as in the app.
+    expect(await preview("nothing for alice")).toMatchObject({ title: "#general", muted: true, counts: false });
   });
 
   it("keep where someone's read to between their own devices only", async () => {
