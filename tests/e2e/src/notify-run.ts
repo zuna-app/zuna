@@ -84,7 +84,8 @@ const relayServer = createServer((request, response) => {
     }
     if (request.url === "/v1/push") {
       pushes.push({ handle: json.handle, type: json.type, at: Date.now(), data: json.data });
-      if (phoneHandles.has(json.handle)) {
+      // One that takes notifications back shows nothing, by the extension, which `simctl push` skips.
+      if (phoneHandles.has(json.handle) && json.type !== "clear") {
         const file = join(shots, `push-${Date.now()}-${pushes.length}.json`);
         const aps =
           json.type === "background"
@@ -178,6 +179,8 @@ try {
   await page.getByText("Save your recovery key").waitFor({ timeout: 30_000 });
   await page.getByText("I've stored it somewhere safe").click();
   await page.getByRole("button", { name: "Continue" }).click();
+  // The wizard asks about a password of the device's own.
+  await page.getByRole("button", { name: "Not now" }).click({ timeout: 45_000 });
   await page.locator(".server-title").waitFor({ timeout: 20_000 });
   await waitFor(() => alice.session.getUsers().some((user) => user.username === "bob"), "alice to see bob");
   const bobId = alice.session.getUsers().find((user) => user.username === "bob")!.id;
@@ -355,10 +358,10 @@ try {
   judge("nor is the other phone pushed", pushedAt("ipad", g.id), g.sent, "never");
 
   // --- H: what the server no longer counts the phone as showing ---
-  // A silent push says a chat was read elsewhere, and iOS hands those over when it likes, so the app also asks
-  // the server which chats it still counts it as showing, and clears the rest. The simulator gets no silent
-  // push, and a read elsewhere reaches an app that's running over its socket, so here the server is made to
-  // stop counting by turning its pushes off, and the app is asked to look, as a silent push has it do.
+  // A push says a chat was read elsewhere, and one may come late or not at all, so the app also asks the server
+  // which chats it still counts it as showing, and clears the rest. `simctl push` skips the extension that
+  // clears, and a read elsewhere reaches an app that's running over its socket, so here the server is made to
+  // stop counting by turning its pushes off, and the app is asked to look, as the next message's extension does.
   log("what the server no longer counts");
   const h = send(chats.Left!, "Still on your screen?");
   await waitFor(async () => (await onPhone(h.id)) !== undefined, "the phone to show it", 15_000).catch(() => undefined);
