@@ -96,7 +96,7 @@ describe("muting a chat for a while", () => {
   it("keeps it quiet until the time is up, on every device and for pushes", async () => {
     const key = `user:${alice.userId}`;
     const key32 = new Uint8Array(32).fill(4);
-    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key: key32, registration: "b".repeat(32), sendMuted: true });
+    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key: key32, registration: "b".repeat(32) });
     const until = Date.now() + 1500;
     await bob.session.mute(key, until);
     const chat = () => bob.session.getConversations().find((item) => item.key === key)!;
@@ -108,12 +108,11 @@ describe("muting a chat for a while", () => {
     await waitFor(() => laptop.session.getConversations().find((item) => item.key === key)?.muted === true, "the laptop to see the mute");
 
     const before = notified(bob).length;
-    const pushes = relay.pushes.length;
+    const pushed = relay.pushes.length;
     alice.session.sendMessage(`user:${bob.userId}`, { text: "quiet for now" });
     await waitFor(() => !!latest(bob, "quiet for now"), "bob to get it");
     await sleep(300);
     expect(notified(bob).length).toBe(before);
-    expect(relay.pushes.length).toBe(pushes);
 
     // Once it's over, the app hears the chat isn't muted any more, without anyone touching it.
     const updates = () => bob.events.filter((event) => event.type === "conversations").length;
@@ -123,7 +122,8 @@ describe("muting a chat for a while", () => {
     expect(chat()).toMatchObject({ muted: false, mutedUntil: null });
     alice.session.sendMessage(`user:${bob.userId}`, { text: "can you hear me now" });
     await waitFor(() => notified(bob).some((event) => event.body === "can you hear me now"), "a notification again");
-    await waitFor(() => relay.pushes.length > pushes, "a push again");
+    // The phone is pushed both, and hid the first itself: only a muted chat's calls are kept from ringing it.
+    await waitFor(() => relay.pushes.length >= pushed + 2, "both pushes");
 
     // Muting for good replaces a time, and unmuting clears both.
     await bob.session.mute(key, Date.now() + 60_000);
@@ -138,7 +138,7 @@ describe("muting a chat for a while", () => {
     await bob.session.mute(key, Date.now() + 60_000.5);
     expect(Number.isInteger(bob.session.getPreferences().mutedUntil?.[key])).toBe(true);
     await bob.session.updatePreferences({ mutedUntil: { [key]: Date.now() + 60_000.5 } });
-    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key: key32, registration: "b".repeat(32), sendMuted: true });
+    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key: key32, registration: "b".repeat(32) });
     await bob.session.unmute(key);
     await bob.session.setPush(null);
     laptop.client.stop();

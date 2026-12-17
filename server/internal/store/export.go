@@ -120,15 +120,14 @@ type ExportSealed struct {
 }
 
 type ExportPush struct {
-	Relay          string            `json:"relay"`
-	HandleSize     int64             `json:"handle_size"`
-	CallHandleSize int64             `json:"call_handle_size"`
-	Key            []byte            `json:"key"`
-	Registration   string            `json:"registration"`
-	Muted          map[string]int64  `json:"muted"`
-	Filters        bool              `json:"filters"`
-	Notified       []string          `json:"notified"`
-	UpdatedAt      int64             `json:"updated_at"`
+	Relay          string           `json:"relay"`
+	HandleSize     int64            `json:"handle_size"`
+	CallHandleSize int64            `json:"call_handle_size"`
+	Key            []byte           `json:"key"`
+	Registration   string           `json:"registration"`
+	Muted          map[string]int64 `json:"muted"`
+	Notified       []string         `json:"notified"`
+	UpdatedAt      int64            `json:"updated_at"`
 }
 
 type ExportConversation struct {
@@ -440,15 +439,14 @@ func (r exportReader) devices(out *Export) error {
 	}); err != nil {
 		return err
 	}
-	return r.each(`SELECT device_id, relay, LENGTH(handle), LENGTH(call_handle), push_key, registration, muted, filters, notified, updated_at
+	return r.each(`SELECT device_id, relay, LENGTH(handle), LENGTH(call_handle), push_key, registration, muted, notified, updated_at
 		FROM push_registrations WHERE user_id = ?`, []any{r.user}, func(rows *sql.Rows) error {
 		var id, muted, notified string
-		var filters int64
 		var p ExportPush
-		if err := rows.Scan(&id, &p.Relay, &p.HandleSize, &p.CallHandleSize, &p.Key, &p.Registration, &muted, &filters, &notified, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&id, &p.Relay, &p.HandleSize, &p.CallHandleSize, &p.Key, &p.Registration, &muted, &notified, &p.UpdatedAt); err != nil {
 			return err
 		}
-		p.Muted, p.Filters, p.Notified = decodeMuted(muted), filters != 0, splitList(notified)
+		p.Muted, p.Notified = decodeMuted(muted), splitList(notified)
 		if d, ok := index[id]; ok {
 			d.Push = &p
 		}

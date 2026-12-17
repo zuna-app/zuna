@@ -69,7 +69,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             // stops working: a server's shows nothing. One of a shape it doesn't know, which may be Telegram's,
             // shows quietly and doesn't count. With no registrations to read, as before the phone is first
             // unlocked, it can't tell.
-            if PushStore.canFilter, request.content.userInfo["zuna"] != nil {
+            if request.content.userInfo["zuna"] != nil {
                 finish(UNNotificationContent())
                 return
             }
@@ -140,13 +140,12 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             content.badge = nil
             // Which sets the badge itself.
             if push.kind == .read || push.kind == .deleted { await TelegramPush.clear(push) }
-            guard PushStore.canFilter else { return content }
             return UNNotificationContent()
         }
         // A Telegram message's ID is its place in its chat, which a read says how far it went by.
         let chat = BadgeLedger.key(serverId: TelegramPush.serverId, groupId: push.groupId ?? "")
         let id = push.messageIds.first
-        if PushStore.readBadge()?.wasRead(chat: chat, at: id.flatMap { Int($0) }) == true, PushStore.canFilter {
+        if PushStore.readBadge()?.wasRead(chat: chat, at: id.flatMap { Int($0) }) == true {
             return UNNotificationContent()
         }
         let worded = push.content(base: content, settings: settings)
@@ -197,14 +196,13 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             // Kept in the log, as it's what someone asks about later: a notification that only said a message came.
             if !preview.decrypted, !preview.hidden { logger.notice("A pushed message couldn't be read with what this device holds") }
             // Read on another device already, as when the read's push was handled before this one.
-            if PushStore.readBadge()?.wasRead(chat: push.chat, at: preview.sentAt) == true, PushStore.canFilter {
+            if PushStore.readBadge()?.wasRead(chat: push.chat, at: preview.sentAt) == true {
                 return UNNotificationContent()
             }
             // What the app counts unread, whether it shows or not: a mentions-only group's message that
             // doesn't mention you counts, and a mention in a muted chat doesn't.
             if preview.counts { Self.count(content, chat: push.chat, id: messageId, at: preview.sentAt) }
             if preview.hidden || preview.muted {
-                guard PushStore.canFilter else { return content }
                 if preview.counts { await PushStore.showBadge() }
                 return UNNotificationContent()
             }
@@ -223,10 +221,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         guard let runtime = Self.makeRuntime() else { return content }
         do {
             let call = try await runtime.callPreview(serverId: push.serverId, groupId: push.groupId, callerId: callerId)
-            if call.hidden {
-                guard PushStore.canFilter else { return content }
-                return UNNotificationContent()
-            }
+            if call.hidden { return UNNotificationContent() }
             if settings.preview != .none {
                 content.title = call.title
                 content.body = call.body

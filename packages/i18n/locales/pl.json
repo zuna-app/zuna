@@ -1049,6 +1049,12 @@
     "many": "{count} bajtów",
     "other": "{count} bajtów"
   },
+  "export.callsDontRingForMutedChats": {
+    "one": "Połączenia z {count} wyciszonego czatu nie dzwonią na nim.",
+    "few": "Połączenia z {count} wyciszonych czatów nie dzwonią na nim.",
+    "many": "Połączenia z {count} wyciszonych czatów nie dzwonią na nim.",
+    "other": "Połączenia z {count} wyciszonych czatów nie dzwonią na nim."
+  },
   "export.changesAboutYou": {
     "one": "{count} zmiana dotycząca Twojego konta.",
     "few": "{count} zmiany dotyczące Twojego konta.",
@@ -1189,12 +1195,6 @@
   },
   "export.never": "Nigdy",
   "export.noMessagesKept": "Brak zapisanych wiadomości.",
-  "export.noNotificationsForMutedChats": {
-    "one": "Brak powiadomień z {count} wyciszonego czatu.",
-    "few": "Brak powiadomień z {count} wyciszonych czatów.",
-    "many": "Brak powiadomień z {count} wyciszonych czatów.",
-    "other": "Brak powiadomień z {count} wyciszonych czatów."
-  },
   "export.none": "Brak",
   "export.noneKept": "Nic nie zapisano",
   "export.notKept": "Nieprzechowywane",

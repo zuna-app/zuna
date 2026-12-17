@@ -21,13 +21,11 @@ type PushRegistration struct {
 	Key []byte
 	// Registration is the app's own ID for it, which tells the app which server a push is from.
 	Registration string
-	// Muted lists groups not to push for, while the app can't filter
-	// notifications itself, with when each one's mute ends (ms), or 0 for
-	// until it's unmuted.
+	// Muted lists groups whose calls don't ring the phone, with when each one's
+	// mute ends (ms), or 0 for until it's unmuted. A call goes through PushKit,
+	// which the phone can't keep from ringing. Its messages are pushed all the
+	// same, as the phone hides what it shouldn't show itself.
 	Muted map[string]int64
-	// Filters is set when the app hides what it shouldn't show itself, so
-	// it's pushed for everything, channels too.
-	Filters bool
 }
 
 // encodeMuted stores mutes as "group" or "group:until", comma-separated.
@@ -55,37 +53,6 @@ func decodeMuted(value string) map[string]int64 {
 	return muted
 }
 
-// isMutedString checks whether an encoded muted string ("group" or "group:until", comma-separated)
-// covers groupID at now without allocating a slice or map.
-func isMutedString(encoded, groupID string, now int64) bool {
-	if encoded == "" || groupID == "" {
-		return false
-	}
-	// Fast substring check before scanning entries.
-	if !strings.Contains(encoded, groupID) {
-		return false
-	}
-	for encoded != "" {
-		var entry string
-		if i := strings.IndexByte(encoded, ','); i >= 0 {
-			entry = encoded[:i]
-			encoded = encoded[i+1:]
-		} else {
-			entry = encoded
-			encoded = ""
-		}
-		id, untilStr, _ := strings.Cut(entry, ":")
-		if id == groupID {
-			if untilStr == "" {
-				return true
-			}
-			until, _ := strconv.ParseInt(untilStr, 10, 64)
-			return until == 0 || until > now
-		}
-	}
-	return false
-}
-
 // Mutes reports whether a registration's mutes cover the group now.
 func (p PushRegistration) Mutes(groupID string, now int64) bool {
 	until, ok := p.Muted[groupID]
@@ -95,11 +62,11 @@ func (p PushRegistration) Mutes(groupID string, now int64) bool {
 // SetPushRegistration stores a device's registration, replacing any earlier one.
 func (d *DB) SetPushRegistration(ctx context.Context, p PushRegistration) error {
 	_, err := d.sql.ExecContext(ctx,
-		`INSERT INTO push_registrations(device_id, user_id, relay, handle, call_handle, push_key, registration, muted, filters, updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,?)
+		`INSERT INTO push_registrations(device_id, user_id, relay, handle, call_handle, push_key, registration, muted, updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT(device_id) DO UPDATE SET relay = excluded.relay, handle = excluded.handle, call_handle = excluded.call_handle, push_key = excluded.push_key,
-		   registration = excluded.registration, muted = excluded.muted, filters = excluded.filters, updated_at = excluded.updated_at`,
-		p.DeviceID, p.UserID, p.Relay, p.Handle, p.CallHandle, p.Key, p.Registration, encodeMuted(p.Muted), p.Filters, Now())
+		   registration = excluded.registration, muted = excluded.muted, updated_at = excluded.updated_at`,
+		p.DeviceID, p.UserID, p.Relay, p.Handle, p.CallHandle, p.Key, p.Registration, encodeMuted(p.Muted), Now())
 	return err
 }
 
@@ -135,36 +102,29 @@ func (d *DB) PushNotified(ctx context.Context) (map[string][]string, error) {
 	return notified, rows.Err()
 }
 
-// PushTargets lists the registered devices to wake for a new message in a
-// group: the members' devices that are signed in and haven't muted it, the sender's
-// own among them, as nothing says who that is. Its read at once spares them (pushHold).
-// With onlyFiltering, only those whose app hides what it shouldn't show.
-func (d *DB) PushTargets(ctx context.Context, groupID string, onlyFiltering bool) ([]PushRegistration, error) {
-	query := `SELECT p.device_id, p.user_id, p.relay, p.handle, p.push_key, p.registration, p.muted, p.filters
+// PushTargets lists the registered devices to wake for a new message in a group: the
+// members' devices that are signed in, the sender's own among them, as nothing says who
+// that is. Its read at once spares them (pushHold). Each phone hides what it shouldn't
+// show itself, a muted chat's messages and a channel's that don't mention its person.
+func (d *DB) PushTargets(ctx context.Context, groupID string) ([]PushRegistration, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT p.device_id, p.user_id, p.relay, p.handle, p.push_key, p.registration
 		 FROM push_registrations p
 		 JOIN group_members m ON m.user_id = p.user_id AND m.group_id = ?
 		 JOIN devices dv ON dv.id = p.device_id AND dv.revoked_at IS NULL
 		 JOIN users u ON u.id = p.user_id AND u.banned_at IS NULL
-		 WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = p.device_id)`
-	if onlyFiltering {
-		query += ` AND p.filters = 1`
-	}
-	rows, err := d.sql.QueryContext(ctx, query, groupID)
+		 WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = p.device_id)`, groupID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var targets []PushRegistration
-	now := Now()
 	for rows.Next() {
 		var p PushRegistration
-		var muted string
-		if err := rows.Scan(&p.DeviceID, &p.UserID, &p.Relay, &p.Handle, &p.Key, &p.Registration, &muted, &p.Filters); err != nil {
+		if err := rows.Scan(&p.DeviceID, &p.UserID, &p.Relay, &p.Handle, &p.Key, &p.Registration); err != nil {
 			return nil, err
 		}
-		if !isMutedString(muted, groupID, now) {
-			targets = append(targets, p)
-		}
+		targets = append(targets, p)
 	}
 	return targets, rows.Err()
 }
@@ -179,7 +139,7 @@ func (d *DB) PushRegistrationsOf(ctx context.Context, userIDs []string) ([]PushR
 		args[i] = id
 	}
 	rows, err := d.sql.QueryContext(ctx,
-		`SELECT p.device_id, p.user_id, p.relay, p.handle, p.call_handle, p.push_key, p.registration, p.muted, p.filters
+		`SELECT p.device_id, p.user_id, p.relay, p.handle, p.call_handle, p.push_key, p.registration, p.muted
 		 FROM push_registrations p
 		 JOIN devices dv ON dv.id = p.device_id AND dv.revoked_at IS NULL
 		 WHERE p.user_id IN (`+placeholders(len(userIDs))+`) AND EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = p.device_id)`,
@@ -192,7 +152,7 @@ func (d *DB) PushRegistrationsOf(ctx context.Context, userIDs []string) ([]PushR
 	for rows.Next() {
 		var p PushRegistration
 		var muted string
-		if err := rows.Scan(&p.DeviceID, &p.UserID, &p.Relay, &p.Handle, &p.CallHandle, &p.Key, &p.Registration, &muted, &p.Filters); err != nil {
+		if err := rows.Scan(&p.DeviceID, &p.UserID, &p.Relay, &p.Handle, &p.CallHandle, &p.Key, &p.Registration, &muted); err != nil {
 			return nil, err
 		}
 		p.Muted = decodeMuted(muted)

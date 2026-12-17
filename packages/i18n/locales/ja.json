@@ -946,6 +946,9 @@
   "export.bytes": {
     "other": "{count} バイト"
   },
+  "export.callsDontRingForMutedChats": {
+    "other": "ミュート中のチャット {count} 件の通話では着信音を鳴らしません。"
+  },
   "export.changesAboutYou": {
     "other": "自分のアカウントに関する変更 {count} 件。"
   },
@@ -1047,9 +1050,6 @@
   },
   "export.never": "なし",
   "export.noMessagesKept": "保存されたメッセージはありません。",
-  "export.noNotificationsForMutedChats": {
-    "other": "ミュート中のチャット {count} 件には通知を送りません。"
-  },
   "export.none": "なし",
   "export.noneKept": "保存なし",
   "export.notKept": "保存されません",

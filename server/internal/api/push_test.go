@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -168,21 +169,8 @@ func TestPushesWakeOtherMembersWithSealedIDsOnly(t *testing.T) {
 	h.sealedMust("POST", "/api/sealed/groups/"+group.ID+"/messages/"+id+"/reactions", owner.sealedAs(group.ID, 1, nil), map[string]any{"id": reaction, "data": []byte("r"), "item_key": itemKeyFor(reaction)}, nil)
 	relay.none(t)
 
-	// Muted groups are skipped.
+	// A muted chat's messages are pushed all the same: the phone hides them, and shows what mentions its person.
 	bob.registerPush(relay.URL, "bob-phone", key, registration, []string{group.ID})
-	owner.sendAndRead(group.ID, 1, store.NewID())
-	relay.none(t)
-	// So are groups muted for a while, until the time is up, even if the phone never says so.
-	muteUntil := func(until time.Time) {
-		h.mustDo("PUT", "/api/push", bob.token, map[string]any{
-			"relay": relay.URL, "handle": "bob-phone", "key": key, "registration": registration,
-			"muted_until": map[string]int64{group.ID: until.UnixMilli()},
-		}, nil)
-	}
-	muteUntil(time.Now().Add(time.Hour))
-	owner.sendAndRead(group.ID, 1, store.NewID())
-	relay.none(t)
-	muteUntil(time.Now().Add(-time.Second))
 	owner.sendAndRead(group.ID, 1, store.NewID())
 	relay.next(t)
 	bob.registerPush(relay.URL, "bob-phone", key, registration, nil)
@@ -192,7 +180,7 @@ func TestPushesWakeOtherMembersWithSealedIDsOnly(t *testing.T) {
 	owner.sendAndRead(group.ID, 1, store.NewID())
 	relay.next(t)
 	waitUntil(t, "the registration to go", func() bool {
-		targets, _ := h.db.PushTargets(context.Background(), group.ID, false)
+		targets, _ := h.db.PushTargets(context.Background(), group.ID)
 		for _, target := range targets {
 			if target.UserID == bob.userID {
 				return false
@@ -221,7 +209,7 @@ func TestPushesStopWhenTheDeviceSignsOut(t *testing.T) {
 	owner.commit(group.ID, 1, nil)
 	owner.send(group.ID, 2, store.NewID())
 	relay.none(t)
-	if targets, _ := h.db.PushTargets(context.Background(), group.ID, false); len(targets) != 0 {
+	if targets, _ := h.db.PushTargets(context.Background(), group.ID); len(targets) != 0 {
 		t.Fatalf("a signed-out device is still registered: %+v", targets)
 	}
 }
@@ -313,7 +301,7 @@ func TestPushesWaitWhileSomeoneUsesAnotherDevice(t *testing.T) {
 	owner.send(group.ID, 1, gone)
 	owner.deleteOwn(group.ID, 1, gone)
 	// Reading clears the notifications the phone showed earlier.
-	if push := relay.next(t); push.Type != "background" {
+	if push := relay.next(t); push.Type != "clear" {
 		t.Fatalf("pushed %+v", push)
 	}
 	time.Sleep(wait)
@@ -350,7 +338,7 @@ func TestPushesWaitWhileSomeoneUsesAnotherDevice(t *testing.T) {
 	relay.none(t)
 }
 
-func TestChannelsArePushedOnlyToPhonesThatHideNotificationsThemselves(t *testing.T) {
+func TestChannelsArePushedToEveryPhone(t *testing.T) {
 	relay := newFakeRelay(t)
 	h := newHarness(t, func(cfg *api.Config) { cfg.PushRelays = []string{relay.URL} })
 	owner := h.owner()
@@ -361,19 +349,19 @@ func TestChannelsArePushedOnlyToPhonesThatHideNotificationsThemselves(t *testing
 	carol.joinChannel(channel.ID, false)
 	owner.commit(channel.ID, 0, nil)
 
-	// Only a device can tell what mentions someone, so a phone that can't drop a notification gets none.
+	// Only a device can tell what mentions someone, so every phone is pushed, and shows only that.
 	bob.registerPush(relay.URL, "bob-phone", bytesOf(32, 5), store.NewID(), nil)
-	h.mustDo("PUT", "/api/push", carol.token, map[string]any{
-		"relay": relay.URL, "handle": "carol-phone", "key": bytesOf(32, 6), "registration": store.NewID(), "filters": true,
-	}, nil)
+	carol.registerPush(relay.URL, "carol-phone", bytesOf(32, 6), store.NewID(), nil)
 	owner.send(channel.ID, 1, store.NewID())
-	if push := relay.next(t); push.Handle != "carol-phone" {
-		t.Fatalf("pushed %+v", push)
+	pushed := []string{relay.next(t).Handle, relay.next(t).Handle}
+	slices.Sort(pushed)
+	if !slices.Equal(pushed, []string{"bob-phone", "carol-phone"}) {
+		t.Fatalf("pushed %v", pushed)
 	}
 	relay.none(t)
 }
 
-func TestSilentPushesClearChatsReadOrMessagesDeletedElsewhere(t *testing.T) {
+func TestClearingPushesClearChatsReadOrMessagesDeletedElsewhere(t *testing.T) {
 	relay := newFakeRelay(t)
 	h := newHarness(t, func(cfg *api.Config) { cfg.PushRelays = []string{relay.URL} })
 	owner := h.owner()
@@ -394,7 +382,7 @@ func TestSilentPushesClearChatsReadOrMessagesDeletedElsewhere(t *testing.T) {
 	relay.next(t)
 	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", laptop.token, map[string]any{"data": []byte("sealed-read")}, nil)
 	read := relay.next(t)
-	if read.Type != "background" || read.Handle != "bob-phone" {
+	if read.Type != "clear" || read.Handle != "bob-phone" {
 		t.Fatalf("read push: %+v", read)
 	}
 	if fields := openPush(t, key, read); fields["t"] != "read" || fields["g"] != group.ID {
@@ -409,7 +397,7 @@ func TestSilentPushesClearChatsReadOrMessagesDeletedElsewhere(t *testing.T) {
 	relay.next(t)
 	owner.deleteOwn(group.ID, 1, gone)
 	deleted := relay.next(t)
-	if fields := openPush(t, key, deleted); deleted.Type != "background" || fields["t"] != "delete" || fields["m"] != gone {
+	if fields := openPush(t, key, deleted); deleted.Type != "clear" || fields["t"] != "delete" || fields["m"] != gone {
 		t.Fatalf("delete push: %+v %v", deleted, fields)
 	}
 
@@ -432,7 +420,7 @@ func TestAPhoneThatHidesNotificationsIsClearedByAlertsItShowsNothingFor(t *testi
 	owner.commit(group.ID, 0, nil)
 	key := bytesOf(32, 5)
 	h.mustDo("PUT", "/api/push", bob.token, map[string]any{
-		"relay": relay.URL, "handle": "bob-phone", "key": key, "registration": store.NewID(), "filters": true,
+		"relay": relay.URL, "handle": "bob-phone", "key": key, "registration": store.NewID(),
 	}, nil)
 
 	// iOS hands a silent push over late or never, and an alert always, to the extension, which shows nothing for it.
@@ -582,7 +570,7 @@ func TestAPhoneInUseIsClearedOfWhatItShowedItself(t *testing.T) {
 	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", laptop.token, map[string]any{"data": []byte("sealed-read")}, nil)
 	read := relay.next(t)
 	fields := openPush(t, key, read)
-	if read.Type != "background" || fields["t"] != "read" || fields["g"] != group.ID {
+	if read.Type != "clear" || fields["t"] != "read" || fields["g"] != group.ID {
 		t.Fatalf("read push: %+v %v", read, fields)
 	}
 	if at, _ := strconv.ParseInt(fields["a"], 10, 64); at < before || at > store.Now() {
@@ -623,7 +611,7 @@ func TestWhatPhonesWereNotifiedAboutOutlastsARestart(t *testing.T) {
 		t.Fatalf("after a restart the phone counts as showing %v", listed)
 	}
 	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", laptop.token, map[string]any{"data": []byte("sealed-read")}, nil)
-	if read := relay.next(t); read.Type != "background" || openPush(t, key, read)["t"] != "read" {
+	if read := relay.next(t); read.Type != "clear" || openPush(t, key, read)["t"] != "read" {
 		t.Fatalf("read push: %+v", read)
 	}
 
@@ -722,7 +710,7 @@ func TestAPhonesPushesArriveInTheOrderTheyWereMade(t *testing.T) {
 	alert := relay.next(t)
 	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", laptop.token, map[string]any{"data": []byte("sealed-read")}, nil)
 	read := relay.next(t)
-	if alert.Type != "alert" || read.Type != "background" || read.at.Sub(alert.at) < slow-50*time.Millisecond {
+	if alert.Type != "alert" || read.Type != "clear" || read.at.Sub(alert.at) < slow-50*time.Millisecond {
 		t.Fatalf("the read left %v after the message's push reached the relay, which took %v over it", read.at.Sub(alert.at), slow)
 	}
 }

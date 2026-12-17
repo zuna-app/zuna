@@ -981,6 +981,10 @@
     "one": "{count} byte",
     "other": "{count} bytes"
   },
+  "export.callsDontRingForMutedChats": {
+    "one": "Calls in {count} muted chat don't ring it.",
+    "other": "Calls in {count} muted chats don't ring it."
+  },
   "export.changesAboutYou": {
     "one": "{count} change affecting your account.",
     "other": "{count} changes affecting your account."
@@ -1095,10 +1099,6 @@
   },
   "export.never": "Never",
   "export.noMessagesKept": "No messages kept.",
-  "export.noNotificationsForMutedChats": {
-    "one": "No notifications for {count} muted chat.",
-    "other": "No notifications for {count} muted chats."
-  },
   "export.none": "None",
   "export.noneKept": "None kept",
   "export.notKept": "Not kept",

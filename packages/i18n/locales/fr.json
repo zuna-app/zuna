@@ -981,6 +981,10 @@
     "one": "{count} octet",
     "other": "{count} octets"
   },
+  "export.callsDontRingForMutedChats": {
+    "one": "Les appels de {count} discussion en sourdine ne le font pas sonner.",
+    "other": "Les appels de {count} discussions en sourdine ne le font pas sonner."
+  },
   "export.changesAboutYou": {
     "one": "{count} modification touchant ton compte.",
     "other": "{count} modifications touchant ton compte."
@@ -1095,10 +1099,6 @@
   },
   "export.never": "Jamais",
   "export.noMessagesKept": "Aucun message conservé.",
-  "export.noNotificationsForMutedChats": {
-    "one": "Aucune notification pour {count} discussion en sourdine.",
-    "other": "Aucune notification pour {count} discussions en sourdine."
-  },
   "export.none": "Aucun",
   "export.noneKept": "Rien de conservé",
   "export.notKept": "Non conservé",

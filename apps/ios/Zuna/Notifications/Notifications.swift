@@ -150,7 +150,7 @@ final class Notifications {
                 if !wanted {
                     try await session.setPush(nil)
                 } else if let handle = handles[serverId], let (id, registration) = PushStore.registration(for: serverId) {
-                    try await session.setPush(PushSettings(relay: relay, handle: handle.handle, callHandle: handle.callHandle, key: registration.key, registration: id, sendMuted: !PushStore.canFilter))
+                    try await session.setPush(PushSettings(relay: relay, handle: handle.handle, callHandle: handle.callHandle, key: registration.key, registration: id))
                 }
                 unsupported.remove(serverId)
             } catch let error as CoreCallError where error.code == "relay_not_allowed" {
@@ -161,13 +161,10 @@ final class Notifications {
         }
     }
 
-    /// Whether the server pushes this chat's new messages to this device: it's
-    /// registered there, and a channel's only reach a phone that hides
-    /// notifications itself.
-    private func pushes(serverId: String, groupId: String) -> Bool {
-        guard Self.relay != nil, settings.enabled, allowed, token != nil, !unsupported.contains(serverId) else { return false }
-        let channel = model.servers[serverId]?.channels.contains { $0.id == groupId } ?? false
-        return !channel || PushStore.canFilter
+    /// Whether the server pushes this chat's new messages to this device: it's registered there, and
+    /// is pushed every message, as it hides what it shouldn't show itself.
+    private func pushes(serverId: String) -> Bool {
+        Self.relay != nil && settings.enabled && allowed && token != nil && !unsupported.contains(serverId)
     }
 
     /// Whether the relay's handles are still the ones to give the servers.
@@ -349,7 +346,7 @@ final class Notifications {
     @discardableResult
     func showLive(serverId: String, groupId: String, messageId: String, inUse: Bool) async -> Bool {
         guard settings.enabled, allowed, let preview else { return false }
-        let pushed = pushes(serverId: serverId, groupId: groupId)
+        let pushed = pushes(serverId: serverId)
         if pushed, !inUse { return false }
         do {
             let message = try await preview(serverId, groupId, messageId)

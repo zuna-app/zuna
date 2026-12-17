@@ -193,7 +193,7 @@ Notifications show the message content, as the owner asked from the start, witho
 
 - **The relay** (`zuna-push`, in `server/cmd/zuna-push`) runs at `https://relay.zuna.chat`, which the app and servers use by default, with the APNs key of the owner's Apple Developer account once it's set there. How to run one: [PUSH_RELAY.md](PUSH_RELAY.md).
 - **A push carries only identifiers,** encrypted: the group and message IDs, sealed with a key the device gave the server. The phone fetches the message itself.
-- **Muted chats:** the extension decides, as the desktop does, with Apple's notification filtering entitlement (`com.apple.developer.usernotifications.filtering`), granted on 2026-12-17 and needed for development, TestFlight and App Store builds alike. The phone gives no server the list of its muted chats: servers push it every message, channels' too, and the extension drops what shouldn't show (`docs/PUSH_RELAY.md`).
+- **Muted chats:** the extension decides, as the desktop does, with Apple's notification filtering entitlement (`com.apple.developer.usernotifications.filtering`), granted on 2026-12-17 and needed for development, TestFlight and App Store builds alike. Servers push it every message, channels' too, and the extension drops what shouldn't show (`docs/PUSH_RELAY.md`). The phone still gives each server the list of its muted chats, and until when, for calls alone: a call rings through PushKit, which the phone can't keep from ringing, so the server rings it for no muted chat's call.
 - **Reply and Mark as read** work from a notification, even with the app in the background: it resumes the core, sends through the outbox, marks the chat read, and closes its connections again.
 
 ### How it works

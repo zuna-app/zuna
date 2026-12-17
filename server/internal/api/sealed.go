@@ -215,10 +215,8 @@ func (s *Server) handleSealedSend(w http.ResponseWriter, r *http.Request, q *sea
 	// to everyone in the group, as often as they liked, for nothing.
 	if created {
 		s.broadcastMessage(r, q.GroupID, message)
-		if !body.Silent && len(s.cfg.PushRelays) > 0 {
-			if kind, err := s.db.GroupKind(r.Context(), q.GroupID); err == nil {
-				s.pushMessage(q.GroupID, kind == "channel", message)
-			}
+		if !body.Silent {
+			s.pushMessage(q.GroupID, message)
 		}
 	}
 	writeJSON(w, http.StatusCreated, message)

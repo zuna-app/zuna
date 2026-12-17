@@ -689,4 +689,9 @@ UPDATE messages SET pin_at = pinned_at WHERE pinned_at IS NOT NULL;
 -- What a group's members who aren't admins may do, as its roster says, kept from its admins' commits
 -- (docs/PERMISSIONS.md, "Groups: what members may do"): write and pin, as before rosters said.
 ALTER TABLE groups ADD COLUMN member_may INTEGER NOT NULL DEFAULT 3;
+`, `
+-- Every phone hides what it shouldn't show itself, by Apple's filtering entitlement, so
+-- nothing says which do.
+DROP INDEX IF EXISTS push_registrations_user_filters;
+ALTER TABLE push_registrations DROP COLUMN filters;
 `}

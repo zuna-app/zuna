@@ -84,7 +84,7 @@ func TestWhatIsntThere(t *testing.T) {
 	if changes, err := db.ChangesAfter(ctx, nobody, 0, 0, 10); err != nil || len(changes.Messages) != 0 {
 		t.Errorf("changes: %v %v", changes, err)
 	}
-	if targets, err := db.PushTargets(ctx, nobody, true); len(targets) != 0 || err != nil {
+	if targets, err := db.PushTargets(ctx, nobody); len(targets) != 0 || err != nil {
 		t.Errorf("push targets: %v %v", targets, err)
 	}
 	if registrations, err := db.PushRegistrationsOf(ctx, nil); len(registrations) != 0 || err != nil {

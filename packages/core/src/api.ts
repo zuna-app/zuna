@@ -267,7 +267,6 @@ export interface ApiExportDevice {
     key: string | null;
     registration: string;
     muted: Record<string, number> | null;
-    filters: boolean;
     notified: string[];
     updated_at: number;
   } | null;
@@ -773,7 +772,7 @@ export class Api {
   recover = (username: string, recoveryAuthKey: Uint8Array) =>
     this.request<LoginResponse>("POST", "/api/auth/recover", { username, recovery_auth_key: recoveryAuthKey });
   logout = () => this.request("POST", "/api/auth/logout", {});
-  setPush = (body: { relay: string; handle: string; call_handle?: string; key: Uint8Array; registration: string; muted: string[]; muted_until: Record<string, number>; filters: boolean }) =>
+  setPush = (body: { relay: string; handle: string; call_handle?: string; key: Uint8Array; registration: string; muted: string[]; muted_until: Record<string, number> }) =>
     this.request("PUT", "/api/push", body);
   deletePush = () => this.request("DELETE", "/api/push");
   /** The chats the server still counts this phone as showing a notification for. */

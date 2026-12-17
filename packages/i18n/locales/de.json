@@ -981,6 +981,10 @@
     "one": "{count} Byte",
     "other": "{count} Byte"
   },
+  "export.callsDontRingForMutedChats": {
+    "one": "Anrufe in {count} stummgeschalteten Chat klingeln dort nicht.",
+    "other": "Anrufe in {count} stummgeschalteten Chats klingeln dort nicht."
+  },
   "export.changesAboutYou": {
     "one": "{count} Änderung an deinem Konto.",
     "other": "{count} Änderungen an deinem Konto."
@@ -1095,10 +1099,6 @@
   },
   "export.never": "Nie",
   "export.noMessagesKept": "Keine Nachrichten behalten.",
-  "export.noNotificationsForMutedChats": {
-    "one": "Keine Mitteilungen für {count} stummgeschalteten Chat.",
-    "other": "Keine Mitteilungen für {count} stummgeschaltete Chats."
-  },
   "export.none": "Keine",
   "export.noneKept": "Nichts behalten",
   "export.notKept": "Nicht behalten",

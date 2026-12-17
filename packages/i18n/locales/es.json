@@ -981,6 +981,10 @@
     "one": "{count} byte",
     "other": "{count} bytes"
   },
+  "export.callsDontRingForMutedChats": {
+    "one": "Las llamadas de {count} chat silenciado no lo hacen sonar.",
+    "other": "Las llamadas de {count} chats silenciados no lo hacen sonar."
+  },
   "export.changesAboutYou": {
     "one": "{count} cambio que afecta a tu cuenta.",
     "other": "{count} cambios que afectan a tu cuenta."
@@ -1095,10 +1099,6 @@
   },
   "export.never": "Nunca",
   "export.noMessagesKept": "No se guardaron mensajes.",
-  "export.noNotificationsForMutedChats": {
-    "one": "Sin notificaciones para {count} chat silenciado.",
-    "other": "Sin notificaciones para {count} chats silenciados."
-  },
   "export.none": "Ninguno",
   "export.noneKept": "No se conservó nada",
   "export.notKept": "No conservado",

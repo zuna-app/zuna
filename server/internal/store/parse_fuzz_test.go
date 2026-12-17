@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -29,8 +30,8 @@ func FuzzParseToken(f *testing.F) {
 	})
 }
 
-// A device's mutes as they're kept: the quick check, which reads them without a map,
-// answers as the map they're read into does, for anything the server can have kept.
+// A device's mutes as they're kept: whatever was kept, written back and read again it
+// says the same, so a mute never changes on its way through the database.
 func FuzzMutes(f *testing.F) {
 	a, b := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	f.Add(a+","+b+":100", a, int64(50))
@@ -40,17 +41,17 @@ func FuzzMutes(f *testing.F) {
 	f.Fuzz(func(t *testing.T, encoded, groupID string, now int64) {
 		seen := map[string]bool{}
 		for _, entry := range strings.Split(encoded, ",") {
-			id, _, _ := strings.Cut(entry, ":")
-			if !ValidID(id) || seen[id] {
-				// The server only keeps IDs, each once (registerPush).
+			id, until, _ := strings.Cut(entry, ":")
+			if !ValidID(id) || seen[id] || strings.HasPrefix(until, "-") {
+				// The server only keeps IDs, each once, until a time to come or for good (handleSetPush).
 				return
 			}
 			seen[id] = true
 		}
-		quick := isMutedString(encoded, groupID, now)
-		read := PushRegistration{Muted: decodeMuted(encoded)}.Mutes(groupID, now)
-		if quick != read {
-			t.Fatalf("%q at %d: %s is muted %v by the quick check and %v by the map", encoded, now, groupID, quick, read)
+		read := PushRegistration{Muted: decodeMuted(encoded)}
+		again := PushRegistration{Muted: decodeMuted(encodeMuted(read.Muted))}
+		if !maps.Equal(read.Muted, again.Muted) || read.Mutes(groupID, now) != again.Mutes(groupID, now) {
+			t.Fatalf("%q: read %v, then %v", encoded, read.Muted, again.Muted)
 		}
 	})
 }

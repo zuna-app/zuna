@@ -238,10 +238,9 @@ function devicesSection(raw: ApiExport, context: ExportContext): ServerDataSecti
     const push = device.push;
     if (!push) continue;
     const muted = Object.keys(push.muted ?? {}).length;
-    const parts = [t("export.itsPushNotificationHandlesAre")];
-    if (muted) parts.push(t("export.noNotificationsForMutedChats", { count: thousands(muted) }));
+    const parts = [t("export.itsPushNotificationHandlesAre"), t("export.itFiltersNotificationsItselfSo")];
+    if (muted) parts.push(t("export.callsDontRingForMutedChats", { count: thousands(muted) }));
     if (push.notified.length) parts.push(t("export.notifiedAboutChatsUnreadSince", { count: thousands(push.notified.length) }));
-    if (push.filters) parts.push(t("export.itFiltersNotificationsItselfSo"));
     rows.push(row(t("export.notificationsFor", { device: deviceLabel(device, context) }), t("export.through", { host: hostOf(push.relay) }), "readable", parts.join(" ")));
   }
   if (raw.signing_in.length) {

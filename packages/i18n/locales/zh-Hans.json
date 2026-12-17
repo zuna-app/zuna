@@ -946,6 +946,9 @@
   "export.bytes": {
     "other": "{count} 字节"
   },
+  "export.callsDontRingForMutedChats": {
+    "other": "{count} 个已静音聊天的通话不会在此设备上响铃。"
+  },
   "export.changesAboutYou": {
     "other": "有 {count} 项变更涉及你的账号。"
   },
@@ -1047,9 +1050,6 @@
   },
   "export.never": "从不",
   "export.noMessagesKept": "未保留任何消息。",
-  "export.noNotificationsForMutedChats": {
-    "other": "{count} 个聊天已静音，不发送通知。"
-  },
   "export.none": "无",
   "export.noneKept": "未保留任何内容",
   "export.notKept": "未保留",

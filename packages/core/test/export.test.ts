@@ -190,9 +190,9 @@ describe("the server's export, in plain words", () => {
         key_packages: { count: 100, bytes: 1024 * 1024 },
         welcomes: { count: 1, bytes: 300 },
         account_key: { generation: 1, size: 200 },
-        push: { relay: "https://push.example.com/relay", handle_size: 0, call_handle_size: 0, key: null, registration: "", muted: { a: 1, b: 2 }, filters: true, notified: ["g1"], updated_at: at(4) },
+        push: { relay: "https://push.example.com/relay", handle_size: 0, call_handle_size: 0, key: null, registration: "", muted: { a: 1, b: 2 }, notified: ["g1"], updated_at: at(4) },
       }),
-      device("d-new", { last_seen_at: at(8), push: { relay: "not a url", handle_size: 0, call_handle_size: 0, key: null, registration: "", muted: null, filters: false, notified: [], updated_at: at(4) } }),
+      device("d-new", { last_seen_at: at(8), push: { relay: "not a url", handle_size: 0, call_handle_size: 0, key: null, registration: "", muted: null, notified: [], updated_at: at(4) } }),
     ];
     const names: Record<string, string> = { "d-this": "Laptop", "d-new": "Phone" };
     const exported = describeExport(raw({ devices, signing_in: [{ created_at: at(12), last_used_at: at(12) }] }), context({ deviceName: (id) => names[id] }));
@@ -213,9 +213,9 @@ describe("the server's export, in plain words", () => {
     // A removed device keeps no keys to speak of.
     expect(rows[3]!.note).toBe("Signed in 2026-11-01 12:00.");
     expect(rows[4]!.note).toBe(
-      "This export omits push notification handles because anyone with them could wake this device. No notifications for 2 muted chats. Notifications sent for 1 chat that's still unread. The server sends this device all notifications. The device filters them locally.",
+      "This export omits push notification handles because anyone with them could wake this device. The server sends this device all notifications. The device filters them locally. Calls in 2 muted chats don't ring it. Notifications sent for 1 chat that's still unread.",
     );
-    expect(rows[5]!.note).toBe("This export omits push notification handles because anyone with them could wake this device.");
+    expect(rows[5]!.note).toBe("This export omits push notification handles because anyone with them could wake this device. The server sends this device all notifications. The device filters them locally.");
     // This device, unnamed here.
     const unnamed = describeExport(raw({ devices: [device("d-this")] }), context());
     expect(section(unnamed, "devices")!.rows[0]!.label).toBe("This device");

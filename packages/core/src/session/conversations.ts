@@ -439,20 +439,21 @@ export abstract class SessionConversations extends SessionIngest {
       await this.api.deletePush();
       return;
     }
-    // Muted DMs are kept by the person's key; the server knows the DM's group.
-    // A chat muted for a while is pushed again once its time is up, even while the app isn't running.
+    // The phone is pushed every message and hides what it shouldn't show, but a call rings through PushKit, which
+    // it can't keep from ringing: the server is told which chats are muted, so that their calls don't ring it.
+    // Muted DMs are kept by the person's key; the server knows the DM's group. A chat muted for a while rings
+    // again once its time is up, even while the app isn't running.
     const groupOf = (key: string) => this.groupForKey(key)?.id;
     // A direct message with someone blocked is muted for good, which is all the server learns of it.
     const quiet = [...this.prefs.muted, ...(this.prefs.blocked ?? []).map((userId) => `user:${userId}`)];
-    const muted = push.sendMuted ? [...new Set(quiet.map(groupOf).filter((id): id is string => !!id))] : [];
+    const muted = [...new Set(quiet.map(groupOf).filter((id): id is string => !!id))];
     const mutedUntil: Record<string, number> = {};
-    for (const [key, until] of Object.entries(push.sendMuted ? (this.prefs.mutedUntil ?? {}) : {})) {
+    for (const [key, until] of Object.entries(this.prefs.mutedUntil ?? {})) {
       const groupId = groupOf(key);
       // A time another device kept with a fraction of a millisecond would make the server refuse the whole registration.
       if (groupId && until > Date.now()) mutedUntil[groupId] = Math.round(until);
     }
-    // An app that hides what it shouldn't show is pushed for everything, channels too.
-    await this.api.setPush({ relay: push.relay, handle: push.handle, call_handle: push.callHandle, key: push.key, registration: push.registration, muted, muted_until: mutedUntil, filters: !push.sendMuted });
+    await this.api.setPush({ relay: push.relay, handle: push.handle, call_handle: push.callHandle, key: push.key, registration: push.registration, muted, muted_until: mutedUntil });
   }
 
   protected resendPush(): void {

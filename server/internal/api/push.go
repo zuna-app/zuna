@@ -34,8 +34,7 @@ import (
 // minutes and more recently than on them: they're pushed 30 s later if the
 // chat is still unread and the message still there. When a chat is read, or a
 // message deleted or disappeared, the phones that showed a notification for it
-// are told to clear it: in an alert their notification extension shows nothing
-// for, where it hides notifications itself, and otherwise in a silent push.
+// are told to clear it, in an alert their notification extension shows nothing for.
 //
 // iOS delivers a silent push when it likes, or never, as to an app its person
 // closed, so each phone can also ask which chats it's still counted as showing
@@ -76,13 +75,12 @@ func (s *Server) handleSetPush(w http.ResponseWriter, r *http.Request, sess *sto
 		Relay  string `json:"relay"`
 		Handle string `json:"handle"`
 		// The relay's handle for the phone's VoIP token, which calls ring through.
-		CallHandle   string           `json:"call_handle"`
-		Key          []byte           `json:"key"`
-		Registration string           `json:"registration"`
-		Muted        []string         `json:"muted"`
-		MutedUntil   map[string]int64 `json:"muted_until"`
-		// The app hides what it shouldn't show itself, so it's pushed everything.
-		Filters bool `json:"filters"`
+		CallHandle   string `json:"call_handle"`
+		Key          []byte `json:"key"`
+		Registration string `json:"registration"`
+		// Chats whose calls don't ring the phone: PushKit's pushes can't be kept from ringing.
+		Muted      []string         `json:"muted"`
+		MutedUntil map[string]int64 `json:"muted_until"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -119,7 +117,6 @@ func (s *Server) handleSetPush(w http.ResponseWriter, r *http.Request, sess *sto
 		Key:          body.Key,
 		Registration: body.Registration,
 		Muted:        muted,
-		Filters:      body.Filters,
 	})
 	if err != nil {
 		writeFailure(w, err)
@@ -150,17 +147,17 @@ func (s *Server) handleNotified(w http.ResponseWriter, _ *http.Request, sess *st
 }
 
 // pushMessage wakes the other members' phones for a new message, in the
-// background, unless they're using them right now. A channel's messages only
-// go to phones that hide notifications themselves, since only a device can
-// tell which mention someone.
-func (s *Server) pushMessage(groupID string, channel bool, message *store.Message) {
+// background, unless they're using them right now. Each phone hides what it
+// shouldn't show itself, as only a device can tell what its person muted, or
+// which of a channel's messages mention them.
+func (s *Server) pushMessage(groupID string, message *store.Message) {
 	if len(s.cfg.PushRelays) == 0 {
 		return
 	}
 	sent := time.Now()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
-		targets, err := s.db.PushTargets(ctx, groupID, channel)
+		targets, err := s.db.PushTargets(ctx, groupID)
 		cancel()
 		if err != nil {
 			slog.Warn("listing devices to notify", "error", err)
@@ -295,11 +292,10 @@ func listsOf(ids []string, limit int) []string {
 	return lists
 }
 
-// pushClearing tells the phones that showed a notification for a chat to take it back: in
-// an alert that the phone's notification extension shows nothing for, when it hides
-// notifications itself, as it then runs for every one, and otherwise in a silent push,
-// which iOS hands over late or never. One that says the chat was read, at a time, leaves
-// them counted as showing nothing for it.
+// pushClearing tells the phones that showed a notification for a chat to take it back, in
+// an alert that the phone's notification extension shows nothing for: iOS hands a silent
+// push over late or never. One that says the chat was read, at a time, leaves them counted
+// as showing nothing for it.
 func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fields map[string]string, readAt int64) {
 	if len(s.cfg.PushRelays) == 0 || !s.notified.anyForGroup(groupID) {
 		return
@@ -319,11 +315,7 @@ func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fiel
 			if readAt > 0 {
 				s.notified.readElsewhere(target.DeviceID, groupID, readAt)
 			}
-			kind := pushBackground
-			if target.Filters {
-				kind = pushClear
-			}
-			s.push(target, kind, fields, "")
+			s.push(target, pushClear, fields, "")
 		}
 	}()
 }

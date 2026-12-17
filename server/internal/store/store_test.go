@@ -479,7 +479,6 @@ func TestAnUpdatedDatabaseKeepsTrackOfWhichMessagesUseWhichFiles(t *testing.T) {
 		ALTER TABLE group_members DROP COLUMN proof;
 		ALTER TABLE group_members DROP COLUMN history_wanted;
 		ALTER TABLE group_members DROP COLUMN history_answers;
-		ALTER TABLE push_registrations DROP COLUMN filters;
 		ALTER TABLE push_registrations DROP COLUMN call_handle;
 		ALTER TABLE push_registrations DROP COLUMN notified;
 		DROP TABLE sounds;

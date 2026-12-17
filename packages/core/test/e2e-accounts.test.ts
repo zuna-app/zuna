@@ -395,9 +395,9 @@ describe("notifications from a push", () => {
     const registration = "a".repeat(32);
     const dm = `user:${alice.userId}`;
     await expect(
-      bob.session.setPush({ relay: "https://elsewhere.example", handle: "bob-phone", key, registration, sendMuted: true }),
+      bob.session.setPush({ relay: "https://elsewhere.example", handle: "bob-phone", key, registration }),
     ).rejects.toMatchObject({ code: "relay_not_allowed" });
-    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key, registration, sendMuted: true });
+    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key, registration });
 
     const open = (push: FakeRelay["pushes"][number]) => {
       const sealed = Buffer.from(push.data.p, "base64");
@@ -436,7 +436,7 @@ describe("notifications from a push", () => {
   it("tells a phone whether the server left a message for it to show, and which chats it still counts as showing", async () => {
     const key = new Uint8Array(32).fill(7);
     const registration = "b".repeat(32);
-    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key, registration, sendMuted: true });
+    await bob.session.setPush({ relay: relay.url, handle: "bob-phone", key, registration });
     const open = (push: FakeRelay["pushes"][number]): Record<string, string> | null => {
       if (push.data.r !== registration) return null;
       const sealed = Buffer.from(push.data.p, "base64");
@@ -448,6 +448,11 @@ describe("notifications from a push", () => {
     const pushed = (kind: string, find: (fields: Record<string, string>) => boolean) => relay.pushes.some((push) => push.type === kind && find(open(push) ?? {}));
     const groupId = await alice.session.createGroup("Hand or pocket", [bob.userId], false);
     const chat = `group:${groupId}`;
+    // What the server counts of this chat: another test's muted chat is pushed too, and shows nothing.
+    const notifiedHere = async () => {
+      const { groups, read } = await notifiedChats(extension(bob), bob.serverId);
+      return { groups: groups.filter((id) => id === groupId), read: Object.fromEntries(Object.entries(read).filter(([id]) => id === groupId)) };
+    };
     await waitFor(() => bob.session.getConversations().some((item) => item.key === chat), "bob to have the group");
     const notify = (text: string) => bob.events.find((event): event is Extract<CoreEvent, { type: "notify" }> => event.type === "notify" && event.body === `alice: ${text}`);
     // What the server last told bob's device it takes it for.
@@ -456,7 +461,7 @@ describe("notifications from a push", () => {
     try {
       await laptop.login(server.url, "bob");
       await waitFor(() => laptop.session.getConversations().some((item) => item.key === chat), "the laptop to have the group");
-      expect(await notifiedChats(extension(bob), bob.serverId)).toEqual({ groups: [], read: {} });
+      expect(await notifiedHere()).toEqual({ groups: [], read: {} });
 
       // Put away, the server pushes it the message, and the app leaves it to the push.
       bob.client.setActive(false);
@@ -466,17 +471,17 @@ describe("notifications from a push", () => {
       expect(notify("in your pocket")!.inUse).toBe(false);
       await waitFor(() => pushed("alert", (fields) => fields.m === pocket.id), "its push");
       expect(await previewPush(extension(bob), bob.serverId, groupId, pocket.id)).toMatchObject({ sentAt: received(bob, "in your pocket").createdAt });
-      expect(await notifiedChats(extension(bob), bob.serverId)).toEqual({ groups: [groupId], read: {} });
+      expect(await notifiedHere()).toEqual({ groups: [groupId], read: {} });
 
       // Read at the laptop, the phone is told to clear it, with when it was read, and no longer counts as showing it.
       const before = Date.now();
       await waitFor(() => laptop.texts(chat).includes("in your pocket"), "delivery to the laptop");
       await laptop.session.markRead(groupId, received(laptop, "in your pocket").seq!);
-      await waitFor(() => pushed("background", (fields) => fields.t === "read" && fields.g === groupId), "the push that clears it");
+      await waitFor(() => pushed("clear", (fields) => fields.t === "read" && fields.g === groupId), "the push that clears it");
       const read = relay.pushes.map(open).find((fields) => fields?.t === "read" && fields.g === groupId)!;
       expect(Number(read.a)).toBeGreaterThanOrEqual(received(bob, "in your pocket").createdAt);
       expect(Math.abs(Number(read.a) - before)).toBeLessThan(5_000);
-      expect(await notifiedChats(extension(bob), bob.serverId)).toEqual({ groups: [], read: {} });
+      expect(await notifiedHere()).toEqual({ groups: [], read: {} });
 
       // In hand, nothing is pushed: it's the app's to show, and counts as shown all the same.
       bob.client.setActive(true);
@@ -484,11 +489,11 @@ describe("notifications from a push", () => {
       const hand = alice.session.sendMessage(chat, { text: "in your hand" });
       await waitFor(() => !!notify("in your hand"), "the phone to hear of the message");
       expect(notify("in your hand")!.inUse).toBe(true);
-      await waitFor(async () => (await notifiedChats(extension(bob), bob.serverId)).groups.includes(groupId), "the phone to count as showing it");
+      await waitFor(async () => (await notifiedHere()).groups.includes(groupId), "the phone to count as showing it");
       expect(pushed("alert", (fields) => fields.m === hand.id)).toBe(false);
       // The chat it shows again was read at the laptop before this message came: what the phone still
       // shows from before then goes, whether or not the push that said so ever reached it.
-      expect((await notifiedChats(extension(bob), bob.serverId)).read).toEqual({ [groupId]: Number(read.a) });
+      expect((await notifiedHere()).read).toEqual({ [groupId]: Number(read.a) });
       expect(received(bob, "in your pocket").createdAt).toBeLessThanOrEqual(Number(read.a));
       expect(received(bob, "in your hand").createdAt).toBeGreaterThan(Number(read.a));
 
