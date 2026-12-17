@@ -179,7 +179,7 @@ func (d *DB) PushRegistrationsOf(ctx context.Context, userIDs []string) ([]PushR
 		args[i] = id
 	}
 	rows, err := d.sql.QueryContext(ctx,
-		`SELECT p.device_id, p.user_id, p.relay, p.handle, p.call_handle, p.push_key, p.registration, p.muted
+		`SELECT p.device_id, p.user_id, p.relay, p.handle, p.call_handle, p.push_key, p.registration, p.muted, p.filters
 		 FROM push_registrations p
 		 JOIN devices dv ON dv.id = p.device_id AND dv.revoked_at IS NULL
 		 WHERE p.user_id IN (`+placeholders(len(userIDs))+`) AND EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = p.device_id)`,
@@ -192,7 +192,7 @@ func (d *DB) PushRegistrationsOf(ctx context.Context, userIDs []string) ([]PushR
 	for rows.Next() {
 		var p PushRegistration
 		var muted string
-		if err := rows.Scan(&p.DeviceID, &p.UserID, &p.Relay, &p.Handle, &p.CallHandle, &p.Key, &p.Registration, &muted); err != nil {
+		if err := rows.Scan(&p.DeviceID, &p.UserID, &p.Relay, &p.Handle, &p.CallHandle, &p.Key, &p.Registration, &muted, &p.Filters); err != nil {
 			return nil, err
 		}
 		p.Muted = decodeMuted(muted)

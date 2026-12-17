@@ -118,3 +118,22 @@ func TestPushesWithoutRelaysOrADatabase(t *testing.T) {
 	s.restoreNotified(context.Background())
 	time.Sleep(50 * time.Millisecond)
 }
+
+// RemoveExpired removes the disappearing messages that are due, as the background loop does each minute.
+func (s *Server) RemoveExpired(ctx context.Context) {
+	s.removeExpired(ctx)
+}
+
+func TestAChatsDisappearedMessagesAreNamedInListsThatFit(t *testing.T) {
+	ids := []string{strings.Repeat("a", 36), strings.Repeat("b", 36), strings.Repeat("c", 36)}
+	if lists := listsOf(ids, 74); len(lists) != 2 || lists[0] != ids[0]+","+ids[1] || lists[1] != ids[2] {
+		t.Fatalf("lists = %q", lists)
+	}
+	// One longer than the limit still goes, alone.
+	if lists := listsOf(ids, 10); len(lists) != 3 {
+		t.Fatalf("lists = %q", lists)
+	}
+	if lists := listsOf(nil, 10); len(lists) != 0 {
+		t.Fatalf("lists = %q", lists)
+	}
+}

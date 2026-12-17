@@ -44,10 +44,13 @@ var (
 	apsCallBytes       = json.RawMessage(`{"alert":{"body":"Incoming call","title":"Zuna"},"category":"call","mutable-content":1,"sound":"default"}`)
 	apsBackgroundBytes = json.RawMessage(`{"content-available":1}`)
 	apsVoIPBytes       = json.RawMessage(`{}`)
+	// The app's notification extension shows nothing for it: these words show only if it fails.
+	apsClearBytes = json.RawMessage(`{"alert":{"body":"Notifications updated","title":"Zuna"},"category":"clear","mutable-content":1}`)
 
 	payloadAlertOnly      = []byte(`{"aps":{"alert":{"body":"New message","title":"Zuna"},"category":"message","mutable-content":1,"sound":"default"}}`)
 	payloadCallOnly       = []byte(`{"aps":{"alert":{"body":"Incoming call","title":"Zuna"},"category":"call","mutable-content":1,"sound":"default"}}`)
 	payloadBackgroundOnly = []byte(`{"aps":{"content-available":1}}`)
+	payloadClearOnly      = []byte(`{"aps":{"alert":{"body":"Notifications updated","title":"Zuna"},"category":"clear","mutable-content":1}}`)
 	payloadVoIPOnly       = []byte(`{"aps":{}}`)
 )
 
@@ -128,6 +131,10 @@ const (
 	KindBackground = "background"
 	// KindCall rings for a call: through PushKit, for a VoIP token, or as an alert.
 	KindCall = "call"
+	// KindClear takes notifications back: an alert, silent, that the app's notification
+	// extension, which hides notifications itself, shows nothing for. Unlike a silent
+	// push, iOS always hands it over.
+	KindClear = "clear"
 )
 
 // A call rings for 45 seconds, so a push that arrives later than this has nothing to ring for.
@@ -135,9 +142,10 @@ const callExpiry = time.Minute
 
 // Send shows a generic alert, which the app's notification extension replaces
 // with the message once it has fetched and decrypted it; data rides along for
-// it. A silent push (background) only wakes the app, to clear notifications. A
-// call to a VoIP token goes through PushKit, which has the app ring through
-// CallKit, and otherwise shows as an alert with Answer and Decline.
+// it. A silent push (background) only wakes the app, to clear notifications, and
+// a clearing one (clear) has the notification extension clear them, showing
+// nothing. A call to a VoIP token goes through PushKit, which has the app ring
+// through CallKit, and otherwise shows as an alert with Answer and Decline.
 func (a *APNs) Send(ctx context.Context, token, environment, kind string, voip bool, data map[string]string, collapseID string) error {
 	topic, pushType, priority, expiry := a.topic, "alert", "10", 24*time.Hour
 	aps, staticBody := apsAlertBytes, payloadAlertOnly
@@ -152,6 +160,8 @@ func (a *APNs) Send(ctx context.Context, token, environment, kind string, voip b
 	case kind == KindCall:
 		aps, staticBody = apsCallBytes, payloadCallOnly
 		expiry = callExpiry
+	case kind == KindClear:
+		aps, staticBody = apsClearBytes, payloadClearOnly
 	}
 	var body []byte
 	if len(data) == 0 {

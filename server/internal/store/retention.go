@@ -9,13 +9,21 @@ import (
 // the files no message uses any more, including on an error, for the batches
 // that were deleted before it.
 func (d *DB) DeleteMessagesOlderThan(ctx context.Context, cutoff int64) ([]string, error) {
-	return d.deleteMessagesWhere(ctx, retentionBatch(), cutoff)
+	files, _, err := d.deleteMessagesWhere(ctx, retentionBatch(), cutoff)
+	return files, err
+}
+
+// MessageRef names one message.
+type MessageRef struct {
+	GroupID string
+	ID      string
 }
 
 // DeleteExpiredMessages removes the disappearing messages that are due by now,
 // pinned or not. It returns the files no message uses any more, as
-// DeleteMessagesOlderThan does.
-func (d *DB) DeleteExpiredMessages(ctx context.Context, now int64) ([]string, error) {
+// DeleteMessagesOlderThan does, and the messages it removed, whose
+// notifications phones take back.
+func (d *DB) DeleteExpiredMessages(ctx context.Context, now int64) ([]string, []MessageRef, error) {
 	return d.deleteMessagesWhere(ctx, expiryBatch(), now)
 }
 
@@ -39,36 +47,49 @@ func expiryBatch() string {
 }
 
 // deleteMessagesWhere deletes the messages a batch query on one argument picks,
-// a batch at a time, and returns the files no message uses any more.
-func (d *DB) deleteMessagesWhere(ctx context.Context, batch string, arg int64) ([]string, error) {
+// a batch at a time, and returns the files no message uses any more and the
+// messages it deleted.
+func (d *DB) deleteMessagesWhere(ctx context.Context, batch string, arg int64) ([]string, []MessageRef, error) {
 	var removed []string
+	var gone []MessageRef
 	for {
 		var fileIDs []string
-		var deleted int64
+		var deleted []MessageRef
 		err := d.tx(ctx, func(tx handle) error {
+			deleted = nil
 			used, err := collectStrings(ctx, tx, `SELECT DISTINCT file_id FROM file_refs WHERE (group_id, message_id) IN (`+batch+`)`, arg)
 			if err != nil {
 				return err
 			}
-			result, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE (group_id, id) IN (`+batch+`)`, arg)
+			rows, err := tx.QueryContext(ctx, `DELETE FROM messages WHERE (group_id, id) IN (`+batch+`) RETURNING group_id, id`, arg)
 			if err != nil {
 				return err
 			}
-			if deleted, err = result.RowsAffected(); err != nil {
+			defer rows.Close()
+			for rows.Next() {
+				var message MessageRef
+				if err := rows.Scan(&message.GroupID, &message.ID); err != nil {
+					return err
+				}
+				deleted = append(deleted, message)
+			}
+			if err := rows.Err(); err != nil {
 				return err
 			}
+			rows.Close()
 			fileIDs, err = unreferenced(ctx, tx, used)
 			return err
 		})
 		if err != nil {
-			return removed, err
+			return removed, gone, err
 		}
 		removed = append(removed, fileIDs...)
-		if deleted < int64(deleteBatch) {
-			return removed, nil
+		gone = append(gone, deleted...)
+		if len(deleted) < deleteBatch {
+			return removed, gone, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return removed, err
+			return removed, gone, err
 		}
 	}
 }

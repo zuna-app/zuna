@@ -32,9 +32,10 @@ import (
 // As in Telegram, a device that's in use shows the message itself, and the
 // others wait while the person is on another device, or was in the last few
 // minutes and more recently than on them: they're pushed 30 s later if the
-// chat is still unread and the message still there. When a chat is read or a
-// message deleted, a silent push tells the phones that showed a notification
-// for it to clear it.
+// chat is still unread and the message still there. When a chat is read, or a
+// message deleted or disappeared, the phones that showed a notification for it
+// are told to clear it: in an alert their notification extension shows nothing
+// for, where it hides notifications itself, and otherwise in a silent push.
 //
 // iOS delivers a silent push when it likes, or never, as to an app its person
 // closed, so each phone can also ask which chats it's still counted as showing
@@ -139,10 +140,10 @@ func (s *Server) handleDeletePush(w http.ResponseWriter, r *http.Request, sess *
 // handleNotified lists the chats this phone still counts as showing a notification
 // for: those it was pushed one for, or left to show one itself, and hasn't been
 // told to clear. Whatever it shows for another chat was read elsewhere since, which
-// the silent push that never reached it would have said. Of those it lists, the ones
-// read elsewhere before their newest message came are given with when, in ms by this
-// server's clock, as that push would have said it: what the phone shows from before
-// then was read too.
+// the push that never reached it, or was handled first, would have said. Of those it
+// lists, the ones read elsewhere before their newest message came are given with when,
+// in ms by this server's clock, as that push would have said it: what the phone shows
+// from before then was read too.
 func (s *Server) handleNotified(w http.ResponseWriter, _ *http.Request, sess *store.Session) {
 	groups, read := s.notified.list(sess.DeviceID)
 	writeJSON(w, http.StatusOK, map[string]any{"groups": groups, "read": read})
@@ -223,7 +224,7 @@ func collapseID(key []byte, messageID string) string {
 // pushRead tells someone's other phones that a chat was read, so they clear
 // its notifications. Only phones that showed one for it are told. What was
 // waiting for it isn't sent. The push says when, by this server's clock, as a
-// message's time is: iOS may hand a silent push over late, after a newer message's
+// message's time is: iOS may hand it over late, after a newer message's
 // notification, which is then left alone.
 func (s *Server) pushRead(userID, readingDevice, groupID string) {
 	s.waiting.read(groupID, userID)
@@ -240,8 +241,65 @@ func (s *Server) pushDeletion(members []string, groupID, messageID string) {
 	s.pushClearing(members, "", groupID, map[string]string{"t": "delete", "g": groupID, "m": messageID}, 0)
 }
 
-// pushClearing sends the phones that showed a notification for a chat a silent push. One
-// that says the chat was read, at a time, leaves them counted as showing nothing for it.
+// expiredPerPush is how long the list of a chat's disappeared messages one push names
+// may be, commas included, so that it stays well inside what the relay takes once sealed.
+const expiredPerPush = 600
+
+// pushExpired tells the phones that showed a notification for a chat that its
+// disappearing messages are gone, all of a chat's in as few pushes as fit.
+func (s *Server) pushExpired(ctx context.Context, gone []store.MessageRef) {
+	byGroup := map[string][]string{}
+	var groups []string
+	for _, message := range gone {
+		s.waiting.deleted(message.GroupID, message.ID)
+		if _, seen := byGroup[message.GroupID]; !seen {
+			groups = append(groups, message.GroupID)
+		}
+		byGroup[message.GroupID] = append(byGroup[message.GroupID], message.ID)
+	}
+	if len(s.cfg.PushRelays) == 0 {
+		return
+	}
+	for _, groupID := range groups {
+		if !s.notified.anyForGroup(groupID) {
+			continue
+		}
+		members, err := s.db.GroupMemberIDs(ctx, groupID)
+		if err != nil {
+			slog.Warn("listing whom to tell of disappeared messages", "error", err)
+			continue
+		}
+		for _, ids := range listsOf(byGroup[groupID], expiredPerPush) {
+			s.pushClearing(members, "", groupID, map[string]string{"t": "delete", "g": groupID, "m": ids}, 0)
+		}
+	}
+}
+
+// listsOf joins IDs with commas into lists no longer than limit, each with one at least.
+func listsOf(ids []string, limit int) []string {
+	var lists []string
+	var current strings.Builder
+	for _, id := range ids {
+		if current.Len() > 0 && current.Len()+1+len(id) > limit {
+			lists = append(lists, current.String())
+			current.Reset()
+		}
+		if current.Len() > 0 {
+			current.WriteByte(',')
+		}
+		current.WriteString(id)
+	}
+	if current.Len() > 0 {
+		lists = append(lists, current.String())
+	}
+	return lists
+}
+
+// pushClearing tells the phones that showed a notification for a chat to take it back: in
+// an alert that the phone's notification extension shows nothing for, when it hides
+// notifications itself, as it then runs for every one, and otherwise in a silent push,
+// which iOS hands over late or never. One that says the chat was read, at a time, leaves
+// them counted as showing nothing for it.
 func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fields map[string]string, readAt int64) {
 	if len(s.cfg.PushRelays) == 0 || !s.notified.anyForGroup(groupID) {
 		return
@@ -261,7 +319,11 @@ func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fiel
 			if readAt > 0 {
 				s.notified.readElsewhere(target.DeviceID, groupID, readAt)
 			}
-			s.push(target, pushBackground, fields, "")
+			kind := pushBackground
+			if target.Filters {
+				kind = pushClear
+			}
+			s.push(target, kind, fields, "")
 		}
 	}()
 }
@@ -272,6 +334,8 @@ const (
 	pushAlert      pushKind = "alert"
 	pushBackground pushKind = "background"
 	pushCall       pushKind = "call"
+	// pushClear takes notifications back, in an alert the phone shows nothing for.
+	pushClear pushKind = "clear"
 )
 
 type pushJob struct {
@@ -434,7 +498,7 @@ type notifiedShard struct {
 }
 
 // notifiedChats remembers which chats each phone was sent a notification for, or
-// left to show one for itself, since it last cleared them, so silent pushes only go
+// left to show one for itself, since it last cleared them, so clearing pushes only go
 // where there's something to clear. A change is written to the database before
 // anything acts on it, so a restart forgets none.
 type notifiedChats struct {

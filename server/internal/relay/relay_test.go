@@ -235,6 +235,19 @@ func TestRelaysASealedPayloadToApple(t *testing.T) {
 		t.Fatalf("silent push: %v", silent.Body)
 	}
 
+	// A clearing push is an alert, which iOS always hands to the notification extension, without a sound.
+	h.post("/v1/push", map[string]any{"handle": handle, "type": "clear", "data": data})
+	clearing := h.apns.last(t)
+	if clearing.Headers.Get("apns-push-type") != "alert" || clearing.Headers.Get("apns-priority") != "10" {
+		t.Fatalf("clearing push headers: %v", clearing.Headers)
+	}
+	if aps := clearing.Body["aps"].(map[string]any); aps["mutable-content"] != float64(1) || aps["category"] != "clear" || aps["sound"] != nil || aps["alert"] == nil {
+		t.Fatalf("clearing push: %v", clearing.Body)
+	}
+	if zuna := clearing.Body["zuna"].(map[string]any); zuna["p"] != "c2VhbGVk" {
+		t.Fatalf("clearing push's payload: %v", zuna)
+	}
+
 	// Development builds of the app use Apple's sandbox.
 	sandbox := h.register(token, "sandbox")
 	h.post("/v1/push", map[string]any{"handle": sandbox, "data": data})

@@ -620,7 +620,7 @@ func TestFailingDatabaseForUpkeep(t *testing.T) {
 		"a new era of the log":       func() error { _, err := h.db.StartLogEra(ctx); return err },
 		"recounting storage":         func() error { return h.db.RecountStorage(ctx) },
 		"retention":                  func() error { _, err := h.db.DeleteMessagesOlderThan(ctx, future); return err },
-		"disappearing messages":      func() error { _, err := h.db.DeleteExpiredMessages(ctx, future); return err },
+		"disappearing messages":      func() error { _, _, err := h.db.DeleteExpiredMessages(ctx, future); return err },
 		"old commits":                func() error { return h.db.PruneCommits(ctx) },
 		"old tokens":                 func() error { return h.db.PruneTokens(ctx) },
 		"old uploads":                func() error { return h.db.PruneUploads(ctx) },

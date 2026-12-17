@@ -422,6 +422,60 @@ func TestSilentPushesClearChatsReadOrMessagesDeletedElsewhere(t *testing.T) {
 	relay.none(t)
 }
 
+func TestAPhoneThatHidesNotificationsIsClearedByAlertsItShowsNothingFor(t *testing.T) {
+	relay := newFakeRelay(t)
+	h := newHarness(t, func(cfg *api.Config) { cfg.PushRelays = []string{relay.URL} })
+	owner := h.owner()
+	bob := h.register("bob", owner.newInvite())
+	laptop := bob.anotherDevice()
+	group := owner.dm(bob.userID)
+	owner.commit(group.ID, 0, nil)
+	key := bytesOf(32, 5)
+	h.mustDo("PUT", "/api/push", bob.token, map[string]any{
+		"relay": relay.URL, "handle": "bob-phone", "key": key, "registration": store.NewID(), "filters": true,
+	}, nil)
+
+	// iOS hands a silent push over late or never, and an alert always, to the extension, which shows nothing for it.
+	owner.send(group.ID, 1, store.NewID())
+	relay.next(t)
+	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", laptop.token, map[string]any{"data": []byte("sealed-read")}, nil)
+	read := relay.next(t)
+	if fields := openPush(t, key, read); read.Type != "clear" || fields["t"] != "read" || fields["g"] != group.ID || fields["a"] == "" {
+		t.Fatalf("read push: %+v %v", read, fields)
+	}
+	gone := store.NewID()
+	owner.send(group.ID, 1, gone)
+	relay.next(t)
+	owner.deleteOwn(group.ID, 1, gone)
+	if deleted := relay.next(t); deleted.Type != "clear" || openPush(t, key, deleted)["m"] != gone {
+		t.Fatalf("delete push: %+v", deleted)
+	}
+
+	// A disappearing message's notification goes once the message does.
+	brief := store.NewID()
+	if status, resp, _ := owner.sendWith(group.ID, 1, brief, map[string]any{"expires_in": 1}); status != http.StatusCreated {
+		t.Fatalf("sending: %d %v", status, resp)
+	}
+	relay.next(t)
+	time.Sleep(1100 * time.Millisecond)
+	h.srv.RemoveExpired(context.Background())
+	expired := relay.next(t)
+	if fields := openPush(t, key, expired); expired.Type != "clear" || fields["t"] != "delete" || fields["g"] != group.ID || fields["m"] != brief {
+		t.Fatalf("expiry push: %+v %v", expired, fields)
+	}
+	// Nobody shows one for a chat read since, so nothing more goes.
+	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", bob.token, map[string]any{"data": []byte("sealed-read")}, nil)
+	other := store.NewID()
+	if status, resp, _ := owner.sendWith(group.ID, 1, other, map[string]any{"expires_in": 1}); status != http.StatusCreated {
+		t.Fatalf("sending: %d %v", status, resp)
+	}
+	relay.next(t)
+	h.mustDo("PUT", "/api/groups/"+group.ID+"/read", bob.token, map[string]any{"data": []byte("sealed-read")}, nil)
+	time.Sleep(1100 * time.Millisecond)
+	h.srv.RemoveExpired(context.Background())
+	relay.none(t)
+}
+
 // notifiedChats is what a phone is told it's still counted as showing.
 func (c *client) notifiedChats() []string {
 	c.h.t.Helper()

@@ -88,13 +88,15 @@ func (s *Server) RunBackground(ctx context.Context) {
 	})
 }
 
-// removeExpired removes the disappearing messages that are due, and their files.
+// removeExpired removes the disappearing messages that are due, and their files,
+// and has the phones that show a notification of one take it back.
 func (s *Server) removeExpired(ctx context.Context) {
-	files, err := s.db.DeleteExpiredMessages(ctx, store.Now())
+	files, gone, err := s.db.DeleteExpiredMessages(ctx, store.Now())
 	if err != nil {
 		slog.Warn("removing disappearing messages", "error", err)
 	}
 	s.removeFiles(ctx, files)
+	s.pushExpired(ctx, gone)
 }
 
 func (s *Server) cleanup(ctx context.Context) {

@@ -441,7 +441,7 @@ func (r *Relay) handlePush(w http.ResponseWriter, req *http.Request) {
 		size += len(key) + len(value)
 	}
 	kind := body.Type
-	if kind != KindBackground && kind != KindCall {
+	if kind != KindBackground && kind != KindCall && kind != KindClear {
 		kind = KindAlert
 	}
 	// iOS stops waking an app that's pushed through PushKit for anything but a call it rings for.

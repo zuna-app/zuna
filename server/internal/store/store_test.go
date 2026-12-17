@@ -141,16 +141,19 @@ func TestDisappearingMessagesGoWhenDueEvenPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, err := db.DeleteExpiredMessages(ctx, brief.CreatedAt+59_000)
-	if err != nil || len(files) != 0 {
-		t.Fatalf("before it's due: files = %v, err = %v", files, err)
+	files, gone, err := db.DeleteExpiredMessages(ctx, brief.CreatedAt+59_000)
+	if err != nil || len(files) != 0 || len(gone) != 0 {
+		t.Fatalf("before it's due: files = %v, messages = %v, err = %v", files, gone, err)
 	}
-	files, err = db.DeleteExpiredMessages(ctx, brief.CreatedAt+60_000)
+	files, gone, err = db.DeleteExpiredMessages(ctx, brief.CreatedAt+60_000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(files, []string{"file-brief"}) {
 		t.Fatalf("removed files = %v, want only the disappearing message's file", files)
+	}
+	if !slices.Equal(gone, []MessageRef{{GroupID: group, ID: "brief"}}) {
+		t.Fatalf("removed messages = %v, want only the disappearing one, for its notifications", gone)
 	}
 	if _, err := db.Message(ctx, group, "brief"); err == nil {
 		t.Fatal("the disappearing message should be gone, pinned or not")
