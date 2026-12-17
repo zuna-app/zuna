@@ -12,7 +12,7 @@ It's on the [App Store](https://apps.apple.com/app/id6766357402), with what the 
 
 What's left:
 
-- **Notifications in production:** deploying the push relay with the app's APNs key ([PUSH_RELAY.md](PUSH_RELAY.md)), and messages read elsewhere taken away at once, sent as an alert that the extension drops, which Apple's notification filtering entitlement now allows.
+- **Notifications in production:** deploying the push relay with the app's APNs key ([PUSH_RELAY.md](PUSH_RELAY.md)).
 - **Testing on real devices,** from the TestFlight build each nightly that changes the app sends ([RELEASES.md](RELEASES.md)).
 
 **Android: the plan**

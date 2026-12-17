@@ -21,7 +21,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         deliver = contentHandler
-        fallback = request.content
+        // One that takes notifications back shows nothing, even when it can't be opened, as before the
+        // phone is first unlocked, or the extension runs out of time.
+        let clearing = request.content.categoryIdentifier == PushStore.clearCategory
+        fallback = clearing ? UNNotificationContent() : request.content
         let settings = NotificationSettings.load()
         guard let mutable = request.content.mutableCopy() as? UNMutableNotificationContent else {
             finish(request.content)
@@ -44,6 +47,19 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             return
         }
         let opened = PushStore.open(request.content.userInfo)
+        // A chat read, or messages deleted or disappeared, on another device: an alert, which iOS always
+        // hands over, unlike a silent push, so their notifications go at once, and what they counted.
+        if let push = opened, push.kind == .read || push.kind == .delete {
+            Task {
+                await PushStore.clear(push)
+                finish(UNNotificationContent())
+            }
+            return
+        }
+        if clearing {
+            finish(UNNotificationContent())
+            return
+        }
         if opened == nil, request.content.userInfo["zuna"] == nil {
             // Neither a server's nor one of Telegram's that it knows: what it carries, by name alone.
             logger.warning("A push that isn't a server's names no kind of Telegram's; it carries \(Self.shape(request.content.userInfo), privacy: .public)")
@@ -62,11 +78,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             return
         }
         mutable.sound = settings.sound ? .default : nil
-        PushStore.badge += 1
-        mutable.badge = NSNumber(value: PushStore.badge)
         if let push = opened, push.kind == .call, let callerId = push.callerId {
-            PushStore.badge -= 1
-            mutable.badge = nil
             mutable.userInfo["serverId"] = push.serverId
             mutable.userInfo["groupId"] = push.groupId
             nonisolated(unsafe) let content = mutable
@@ -105,10 +117,17 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     /// The notification with the badge as it is once the read chats' notifications have gone, which the
     /// message isn't kept waiting for long.
     private static func counted(_ content: UNNotificationContent, after clearing: Task<Int, Never>?) async -> UNNotificationContent {
-        guard let clearing, let cleared = await result(of: clearing, within: 1), cleared > 0, content.badge != nil,
+        guard let clearing, await result(of: clearing, within: 1) != nil, content.badge != nil, let badge = PushStore.badge,
               let counted = content.mutableCopy() as? UNMutableNotificationContent else { return content }
-        counted.badge = NSNumber(value: PushStore.badge)
+        counted.badge = NSNumber(value: badge)
         return counted
+    }
+
+    /// Counts a message in the badge, once, and gives the notification the badge's new count, which a
+    /// notification without one leaves as it is.
+    private static func count(_ content: UNMutableNotificationContent, chat: String, id: String, at: Int?) {
+        PushStore.changeBadge { $0.add(chat: chat, id: id, at: at) }
+        content.badge = PushStore.badge.map { NSNumber(value: $0) }
     }
 
     /// Telegram's push as the app words Telegram's notifications, with the chat's picture, counted
@@ -119,15 +138,19 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         guard push.kind == .message else {
             content.sound = nil
             content.badge = nil
-            if push.kind == .read || push.kind == .deleted, await TelegramPush.clear(push) > 0 { content.badge = NSNumber(value: PushStore.badge) }
+            // Which sets the badge itself.
+            if push.kind == .read || push.kind == .deleted { await TelegramPush.clear(push) }
             guard PushStore.canFilter else { return content }
-            let hidden = UNMutableNotificationContent()
-            hidden.badge = content.badge
-            return hidden
+            return UNNotificationContent()
         }
-        PushStore.badge += 1
+        // A Telegram message's ID is its place in its chat, which a read says how far it went by.
+        let chat = BadgeLedger.key(serverId: TelegramPush.serverId, groupId: push.groupId ?? "")
+        let id = push.messageIds.first
+        if PushStore.readBadge()?.wasRead(chat: chat, at: id.flatMap { Int($0) }) == true, PushStore.canFilter {
+            return UNNotificationContent()
+        }
         let worded = push.content(base: content, settings: settings)
-        worded.badge = NSNumber(value: PushStore.badge)
+        count(worded, chat: chat, id: id ?? UUID().uuidString, at: id.flatMap { Int($0) })
         // So the app, catching up as it opens, doesn't show it again (`TelegramPush.shown`).
         if let chatId = push.groupId, let messageId = push.messageIds.first { TelegramPush.remember(groupId: chatId, messageId: messageId) }
         guard let chatId = push.groupId, let name = push.name else { return worded }
@@ -159,6 +182,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     private func fill(_ content: UNMutableNotificationContent, for push: PushStore.Message, messageId: String, settings: NotificationSettings) async -> UNNotificationContent {
         guard let runtime = Self.makeRuntime() else {
             logger.info("The device key is locked; showing the push's own text")
+            Self.count(content, chat: push.chat, id: messageId, at: nil)
             return content
         }
         let started = Date()
@@ -172,14 +196,22 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             logger.info("Previewed a push in \(Int(Date().timeIntervalSince(started) * 1000)) ms, using \(Self.footprint(), format: .fixed(precision: 1)) MB")
             // Kept in the log, as it's what someone asks about later: a notification that only said a message came.
             if !preview.decrypted, !preview.hidden { logger.notice("A pushed message couldn't be read with what this device holds") }
+            // Read on another device already, as when the read's push was handled before this one.
+            if PushStore.readBadge()?.wasRead(chat: push.chat, at: preview.sentAt) == true, PushStore.canFilter {
+                return UNNotificationContent()
+            }
+            // What the app counts unread, whether it shows or not: a mentions-only group's message that
+            // doesn't mention you counts, and a mention in a muted chat doesn't.
+            if preview.counts { Self.count(content, chat: push.chat, id: messageId, at: preview.sentAt) }
             if preview.hidden || preview.muted {
                 guard PushStore.canFilter else { return content }
-                PushStore.badge -= 1
+                if preview.counts { await PushStore.showBadge() }
                 return UNNotificationContent()
             }
             return await MessageNotification.content(for: preview, settings: settings, base: content)
         } catch {
             logger.error("A push couldn't be previewed: \(String(describing: error), privacy: .public)")
+            Self.count(content, chat: push.chat, id: messageId, at: nil)
             return content
         }
     }

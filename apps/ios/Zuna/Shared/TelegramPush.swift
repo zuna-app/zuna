@@ -193,6 +193,7 @@ struct TelegramPush {
     /// counted in the badge, which goes down with them. The extension does it for a push it's
     /// handed, and the app for one iOS hands it silently, whichever way Telegram sends it; the
     /// other then finds nothing left. Returns how many went.
+    @discardableResult
     static func clear(_ push: TelegramPush) async -> Int {
         guard push.kind == .read || push.kind == .deleted, let groupId = push.groupId else { return 0 }
         let ids = Set(push.messageIds.compactMap { Int64($0) })
@@ -220,9 +221,13 @@ struct TelegramPush {
         let by = Bundle.main.bundleURL.pathExtension == "appex" ? "extension" : "app"
         Logger(subsystem: "chat.zuna", category: "notifications")
             .notice("Telegram said a chat was \(push.kind == .read ? "read" : "deleted from", privacy: .public) elsewhere, to the \(by, privacy: .public): clearing \(stale.count) of \(delivered.count) notifications")
-        guard !stale.isEmpty else { return 0 }
-        center.removeDeliveredNotifications(withIdentifiers: stale)
-        PushStore.badge -= stale.count
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
+        // What it counted in the badge goes too, shown or not.
+        let chat = BadgeLedger.key(serverId: serverId, groupId: groupId)
+        let uncounted = PushStore.changeBadge { ledger in
+            push.kind == .deleted ? ledger.remove(chat: chat, ids: Set(push.messageIds)) : ledger.read(chat: chat, upTo: ids.max().map { Int($0) })
+        } ?? 0
+        if uncounted > 0 { await PushStore.showBadge() }
         return stale.count
     }
 

@@ -67,7 +67,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Logger(subsystem: "chat.zuna", category: "notifications").notice("Apple gave no push token: \(error.localizedDescription, privacy: .public)")
     }
 
-    /// Silent pushes: what was read or deleted on another device is cleared here, and a call that stopped ringing.
+    /// Silent pushes: a call that stopped ringing, and what Telegram says was read or deleted on another
+    /// device. A server's word of that comes in an alert the notification extension handles.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
@@ -76,19 +77,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Telegram's quiet ones: a chat read or messages deleted elsewhere take their notifications with them.
         if let telegram = TelegramPush(userInfo), telegram.kind == .read || telegram.kind == .deleted {
             Task {
-                if await TelegramPush.clear(telegram) > 0 { try? await UNUserNotificationCenter.current().setBadgeCount(PushStore.badge) }
+                await TelegramPush.clear(telegram)
                 completionHandler(.newData)
             }
             return
         }
-        guard let push = PushStore.open(userInfo), push.kind != .message else {
+        guard let push = PushStore.open(userInfo), push.kind == .callEnd else {
             completionHandler(.noData)
             return
         }
         Task {
-            if push.kind == .callEnd { core.voice.callEndedByPush(serverId: push.serverId, groupId: push.groupId) }
+            core.voice.callEndedByPush(serverId: push.serverId, groupId: push.groupId)
             await Notifications.clear(push)
-            if push.kind != .callEnd { await core.clearedElsewhere(push) }
             completionHandler(.newData)
         }
     }

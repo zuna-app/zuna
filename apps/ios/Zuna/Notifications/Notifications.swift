@@ -16,7 +16,7 @@ final class Notifications {
     static let replyAction = "reply"
     static let markReadAction = "markRead"
     /// The category of a call ringing where the system doesn't ring it, with Answer and Decline.
-    static let callCategory = "call"
+    static let callCategory = PushStore.callCategory
     static let answerCallAction = "answerCall"
     static let declineCallAction = "declineCall"
 
@@ -47,8 +47,8 @@ final class Notifications {
     private let model: AppModel
     private let logger = Logger(subsystem: "chat.zuna", category: "notifications")
     private var refreshing = false
-    /// The count last written to the badge, so that a change elsewhere in the model writes nothing.
-    @ObservationIgnored private var badgeWritten: Int?
+    /// What was last written to the badge, so that a change elsewhere in the model writes nothing.
+    @ObservationIgnored private var countsWritten: [String: BadgeLedger.Count]?
     private var refreshAgain = false
 
     init(model: AppModel) {
@@ -432,33 +432,10 @@ final class Notifications {
     }
 
     /// A chat read, or a message deleted, on another device: its notifications
-    /// go here too. From a silent push, which needs nothing but the push, or
-    /// from what the app hears itself once it runs.
+    /// go, and what it counted in the badge. From what the app hears itself once
+    /// it runs, or a silent push, as for a call that stopped ringing.
     static func clear(_ push: PushStore.Message) async {
-        let center = UNUserNotificationCenter.current()
-        let delivered = await center.deliveredNotifications()
-        let stale = delivered.filter { notification in
-            let info = notification.request.content.userInfo
-            let opened = PushStore.open(info)
-            // Telegram's as iOS showed it by itself carries only Telegram's own fields.
-            let telegram = info["groupId"] == nil ? TelegramPush(info) : nil
-            let server = info["serverId"] as? String ?? opened?.serverId ?? telegram.map { _ in TelegramPush.serverId }
-            guard (info["groupId"] as? String ?? opened?.groupId ?? telegram?.groupId) == push.groupId, server == nil || server == push.serverId else { return false }
-            // A call that stopped ringing takes its notification away, and nothing else.
-            if push.kind == .callEnd { return notification.request.content.categoryIdentifier == callCategory }
-            guard push.kind == .read else { return (info["messageId"] as? String ?? opened?.messageId ?? telegram?.messageIds.first) == push.messageId }
-            // iOS may hand a silent push over late: a message that came after the chat was read keeps its notification.
-            if let readAt = push.readAt, let sentAt = info["sentAt"] as? Int, sentAt > readAt { return false }
-            return true
-        }.map(\.request.identifier)
-        Logger(subsystem: "chat.zuna", category: "notifications")
-            .info("A chat was \(push.kind.rawValue, privacy: .public) elsewhere: clearing \(stale.count) of \(delivered.count) notifications")
-        guard !stale.isEmpty else { return }
-        center.removeDeliveredNotifications(withIdentifiers: stale)
-        if push.kind == .read {
-            PushStore.badge -= stale.count
-            try? await center.setBadgeCount(PushStore.badge)
-        }
+        await PushStore.clear(push)
     }
 
     // MARK: Badge and clearing
@@ -477,14 +454,40 @@ final class Notifications {
         syncUnread()
     }
 
-    private func syncUnread() {
-        let total = model.totalUnread
-        // Written again only when it differs, from what was last written or from what the
-        // notification extension has added to it since.
-        if badgeWritten == total && PushStore.badge == total { return }
-        badgeWritten = total
-        PushStore.badge = total
+    /// Writes the app's unread count to the badge, chat by chat, so that a chat read on another device
+    /// while the app is away takes its part with it (`BadgeLedger`). Only when it changed, or, with
+    /// `checked`, when what the extension counted since makes the badge differ, as once back on screen.
+    func syncUnread(checked: Bool = false) {
+        let counts = badgeCounts()
+        let total = counts.values.reduce(0) { $0 + $1.count }
+        if countsWritten == counts, !checked || PushStore.badge == total { return }
+        countsWritten = counts
+        PushStore.rebaseBadge(counts)
         UNUserNotificationCenter.current().setBadgeCount(total)
+    }
+
+    /// What the app counts unread, by chat, as `AppModel.totalUnread` adds it up: nothing in a muted chat,
+    /// one for a chat only marked unread, and in a channel what mentions you or replies to you. Each up
+    /// to its newest message's place, as a read on another device says how far it read: when the server
+    /// took it, or on the linked Telegram account its ID.
+    private func badgeCounts() -> [String: BadgeLedger.Count] {
+        var counts: [String: BadgeLedger.Count] = [:]
+        for server in model.servers.values {
+            let serverId = server.entry.id
+            let telegram = serverId == ServerEntry.telegram
+            func count(_ chat: ConversationView, _ unread: Int) {
+                guard unread > 0, !chat.muted else { return }
+                let upTo = telegram ? chat.lastMessage.flatMap { Int($0.id) } : chat.lastMessage?.createdAt
+                counts[BadgeLedger.key(serverId: serverId, groupId: chat.groupId ?? chat.key)] = BadgeLedger.Count(count: unread, upTo: upTo)
+            }
+            for chat in server.conversations {
+                count(chat, chat.unread > 0 ? chat.unread : chat.markedUnread ? 1 : 0)
+            }
+            for channel in server.channels {
+                if let chat = channel.conversation { count(chat, chat.unreadMentions) }
+            }
+        }
+        return counts
     }
 
     /// Clears the notifications of a server's chats that have nothing unread,

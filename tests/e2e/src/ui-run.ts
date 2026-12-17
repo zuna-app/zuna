@@ -61,7 +61,7 @@ process.env.ZUNA_7TV_CDN = fake7tv.cdn;
 // Each registration gets new handles, one for each server, and older ones are
 // gone, as after an app is reinstalled, so a test's fresh device is the only
 // one notified.
-const relay = { registrations: 0, pushes: 0, silent: 0, latest: new Set<string>() };
+const relay = { registrations: 0, pushes: 0, clearing: 0, latest: new Set<string>() };
 const relayServer = createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => (body += chunk));
@@ -84,7 +84,13 @@ const relayServer = createServer((request, response) => {
         return;
       }
       relay.pushes += 1;
-      if (json.type === "background") relay.silent += 1;
+      if (json.type === "background" || json.type === "clear") relay.clearing += 1;
+      // One that takes notifications back shows nothing, by the extension, which `simctl push` skips: it'd show
+      // the relay's own words. The app clears what it says as it catches up.
+      if (json.type === "clear") {
+        response.end("{}");
+        return;
+      }
       const file = join(runDir, `push-${Date.now()}-${relay.pushes}.json`);
       // As the relay's: a call without a VoIP token, as in test builds, rings as an alert.
       const aps =
@@ -203,7 +209,7 @@ const worldMethods: Record<string, (...args: any[]) => Promise<unknown>> = {
   },
   /** How many times the app registered with the relay, and how many pushes the relay passed on. */
   async relayCounts() {
-    return { registrations: relay.registrations, pushes: relay.pushes, silent: relay.silent };
+    return { registrations: relay.registrations, pushes: relay.pushes, clearing: relay.clearing };
   },
   /** Delivers a push to the app as APNs would, with the payload a relay sends. */
   async push(payload: unknown) {

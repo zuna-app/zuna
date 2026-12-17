@@ -5,8 +5,8 @@ import UserNotifications
 import ZunaModels
 
 /// What the app and its notification extension share about pushes: each
-/// server's registration, in the Keychain, and in the App Group the
-/// notification settings and the badge count.
+/// server's registration and what the badge is made of, in the Keychain, and
+/// in the App Group the notification settings.
 enum PushStore {
     /// One server's registration: the app's ID for it is what a push names,
     /// and the key is what the push is sealed with.
@@ -17,6 +17,8 @@ enum PushStore {
 
     /// The category of message notifications, which the relay gives a message's push too.
     static let messageCategory = "message"
+    /// The category the relay gives a push that takes notifications back, which shows nothing.
+    static let clearCategory = "clear"
 
     /// Hiding a notification needs Apple's notification filtering entitlement, which the extension
     /// has, so servers aren't told which chats are muted: the extension drops what shouldn't show.
@@ -122,12 +124,21 @@ enum PushStore {
         let kind: Kind
         let serverId: String
         let groupId: String
+        /// The message, or for messages deleted, or disappeared, all of them, separated by commas.
         let messageId: String?
         /// For a call: who started it, and when, which says which call it is.
         var callerId: String? = nil
         var startedAt: Int? = nil
         /// For a chat read elsewhere: when, by the server's clock (ms), as its messages' times are.
         var readAt: Int? = nil
+
+        /// The messages it names.
+        var messageIds: Set<String> {
+            Set(messageId?.split(separator: ",").map(String.init) ?? [])
+        }
+
+        /// The chat's part in the badge.
+        var chat: String { BadgeLedger.key(serverId: serverId, groupId: groupId) }
     }
 
     static func open(_ userInfo: [AnyHashable: Any]) -> Message? {
@@ -166,18 +177,97 @@ enum PushStore {
                   let groupId = info["groupId"] as? String ?? pushed?.groupId else { return false }
             return stillNotified.hasRead(groupId: groupId, sentAt: info["sentAt"] as? Int)
         }.map(\.request.identifier)
-        guard !stale.isEmpty else { return 0 }
-        center.removeDeliveredNotifications(withIdentifiers: stale)
-        badge -= stale.count
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
+        // What the extension counted there goes as its notifications do, shown or not. What the app counted
+        // is left for a read's own push, as the server only counts what it pushed or the app showed.
+        let uncounted = changeBadge { ledger in
+            ledger.groups(of: serverId).reduce(0) { sum, groupId in
+                sum + ledger.readAdded(chat: BadgeLedger.key(serverId: serverId, groupId: groupId)) { stillNotified.hasRead(groupId: groupId, sentAt: $0) }
+            }
+        } ?? 0
+        if uncounted > 0 { await showBadge() }
         return stale.count
     }
 
-    /// The badge on the app's icon: the app sets it to the unread count, and
-    /// the extension adds one for each notification it shows meanwhile.
-    static var badge: Int {
-        get { defaults.integer(forKey: "zuna-badge") }
-        set { defaults.set(max(0, newValue), forKey: "zuna-badge") }
+    /// The category of a call ringing where the system doesn't ring it.
+    static let callCategory = "call"
+
+    // MARK: The badge
+
+    /// The badge on the app's icon, as what it's made of says, or nil when that can't be read, as before
+    /// the phone is first unlocked, when it's best left as it is.
+    static var badge: Int? {
+        (try? keptLedger())?.total
     }
+
+    /// What the badge is made of, or nil when it can't be read.
+    static func readBadge() -> BadgeLedger? {
+        try? keptLedger()
+    }
+
+    /// Shows the badge as what it's made of says, unless that can't be read.
+    static func showBadge() async {
+        guard let badge else { return }
+        try? await UNUserNotificationCenter.current().setBadgeCount(badge)
+    }
+
+    /// Changes what the badge is made of, and returns what the change says, or nil when it can't be read
+    /// or written, which changes nothing.
+    @discardableResult
+    static func changeBadge<T>(_ change: (inout BadgeLedger) -> T) -> T? {
+        guard var ledger = try? keptLedger() else { return nil }
+        let result = change(&ledger)
+        return saveLedger(ledger) ? result : nil
+    }
+
+    /// The app's own count, which what the extension counted gives way to.
+    static func rebaseBadge(_ counts: [String: BadgeLedger.Count]) {
+        changeBadge { $0.rebase(counts) }
+    }
+
+    /// What the badge is made of names chats and when their messages came, so it's in the Keychain, as the
+    /// registrations are, and never in the App Group's settings: readable from the first unlock since the
+    /// phone started, and on this device alone.
+    private static var ledgerItem: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "chat.zuna.badge",
+            kSecAttrAccount as String: "ledger",
+            kSecAttrAccessGroup as String: DeviceKeyStore.accessGroup,
+            kSecAttrSynchronizable as String: false,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+    }
+
+    private static func keptLedger() throws -> BadgeLedger {
+        var query = ledgerItem
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return BadgeLedger() }
+        guard status == errSecSuccess, let data = result as? Data else { throw Unreadable() }
+        return (try? JSONDecoder().decode(BadgeLedger.self, from: data)) ?? BadgeLedger()
+    }
+
+    private static func saveLedger(_ ledger: BadgeLedger) -> Bool {
+        guard let data = try? JSONEncoder().encode(ledger) else { return false }
+        var status = SecItemUpdate(ledgerItem as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var added = ledgerItem
+            added[kSecValueData as String] = data
+            added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(added as CFDictionary, nil)
+        }
+        return status == errSecSuccess
+    }
+
+    #if DEBUG
+    /// For tests that start from a fresh install.
+    static func forgetBadge() {
+        SecItemDelete(ledgerItem as CFDictionary)
+    }
+    #endif
 }
 
 /// A task's value if it comes within a while, and nil if it doesn't, when the task is left to finish by itself.
@@ -240,7 +330,7 @@ struct NotificationSettings: Codable, Equatable, Sendable {
     static func reset() {
         PushStore.defaults.removeObject(forKey: "zuna-notification-settings")
         PushStore.forgetRegistrations()
-        PushStore.defaults.removeObject(forKey: "zuna-badge")
+        PushStore.forgetBadge()
         PushStore.defaults.removeObject(forKey: "zuna-relay-handles")
     }
     #endif

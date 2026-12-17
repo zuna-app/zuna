@@ -10,10 +10,12 @@ public struct PushPreview: Decodable, Sendable, Equatable {
     public let body: String
     /// False when the message can't be read yet: the text is then generic.
     public let decrypted: Bool
-    /// The chat is muted and the message doesn't mention you.
+    /// The chat is muted or notifies only about mentions, and the message doesn't mention you.
     public let muted: Bool
     /// Nothing to show: your own message, or one deleted since.
     public let hidden: Bool
+    /// One of the unread messages the app counts, which the badge goes by, whether it shows or not.
+    public let counts: Bool
     /// Who wrote it, with their picture as base64 when asked for.
     public let sender: Person?
     /// The group it's in, with its picture.

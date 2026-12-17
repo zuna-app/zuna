@@ -364,21 +364,6 @@ final class CoreController {
         if UIApplication.shared.applicationState != .active { suspendNow() }
     }
 
-    /// A silent push said a chat was read, or a message deleted, on another device, and what it names is
-    /// cleared already. iOS hands such pushes over when it likes, so this one may be the first of several
-    /// to arrive: the server is asked which chats it still counts this device as showing, and the rest go
-    /// too. And the notification it's about may still be with the extension, fetching its message, as when
-    /// a chat is read the moment a message comes, so what it names is cleared again a little later.
-    func clearedElsewhere(_ push: PushStore.Message) async {
-        let rest = Task { await clearRead(serverId: push.serverId) }
-        for wait in [2, 3] {
-            try? await Task.sleep(for: .seconds(wait))
-            await Notifications.clear(push)
-        }
-        // Woken for a push, the app only has so long.
-        _ = await result(of: rest, within: 10)
-    }
-
     /// Clears the notifications of a server's chats that it no longer counts this device as showing one for,
     /// and says how many went. Without the device's key, as before the phone is first unlocked, none.
     @discardableResult
@@ -386,15 +371,15 @@ final class CoreController {
         guard let runtime else { return 0 }
         let asked = Date()
         guard let notified = try? await runtime.stillNotified(serverId: serverId) else { return 0 }
-        let cleared = await PushStore.clearRead(serverId: serverId, stillNotified: notified, shownBefore: asked)
-        if cleared > 0 { try? await UNUserNotificationCenter.current().setBadgeCount(PushStore.badge) }
-        return cleared
+        return await PushStore.clearRead(serverId: serverId, stillNotified: notified, shownBefore: asked)
     }
 
     /// Back on screen: reconnect right away and catch up.
     func didBecomeActive() {
         runtime?.setTelegramOutOfSight(false)
         Task { await notifications?.updateAuthorization() }
+        // What the extension counted while the app was away gives way to the app's own count.
+        notifications?.syncUnread(checked: true)
         suspendTask?.cancel()
         suspendTask = nil
         sleepWanted = false

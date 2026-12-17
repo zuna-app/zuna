@@ -169,10 +169,10 @@ final class NotificationTests: XCTestCase {
         // Bob at his laptop: as in Telegram, the phone is pushed 30 s later, only what he didn't read there.
         _ = try laptop.callClient("setActive", [true])
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        // Reading may send the phone a silent push, to clear what it showed earlier.
+        // Reading may send the phone a push to clear what it showed earlier.
         func alerts() throws -> Int {
             let counts = try WorldControl.relayCounts()
-            return counts.pushes - counts.silent
+            return counts.pushes - counts.clearing
         }
         let before = try alerts()
         let sent = Date()
@@ -208,17 +208,17 @@ final class NotificationTests: XCTestCase {
         zuna.screenshotScreen("107-notification-center")
         XCUIDevice.shared.press(.home)
 
-        // Alice deletes one, and bob reads the chat on his laptop: each sends the phone a silent push.
+        // Alice deletes one, and bob reads the chat on his laptop: each sends the phone a push that clears it.
         let groupId = try XCTUnwrap(try alice.conversation("user:\(bob)")?["groupId"] as? String)
         _ = try alice.call("deleteMessage", [groupId, first])
         try waitFor("the laptop to have the rest") { try laptop.texts(with: aliceId).contains("Take two") }
         let chat = try XCTUnwrap(try laptop.conversation("user:\(aliceId)"))
         let seq = try XCTUnwrap((chat["lastMessage"] as? [String: Any])?["seq"] as? Int)
         _ = try laptop.call("markRead", [groupId, seq])
-        try waitFor("two silent pushes to the phone", timeout: 15) { try WorldControl.relayCounts().silent >= before.silent + 2 }
+        try waitFor("two clearing pushes to the phone", timeout: 15) { try WorldControl.relayCounts().clearing >= before.clearing + 2 }
 
-        // simctl turns a silent push into a background fetch without the push, so the
-        // phone clears them once the app catches up, with the same code the push runs.
+        // simctl skips the notification extension that clears them, so the phone
+        // clears them once the app catches up, with the same code the push runs.
         zuna.app.activate()
         try waitFor("the notifications to go", timeout: 20) { try self.zuna.deliveredNotifications() == 0 }
     }

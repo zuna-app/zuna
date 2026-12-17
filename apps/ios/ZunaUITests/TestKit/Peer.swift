@@ -115,15 +115,16 @@ enum WorldControl {
     }
 
     /// Signs in to an account on another new device, as if on a new laptop.
-    /// How many times the app registered with the test relay, and how many pushes (and of those, silent ones) it passed on.
-    static func relayCounts() throws -> (registrations: Int, pushes: Int, silent: Int) {
+    /// How many times the app registered with the test relay, and how many pushes (and of those, ones that take
+    /// notifications back) it passed on.
+    static func relayCounts() throws -> (registrations: Int, pushes: Int, clearing: Int) {
         let url = URL(string: "\(World.current.peersUrl)/world")!
         let data = try blocking {
             let socket = try await RPCSocket.connect(to: url)
             return try JSONSerialization.data(withJSONObject: try await socket.call("relayCounts", []))
         }
         let counts = try JSONSerialization.jsonObject(with: data) as? [String: Int] ?? [:]
-        return (counts["registrations"] ?? 0, counts["pushes"] ?? 0, counts["silent"] ?? 0)
+        return (counts["registrations"] ?? 0, counts["pushes"] ?? 0, counts["clearing"] ?? 0)
     }
 
     /// A file as a peer decrypts it.
