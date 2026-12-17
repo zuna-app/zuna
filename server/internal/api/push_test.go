@@ -162,9 +162,23 @@ func TestPushesWakeOtherMembersWithSealedIDsOnly(t *testing.T) {
 	}
 	relay.none(t)
 
-	// Retries, edits and reactions don't.
+	// A retry doesn't.
 	owner.sendAndRead(group.ID, 1, id)
+	relay.none(t)
+
+	// An edit tells the phone showing it, under the message's own collapse ID, so that its
+	// notification takes the new words, in an alert the phone shows nothing else for.
 	h.sealedMust("PUT", "/api/sealed/groups/"+group.ID+"/messages/"+id, owner.sealedAs(group.ID, 1, itemSecretFor(id)), map[string]any{"envelope": []byte("edited")}, nil)
+	edit := relay.next(t)
+	if edit.Handle != "bob-phone" || edit.Type != "clear" || edit.CollapseID != push.CollapseID {
+		t.Fatalf("the edit's push: %+v", edit)
+	}
+	if fields := openPush(t, key, edit); fields["t"] != "edit" || fields["g"] != group.ID || fields["m"] != id || len(fields) != 3 {
+		t.Fatalf("the edit's push says %v", fields)
+	}
+	relay.none(t)
+
+	// Reactions don't.
 	reaction := store.NewID()
 	h.sealedMust("POST", "/api/sealed/groups/"+group.ID+"/messages/"+id+"/reactions", owner.sealedAs(group.ID, 1, nil), map[string]any{"id": reaction, "data": []byte("r"), "item_key": itemKeyFor(reaction)}, nil)
 	relay.none(t)

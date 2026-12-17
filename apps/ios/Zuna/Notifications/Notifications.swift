@@ -236,6 +236,8 @@ final class Notifications {
         if let message = Self.telegramMessage(notification.request.content.userInfo), await Self.telegramShownByApp(message) {
             return []
         }
+        // A message edited since its notification showed, which only takes the new words in its place.
+        if notification.request.content.userInfo["edited"] as? Bool == true { return [.list] }
         if let target = target(of: notification.request.content.userInfo), let key = target.key,
            model.activeServerId == target.serverId, model.tab != .settings, model.chatPath.last == .chat(key) {
             return []

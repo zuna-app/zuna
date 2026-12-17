@@ -107,14 +107,14 @@ func TestPushesWithoutRelaysOrADatabase(t *testing.T) {
 	s := backgroundServer(t)
 	// No relays: nothing at all is done.
 	s.pushMessage("g", &store.Message{ID: "m"})
-	s.pushClearing([]string{"u"}, "", "g", nil, 0)
+	s.pushClearing([]string{"u"}, "", "g", nil, 0, "")
 
 	// With a relay, but the database failing, it says so and sends nothing.
 	s.cfg.PushRelays = []string{"http://127.0.0.1:1"}
 	s.db.FailStatements(func(string) bool { return true })
 	defer s.db.FailStatements(nil)
 	s.pushMessage(store.NewID(), &store.Message{ID: "m"})
-	s.pushClearing([]string{store.NewID()}, "", store.NewID(), map[string]string{}, 0)
+	s.pushClearing([]string{store.NewID()}, "", store.NewID(), map[string]string{}, 0, "")
 	s.restoreNotified(context.Background())
 	time.Sleep(50 * time.Millisecond)
 }

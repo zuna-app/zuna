@@ -15,6 +15,8 @@ enum MessageNotification {
         base.userInfo["serverId"] = preview.serverId
         // A chat read elsewhere before this was sent doesn't take it away.
         if let sentAt = preview.sentAt { base.userInfo["sentAt"] = sentAt }
+        // Whose it is, which an edit of it has to be too.
+        if let sender = preview.sender { base.userInfo["senderId"] = sender.id }
         if let key = preview.conversationKey {
             base.threadIdentifier = "\(preview.serverId)/\(key)"
             base.userInfo["conversationKey"] = key

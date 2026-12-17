@@ -241,7 +241,11 @@ func (s *Server) handleSealedEdit(w http.ResponseWriter, r *http.Request, q *sea
 		writeFailure(w, err)
 		return
 	}
-	s.broadcastMessage(r, q.GroupID, message)
+	// A phone showing a notification for it takes the new words. It cost a token, as every
+	// edit does, so nobody has the server push phones for nothing.
+	if members := s.broadcastMessage(r, q.GroupID, message); len(members) > 0 {
+		s.pushEdit(members, q.GroupID, message.ID)
+	}
 	writeJSON(w, http.StatusOK, live(message))
 }
 

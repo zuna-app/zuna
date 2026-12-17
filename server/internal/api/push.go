@@ -228,14 +228,14 @@ func (s *Server) pushRead(userID, readingDevice, groupID string) {
 	// The phone that read it has cleared its own, so the next read elsewhere needn't wake it.
 	s.notified.remove(readingDevice, groupID)
 	at := store.Now()
-	s.pushClearing([]string{userID}, readingDevice, groupID, map[string]string{"t": "read", "g": groupID, "a": strconv.FormatInt(at, 10)}, at)
+	s.pushClearing([]string{userID}, readingDevice, groupID, map[string]string{"t": "read", "g": groupID, "a": strconv.FormatInt(at, 10)}, at, "")
 }
 
 // pushDeletion tells the members' phones that showed a notification for the
 // chat that a message is gone, so they clear its notification.
 func (s *Server) pushDeletion(members []string, groupID, messageID string) {
 	s.waiting.deleted(groupID, messageID)
-	s.pushClearing(members, "", groupID, map[string]string{"t": "delete", "g": groupID, "m": messageID}, 0)
+	s.pushClearing(members, "", groupID, map[string]string{"t": "delete", "g": groupID, "m": messageID}, 0, "")
 }
 
 // expiredPerPush is how long the list of a chat's disappeared messages one push names
@@ -267,7 +267,7 @@ func (s *Server) pushExpired(ctx context.Context, gone []store.MessageRef) {
 			continue
 		}
 		for _, ids := range listsOf(byGroup[groupID], expiredPerPush) {
-			s.pushClearing(members, "", groupID, map[string]string{"t": "delete", "g": groupID, "m": ids}, 0)
+			s.pushClearing(members, "", groupID, map[string]string{"t": "delete", "g": groupID, "m": ids}, 0, "")
 		}
 	}
 }
@@ -292,11 +292,19 @@ func listsOf(ids []string, limit int) []string {
 	return lists
 }
 
-// pushClearing tells the phones that showed a notification for a chat to take it back, in
-// an alert that the phone's notification extension shows nothing for: iOS hands a silent
-// push over late or never. One that says the chat was read, at a time, leaves them counted
-// as showing nothing for it.
-func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fields map[string]string, readAt int64) {
+// pushEdit tells the phones that showed a notification for a chat that a message in it was
+// edited, under its own push's collapse ID, so that the notification shown for it takes the
+// new words in its place. A phone showing none for it shows nothing.
+func (s *Server) pushEdit(members []string, groupID, messageID string) {
+	s.pushClearing(members, "", groupID, map[string]string{"t": "edit", "g": groupID, "m": messageID}, 0, messageID)
+}
+
+// pushClearing tells the phones that showed a notification for a chat to take it back, or
+// change it, in an alert that the phone's notification extension shows nothing for: iOS
+// hands a silent push over late or never. One that says the chat was read, at a time,
+// leaves them counted as showing nothing for it. One about a message goes under the
+// collapse ID of the message's own push.
+func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fields map[string]string, readAt int64, messageID string) {
 	if len(s.cfg.PushRelays) == 0 || !s.notified.anyForGroup(groupID) {
 		return
 	}
@@ -315,7 +323,11 @@ func (s *Server) pushClearing(users []string, exceptDevice, groupID string, fiel
 			if readAt > 0 {
 				s.notified.readElsewhere(target.DeviceID, groupID, readAt)
 			}
-			s.push(target, pushClear, fields, "")
+			collapse := ""
+			if messageID != "" {
+				collapse = collapseID(target.Key, messageID)
+			}
+			s.push(target, pushClear, fields, collapse)
 		}
 	}()
 }

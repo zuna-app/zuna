@@ -56,6 +56,15 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             }
             return
         }
+        // A message edited: the notification shown for it takes the new words, under the same identifier,
+        // as the push has the collapse ID of the message's own.
+        if let push = opened, push.kind == .edit, let messageId = push.messageId {
+            let identifier = request.identifier
+            Task {
+                finish(await Self.edited(push, messageId: messageId, identifier: identifier, settings: settings))
+            }
+            return
+        }
         if clearing {
             finish(UNNotificationContent())
             return
@@ -212,6 +221,43 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             Self.count(content, chat: push.chat, id: messageId, at: nil)
             return content
         }
+    }
+
+    /// The notification shown for a message edited since, with the new words in place of the old, quietly: no
+    /// sound, no banner and the badge as it was. Nothing shows for one with no notification, as when it was
+    /// read, or with only the sender's name or nothing at all shown, which an edit doesn't change.
+    private static func edited(_ push: PushStore.Message, messageId: String, identifier: String, settings: NotificationSettings) async -> UNNotificationContent {
+        guard settings.preview == .full else { return UNNotificationContent() }
+        let center = UNUserNotificationCenter.current()
+        let shown = await center.deliveredNotifications().first { notification in
+            let content = notification.request.content
+            let info = content.userInfo
+            let opened = PushStore.open(info)
+            guard content.categoryIdentifier == PushStore.messageCategory else { return false }
+            return (info["messageId"] as? String ?? opened?.messageId) == messageId
+                && (info["groupId"] as? String ?? opened?.groupId) == push.groupId
+                && (info["serverId"] as? String ?? opened?.serverId) == push.serverId
+        }
+        guard let shown, let author = shown.request.content.userInfo["senderId"] as? String, let runtime = makeRuntime(),
+              let preview = try? await runtime.pushPreview(serverId: push.serverId, groupId: push.groupId, messageId: messageId, pictures: true),
+              // Only its author changes a message: anyone else's words under its ID aren't taken for it.
+              preview.decrypted, !preview.hidden, !preview.muted, preview.sender?.id == author else { return UNNotificationContent() }
+        let content = UNMutableNotificationContent()
+        content.title = "Zuna"
+        content.body = t("notify.newMessage")
+        content.categoryIdentifier = PushStore.messageCategory
+        // What its chat being read, or the message deleted, clears it by, and a tap opens it with.
+        content.userInfo = shown.request.content.userInfo
+        content.userInfo["serverId"] = push.serverId
+        content.userInfo["groupId"] = push.groupId
+        content.userInfo["messageId"] = messageId
+        content.userInfo["edited"] = true
+        content.sound = nil
+        content.badge = nil
+        content.interruptionLevel = .passive
+        // One the app showed itself has an identifier of its own, which this one doesn't take the place of.
+        if shown.request.identifier != identifier { center.removeDeliveredNotifications(withIdentifiers: [shown.request.identifier]) }
+        return await MessageNotification.content(for: preview, settings: settings, base: content)
     }
 
     /// A call ringing, worded as the app would, with a ringtone unless the conversation is muted.

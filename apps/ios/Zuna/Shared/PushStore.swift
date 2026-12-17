@@ -113,6 +113,8 @@ enum PushStore {
     struct Message: Equatable {
         enum Kind: String {
             case message, read, delete
+            /// A message edited, whose notification, if one shows, takes the new words.
+            case edit
             case call
             case callEnd = "call_end"
         }
