@@ -225,7 +225,9 @@ final class NotificationTests: XCTestCase {
 
     /// Telegram's pushes, for an account linked on the phone: a chat read on another device takes its notifications
     /// up to the message it was read to, and a message deleted its own. `simctl push` skips the extension, so iOS
-    /// shows them by itself, from the sentences the app carries, and the clearing is handed over as a silent push is.
+    /// shows them by itself, from the sentences the app carries, and the clearing is handed to the app's own code
+    /// for it, which the extension runs. The last is encrypted, as Telegram sends every push to the app: a chat
+    /// read, from TDLib's own test of its decryption, opened with that test's key.
     /// The app stays open, where they show too with no Telegram linked, so it answers throughout.
     func testClearsWhatTelegramSaysWasReadOrDeleted() throws {
         try start()
@@ -236,23 +238,34 @@ final class NotificationTests: XCTestCase {
         try message(["from_id": "4242", "msg_id": "7"], ["Anna", "See you at 8?"])
         try message(["from_id": "4242", "msg_id": "8"], ["Anna", "Or 9"])
         try message(["channel_id": "99", "msg_id": "3"], ["Weekend trip", "Tickets are out"])
+        try message(["channel_id": "1176895497", "msg_id": "1359"], ["Lunch club", "Soup today"])
         // As Telegram pushes an iPhone: the kind and its words beside `aps`, and the alert worded by its server.
         try WorldControl.push([
             "aps": ["alert": ["title": "Ola", "body": "Hi!"], "category": "r"],
             "loc-key": "MESSAGE_TEXT", "loc-args": ["Ola", "Hi!"], "from_id": "77", "msg_id": "5",
         ])
-        try waitFor("the four notifications") { try self.zuna.deliveredNotifications() == 4 }
+        try waitFor("the five notifications") { try self.zuna.deliveredNotifications() == 5 }
 
         func service(_ key: String, _ custom: [String: Any]) throws -> Int {
             try zuna.telegramPush(["aps": ["content-available": 1], "loc_key": key, "custom": custom])
         }
         // Read up to the first: the second came after it and stays, as do the other chats'.
         XCTAssertEqual(try service("READ_HISTORY", ["from_id": "4242", "max_id": "7"]), 1)
-        XCTAssertEqual(try zuna.deliveredNotifications(), 3)
+        XCTAssertEqual(try zuna.deliveredNotifications(), 4)
         XCTAssertEqual(try service("MESSAGE_DELETED", ["channel_id": "99", "messages": "3"]), 1)
         XCTAssertEqual(try service("READ_HISTORY", ["from_id": "4242", "max_id": "8"]), 1)
-        XCTAssertEqual(try zuna.deliveredNotifications(), 1)
+        XCTAssertEqual(try zuna.deliveredNotifications(), 2)
         XCTAssertEqual(try zuna.telegramPush(["aps": ["content-available": 1], "loc-key": "READ_HISTORY", "from_id": "77", "max_id": "5"]), 1)
+        XCTAssertEqual(try zuna.deliveredNotifications(), 1)
+        // No kind, the chat and how far it was read, under an alert that names nothing.
+        let read = "JDgCsLElDiiYo-FEbgvOVi1dPWOVfgw0AXv0McsX1aXKMd-7OT6Yc_OKZEDGd2lgHtZHLJYrTntDOyNF5irQBVxQAKBTAzHOLfHKpaAwhigyosPwJbZrUWlQZhxxJ3PU3f0ME10_LMOJE7LlUAZcgZmCZ_euBcOecJTDqFJHDfc7jA9ckpY26bQOgOPHBxyD1Ek5WPpZKNyA85nc45xqOtDjqNZVaKSzJoeHqpP2rjGod7c9bLltgyCCFwcASwIx77AcVUv5RuY"
+        let key = "uBa5yu01a-nJJeqsR3yeqMs6fJLYXjecYzFcvS6jIwS3nefBIr95LWrTm-IbRBNDLrkISz1Sv0KYpDzhU8WFRk1D0V_"
+            + "qyO7XsbDPyrYxRBpGxofJUINSjb1uCxoSdoh1_F0UXEA2fWWKKVxL0DKUQssZfbVj3AbRglsWpH-jDK1oc6eBydRiS3i4j-"
+            + "H0yJkEMoKRgaF9NaYI4u26oIQ-Ez46kTVU-R7e3acdofOJKm7HIKan_5ZMg82Dvec2M6vc_"
+            + "I54Vs28iBx8IbBO1y5z9WSScgW3JCvFFKP2MXIu7Jow5-cpUx6jXdzwRUb9RDApwAFKi45zpv8eb3uPCDAmIQ"
+        let encrypted: [String: Any] = ["aps": ["alert": "You have a new message", "mutable-content": 1], "p": read]
+        XCTAssertEqual(try zuna.telegramPush(encrypted), 0, "no key here opens it")
+        XCTAssertEqual(try zuna.telegramPush(encrypted, key: key), 1)
         XCTAssertEqual(try zuna.deliveredNotifications(), 0)
     }
 

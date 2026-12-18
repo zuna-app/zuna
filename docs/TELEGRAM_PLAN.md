@@ -67,7 +67,7 @@ What this plan assumes until the owner answers. Each is a question at the end.
 6. **No plugin reaches the rail,** with any permission.
 7. **Secret chats and calls are left out** of the first version. One-to-one calls have a plan of their own since 2026-11-16, [TELEGRAM_CALLS_PLAN.md](TELEGRAM_CALLS_PLAN.md), and are in the desktop app since then, and in the iPhone and iPad app since 2026-11-17. They're the exception to the third rule of "What safe means": what the other person's app sends in a call is parsed in the app's own process, once the person has started or answered that call.
 8. **On an iPhone, TDLib runs inside the app,** from iOS 18, as the app does. From 2026-11-14 it ran in a second process of the app's own, which needed iOS 26, until iOS was found to end that process at 35 MB, and on 2026-11-15 the owner chose the app's own process, knowing what it gives up ("On the iPhone and iPad"). On every other system TDLib never runs inside the app.
-9. **An iPhone's pushes come from Telegram through Apple, with names and text,** as they have to work. They're encrypted to a key on the phone if Telegram allows a third-party app that, and readable by Apple if it doesn't.
+9. **An iPhone's pushes come from Telegram through Apple, with names and text,** as they have to work, encrypted to a key on the phone, which Telegram allows a third-party app once TDLib is patched to ask (since 2026-12-18), so Apple reads none of them.
 
 What follows from "one to one": **Telegram holds the only copy.** The core keeps no Telegram message in its own databases. Every list and chat is read from the engine, whose database is a cache of Telegram's, so there's nothing of Zuna's to fall out of step.
 
@@ -149,7 +149,7 @@ The engine has no network of its own. A small relay inside its process, ours and
 > - **Telegram watches accounts that use other apps,** and sometimes limits one by mistake. Link an account you've had for a while.
 > - Channels, video chats in groups and secret chats stay in Telegram's own app.
 
-On an iPhone the screen adds how notifications arrive: from Telegram through Apple and, if Telegram won't encrypt them for Zuna, that Apple can read them.
+On an iPhone the screen adds how notifications arrive: from Telegram through Apple, encrypted for the phone, so that Apple can't read them.
 
 **Then a QR code.** The person scans it with Telegram on their phone (Settings, Devices, Link Desktop Device). No phone number and no code is typed into Zuna, and it's one of the ways Telegram lists for third-party apps, where a code by SMS isn't. An account with two-step verification is asked for its password next: the engine proves it knows it without sending it (SRP).
 
@@ -294,15 +294,16 @@ While the app is open the engine is connected, and notifications are made on the
 
 Nothing on the phone can fetch a message for a notification. The engine can't run in the notification extension, which iOS gives little memory and half a minute, and TDLib's database opens in one process at a time. So the message has to be in the push.
 
-**Telegram pushes each message through Apple, straight to the phone, with the sender's name and the text in it.** That's how its API notifies any third-party iPhone app (read on its page on pushes), so it works wherever Telegram's own pushes do, with the app closed or the phone locked. No Zuna server takes part, the relay included.
+**Telegram pushes each message through Apple, straight to the phone, with the sender's name and the text in it, encrypted to a key on the phone.** That's how its API notifies any third-party iPhone app (read on its page on pushes), so it works wherever Telegram's own pushes do, with the app closed or the phone locked. No Zuna server takes part, the relay included.
 
 - **Set up by the owner, and again each year:** a push certificate for Zuna's app, added to the application's settings at my.telegram.org, beside the `api_id`. It must be a certificate for the one bundle, `chat.zuna.mobile`, never the team's key the relay uses, which reaches every app the team has.
 - **The certificate is Apple's "Apple Push Notification service SSL (Sandbox & Production)",** made on Apple's developer site for that one App ID from a signing request, whose private key goes to Telegram with it: that key is what lets Telegram's servers sign in to Apple as a sender for Zuna's app. It works beside the relay's key, which stays where it is. Apple's push certificates last about a year, from memory, and when one runs out Telegram's pushes stop for every linked iPhone with nothing to say so, so its renewal goes in the calendar a month ahead. Revoking it on Apple's site cuts Telegram off at once.
 - **Registering.** When an account is linked the app gives Telegram its push token, through the engine (`registerDevice`), and again each time the app starts, as Telegram asks. Unlinking takes it back. A phone that never linked gives Telegram nothing.
-- **Showing.** A push names a kind of message and its words (`loc_key`, `loc_args`). The app carries the sentence for each kind, from the list Telegram publishes, so iOS can show a push by itself where the extension doesn't run, as before the phone's first unlock. Where it runs, the extension shows it as "Telegram", under the chat's name, and keeps the app's badge the app's own count.
+- **Encrypted.** The token goes with `encrypt`, as the VoIP token does, which TDLib allows only for VoIP and Android, so Zuna patches the iPhone's TDLib (`apps/ios/patches/tdlib.patch`, applied by `scripts/tdlib.mjs --ios`): `encrypt` on `deviceTokenApplePush`, and `getPushEncryptionKeys`, which hands the broker the key TDLib made for it. Telegram then sends every push as an alert that only says, in English, "You have a new message", with what it's about in `p`, encrypted as MTProto 2.0 encrypts an end-to-end packet; the broker gives the keys to the app, which keeps them in the Keychain, readable from the phone's first unlock, as the extension opens each push with them (`ZunaHost/TelegramPushCrypto.swift`, held to TDLib's own test of its decryption). Unlinking erases them. Seen on a phone on 2026-12-18: unencrypted, a chat read elsewhere came as a background push without even `content-available`, which iOS hands to neither the app nor the extension, so its notifications stayed until the app opened; encrypted, it came as an alert, which the extension is always handed.
+- **Showing.** A push names a kind of message and its words (`loc_key`, `loc_args`). Where the extension runs, it shows it as "Telegram", under the chat's name, and keeps the app's badge the app's own count. Where it doesn't, iOS shows Telegram's alert as it came, which names nobody. Before the phone's first unlock the keys can't be read, so a push can say only that something came, which may be a chat read elsewhere: it shows so, counted nowhere, and the app opens its chat from it, or takes it away as its chat is read, once it can read it.
 - **Telling them apart.** The extension knows a push of Telegram's from a server's by its shape. None can stand in for a server's, which is sealed with a key Telegram doesn't have.
 - **What's pushed is Telegram's to decide,** as for its own app: a muted chat isn't, and a silent message makes no sound.
-- **Taking back.** Telegram's quiet pushes, that a chat was read or a message deleted elsewhere, remove the notifications: a read chat's up to the message it was read to, and the deleted messages' (`TelegramPush.clear`). Telegram's page doesn't say how it sends them to an iPhone, so both ways are taken: with an alert, the extension clears them, and silently, the app does, which iOS only wakes while its person hasn't closed it. Whichever comes, what's left goes once the app opens and the engine catches up. With Apple's filtering entitlement, one sent with an alert shows nothing, nor does any other push that shows nothing in Telegram's own app, such as a muted chat's message.
+- **Taking back.** Telegram's quiet pushes, that a chat was read or a message deleted elsewhere, remove the notifications at once, and what they counted in the badge: a read chat's up to the message it was read to, and the deleted messages' (`TelegramPush.clear`). They come as alerts, as every encrypted push does, so the extension is handed each, and with Apple's filtering entitlement shows nothing for it, nor for any other push that shows nothing in Telegram's own app, such as a muted chat's message. A chat read comes with `READ_HISTORY`, or in Telegram's own test of TDLib with no kind and only how far it was read, which is taken the same way. What's left goes once the app opens and the engine catches up.
 - **Opening one** opens that chat on the Telegram account in Zuna.
 - **Calls are registered for apart,** with the app's VoIP token, encrypted, while this device takes Telegram's calls, and ring through CallKit with Zuna closed ([TELEGRAM_CALLS_PLAN.md](TELEGRAM_CALLS_PLAN.md), An iPhone ringing with Zuna closed).
 
@@ -319,14 +320,13 @@ What one looks like:
 - **Tapping one opens Zuna,** on the Telegram account, at that message. What the engine's database already held shows at once, and the rest as it catches up.
 - **Replying from the notification** comes later, as it needs the app woken to start the engine.
 - **Someone with Telegram's own app on the same phone gets each message twice,** once from each app, as each is a device of the account's and Telegram pushes to both. iOS's settings turn one app's notifications off, and the linking screen says so.
-- **If Telegram's pushes don't let the extension run,** iOS shows the sentence the app carries for that kind by itself: the same words, without "Telegram", and with Telegram's count on the badge instead of the app's.
+- **If the extension doesn't run,** iOS shows Telegram's alert by itself: "You have a new message", in English, without the chat or Telegram's count on the badge.
 
 What it costs:
 
 - **Telegram holds a certificate that can send notifications to Zuna's app,** on phones whose token it has, which are the linked ones. One sent outside the usual shape would show as written, under Zuna's name.
-- **Apple can read them.** TDLib asks Telegram to encrypt pushes for Android and for calls, and not ordinary pushes to an iPhone: `deviceTokenApplePush` has no `encrypt`, read in TDLib's schema on 2026-11-13, and Telegram's page on pushes says the same. No patch to TDLib was made to ask anyway, so the broker gives the token as it is (`register` in `ZunaHost/TelegramBridge.swift`).
-
-- **So the pushes stay readable.** Notifications have to work, and the other way, below, has no name and no text. Apple's push service carries the names and text of Telegram messages to linked iPhones, which Telegram's servers hold already and Apple's wouldn't otherwise see. The linking screen on an iPhone says so, in a line of its own.
+- **A patch to TDLib.** TDLib asks Telegram to encrypt pushes for Android and for calls, and not ordinary pushes to an iPhone: `deviceTokenApplePush` has no `encrypt`, read in TDLib's schema on 2026-11-13, and Telegram's page on pushes names only FCM and VoIP. Until 2026-12-18 the token went as it was and Apple's push service carried the names and text of Telegram messages to linked iPhones. The patch, a field and a function, is made again whenever TDLib's pin moves.
+- **The keys are on the phone, outside TDLib's database,** in the Keychain beside the keys a server's pushes are sealed with, readable from the first unlock since the phone started, as a push comes to a locked phone too, and on this device alone. Whoever reads them reads the account's pushes, which the notification extension shows on the lock screen anyway.
 
 What was considered and left:
 
@@ -382,7 +382,7 @@ Each step is a commit or a few, pushed when its checks pass.
 8. Groups: making one, people, names, pictures, leaving, invite links.
 9. The iPhone's engine: TDLib built for iOS, the broker in Swift, the door. In a helper extension at first, and in the app since 2026-11-15. It can start once step 5 has settled what the engine and the core say to each other.
 10. The iPhone's interface: Connections, linking, the account in the list of servers, the chats, the marks, and notifications while the app is open.
-11. The iPhone's pushes, through Apple and readable by it. Built on 2026-11-14.
+11. The iPhone's pushes, through Apple and readable by it. Built on 2026-11-14, and encrypted, with chats read elsewhere taken back at once, since 2026-12-18.
 12. Later, each on its own: topics, polls, animated stickers, the archive's folders, secret chats, sharing into Telegram on the iPhone.
 13. The docs under "What changes with it", in the commits that make each true.
 
@@ -407,7 +407,7 @@ On the iPhone:
 - **That TDLib and OpenSSL build and run under enhanced security.** In the helper, on a phone, 2026-11-14, TDLib started and connected in a Debug build with the hardened process's entitlements. Moot since 2026-11-15: the app isn't built that way.
 - **How much memory iOS gives a helper:** 35 MB (`ExternalExtension_NonUI`), which Apple says can't be raised, against 20 to 24 MB for TDLib alone, and iOS ended it at 35 MB on most starts, read from an iPhone's log on 2026-11-15. So TDLib moved into the app, whose limit there was 3376 MB.
 - **That files can pass between the app and the helper** without going through memory whole. Moot since 2026-11-15: the interface reads TDLib's files where they are.
-- **Whether Telegram encrypts an ordinary push to an iPhone for a third-party app.** Not asked: Zuna doesn't, as above, and Apple reads them.
+- **Whether Telegram encrypts an ordinary push to an iPhone for a third-party app.** It does, once TDLib is patched to ask, as above: tried on a phone on 2026-12-18, and every push came as an encrypted alert.
 - **What exactly Telegram sends Apple for a third-party app,** and whether it lets the notification extension run.
 - **That opening a `tg://login` address** makes Telegram on the same phone ask to let the device in.
 - **What my.telegram.org takes for Apple's pushes:** answered on 2026-11-17: the certificate made on Apple's site for Zuna's app, which names its `.voip` topic too ([TELEGRAM_CALLS_PLAN.md](TELEGRAM_CALLS_PLAN.md)).
@@ -435,7 +435,7 @@ In the commit that makes each true:
 - **The pin goes stale** and Telegram turns the build away. Moving it is routine work every few months.
 - **The download grows** by TDLib's size, for everyone, linked or not.
 - **Telegram holds a push certificate for Zuna's iPhone app.** Whoever took it from Telegram could show a notification under Zuna's name on linked phones. It can't read anything, can't reach a phone that never linked, and can't pass for a server's push.
-- **Apple may read Telegram's pushes to linked iPhones,** if Telegram won't encrypt them for a third-party app. The linking screen says so.
+- **Telegram's pushes to linked iPhones are encrypted for the phone** since 2026-12-18, and before that Apple could read them. The linking screen says how they come.
 - **The push certificate runs out,** about once a year, and every linked iPhone goes quiet until a new one is uploaded.
 - **On the iPhone and iPad TDLib runs beside Zuna's keys,** by the owner's decision of 2026-11-15 ("No box: TDLib in the app"): a fault in it is a fault in the process that holds them, the door holds only an honest TDLib, and TDLib ending its process on purpose ends Zuna, which the marks keep from happening at every start.
 - **Telegram on iOS 18 to 25 has never been run,** as no simulator older than iOS 26 was at hand.
@@ -460,7 +460,7 @@ In the commit that makes each true:
 
 1. **The `api_id` and the push certificate.** Which Telegram account holds them? The `api_id` has to be made by hand at my.telegram.org, and its two values added to the repository's Actions secrets. The same page takes the certificate Telegram pushes to iPhones with, which has to be for Zuna's one bundle.
 2. **Where TDLib runs on an iPhone.** Answered on 2026-11-15: in the app, from iOS 18, as iOS ends a helper at 35 MB ("No box: TDLib in the app").
-3. **Readable pushes.** Apple carries the names and text of Telegram messages to linked iPhones. Accepted, as pushes have to work, with the line on the linking screen.
+3. **Readable pushes.** Apple carried the names and text of Telegram messages to linked iPhones until 2026-12-18, when the iPhone's TDLib was patched to have Telegram encrypt them.
 4. **The web app.** Assumed: never.
 5. **The icon.** Telegram's terms forbid its logo "for your app". A rail icon may not be what they mean, and the safe reading is a drawing of our own. Assumed: our own.
 6. **Channels.** Assumed out, as asked, with the risk above.

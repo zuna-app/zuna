@@ -346,6 +346,27 @@ final class TelegramBridgeTests: XCTestCase {
         XCTAssertNil(TelegramBridge.isCallPush(["p": "sealed"], engine: launch.engine, folder: launch.folder))
     }
 
+    /// The push token goes encrypted too, so that Apple reads nothing of a message's push, and the keys
+    /// TDLib encrypts them to go to the notification extension, until the account is unlinked.
+    func testThePushTokenGoesEncryptedAndItsKeysAreKeptUntilTheAccountGoes() throws {
+        let launch = try Launch(state: "authorizationStateReady")
+        defer { launch.clean() }
+        launch.bridge.setPushToken("ab12")
+        XCTAssertNil(launch.bridge.start())
+        let client = launch.engine.client(1)
+        client.waitFor("getPushEncryptionKeys")
+        let given = try XCTUnwrap(client.sent.first { ($0["device_token"] as? [String: Any])?["@type"] as? String == "deviceTokenApplePush" })
+        let token = try XCTUnwrap(given["device_token"] as? [String: Any])
+        XCTAssertEqual(token["device_token"] as? String, "ab12")
+        XCTAssertEqual(token["encrypt"] as? Bool, true, "Apple reads nothing of a message's push")
+        try waitUntil { launch.pushKeys.value?.isEmpty == false }
+        XCTAssertEqual(launch.pushKeys.value, [FakeClient.pushKey], "a key whose ID isn't its own is left out")
+        // Unlinking erases them with everything else of the account's.
+        launch.bridge.stop(signOut: true)
+        launch.heard.wait(for: "zunaStopped", times: 1)
+        XCTAssertEqual(launch.pushKeys.value, [])
+    }
+
     func testACallsPushStartsTDLibOutOfSightAndSaysWhetherItWasACall() throws {
         let launch = try Launch(state: "authorizationStateReady")
         defer { launch.clean() }
@@ -644,6 +665,8 @@ final class TelegramBridgeTests: XCTestCase {
         let engine: FakeEngine
         let heard = Heard()
         let bridge: TelegramBridge
+        /// The keys for Telegram's pushes the broker last handed the app.
+        let pushKeys = Box<[TelegramPushCrypto.Key]?>(nil)
         private let owned: Bool
 
         init(directory: URL? = nil, refusal: String? = nil, refusesOnlyAnOldDatabase: Bool = false, state: String = "authorizationStateWaitPhoneNumber", silent: Bool = false, inShareExtension: Bool = false) throws {
@@ -664,6 +687,8 @@ final class TelegramBridgeTests: XCTestCase {
             let heard = heard
             var configuration = TelegramBridgeTests.configuration(engine, self.directory)
             configuration.inShareExtension = inShareExtension
+            let pushKeys = pushKeys
+            configuration.pushKeys = { pushKeys.value = $0 }
             bridge = TelegramBridge(configuration: configuration, dataDirectory: self.directory, deviceKey: Data(repeating: 7, count: 32)) { heard.add($0) }
         }
 
@@ -777,6 +802,12 @@ final class TelegramBridgeTests: XCTestCase {
     }
 
     fileprivate final class FakeClient: TelegramClient, @unchecked Sendable {
+        /// The key TDLib encrypts the push token's pushes to, as it makes them: 256 bytes, under their own ID.
+        static let pushKey: TelegramPushCrypto.Key = {
+            let key = Data((0..<256).map { UInt8($0) })
+            return TelegramPushCrypto.Key(id: TelegramPushCrypto.Key.id(of: key), key: key)!
+        }()
+
         private unowned let engine: FakeEngine
         private let heard: @Sendable (String) -> Void
         private let closedHandler: @Sendable () -> Void
@@ -850,6 +881,10 @@ final class TelegramBridgeTests: XCTestCase {
                 say(#"{"@type":"proxy","id":1\#(extra)}"#)
             case "registerDevice":
                 say(#"{"@type":"pushReceiverId","id":"77"\#(extra)}"#)
+            case "getPushEncryptionKeys":
+                // The push token's key, and one that isn't what its ID says.
+                let key = Self.pushKey
+                say(#"{"@type":"pushEncryptionKeys","keys":[{"@type":"pushEncryptionKey","id":"\#(key.id)","key":"\#(key.key.base64EncodedString())"},{"@type":"pushEncryptionKey","id":"5","key":"\#(key.key.base64EncodedString())"}]\#(extra)}"#)
             case "processPushNotification":
                 // TDLib leaves a call's push to come as `updateCall`, and says so with 406.
                 let payload = request["payload"] as? String ?? ""

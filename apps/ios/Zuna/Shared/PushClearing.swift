@@ -1,6 +1,7 @@
 import Foundation
 import os
 import UserNotifications
+import ZunaHost
 import ZunaModels
 
 /// Taking notifications back, which the app and its notification extension do, and the share extension,
@@ -14,11 +15,12 @@ extension PushStore {
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
         let ids = push.messageIds
+        let keys = TelegramPush.keys(for: delivered)
         let stale = delivered.filter { notification in
             let info = notification.request.content.userInfo
             let opened = open(info)
             // Telegram's as iOS showed it by itself carries only Telegram's own fields.
-            let telegram = info["groupId"] == nil ? TelegramPush(info) : nil
+            let telegram = info["groupId"] == nil ? TelegramPush(info, keys: keys) : nil
             let server = info["serverId"] as? String ?? opened?.serverId ?? telegram.map { _ in TelegramPush.serverId }
             guard (info["groupId"] as? String ?? opened?.groupId ?? telegram?.groupId) == push.groupId, server == nil || server == push.serverId else { return false }
             // A call that stopped ringing takes its notification away, and nothing else.

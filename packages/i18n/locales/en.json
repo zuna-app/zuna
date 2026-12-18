@@ -2881,7 +2881,7 @@
   "telegram.link.pointChannelsGroupCalls": "**Channels, group video chats and secret chats** are available only in the Telegram app.",
   "telegram.link.pointEncryption": "**These chats aren't end-to-end encrypted.** Telegram stores them on its servers. Zuna's servers never receive them.",
   "telegram.link.pointMonitors": "**Telegram monitors accounts that connect through other apps** and sometimes restricts them by mistake. It's safest to link an account you've had for a while.",
-  "telegram.link.pointNotifications": "**Telegram sends notifications through Apple.** Apple can read the names and message text because Telegram doesn't encrypt notifications for apps like Zuna. If both apps are on this phone, you'll get two notifications for each message. You can turn off notifications for one app in iOS Settings.",
+  "telegram.link.pointNotificationsEncrypted": "**Telegram sends notifications through Apple, encrypted for this phone.** Apple can't read the names or message text. If both apps are on this phone, you'll get two notifications for each message. You can turn off notifications for one app in iOS Settings.",
   "telegram.link.pointSees": "**Telegram will see** that you use Zuna, this device's IP address and operating system, and when you're online.",
   "telegram.link.qrHint": "The code refreshes about every 30 seconds. Scan it to continue. There's no code to type or receive by text message.",
   "telegram.link.qrLabel": "QR code to link Telegram",

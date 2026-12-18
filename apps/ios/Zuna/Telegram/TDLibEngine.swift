@@ -45,6 +45,8 @@ enum TelegramSetup {
         )
         configuration.words = { key, values in t(key, values) }
         configuration.inShareExtension = inShareExtension
+        // The keys Telegram's pushes are encrypted with, for the notification extension.
+        configuration.pushKeys = { PushStore.keepTelegramKeys($0) }
         // A development build's push token is for Apple's sandbox, as its entitlement says; TestFlight's and the App Store's aren't.
         #if DEBUG
         configuration.pushSandbox = true

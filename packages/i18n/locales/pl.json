@@ -3043,7 +3043,7 @@
   "telegram.link.pointChannelsGroupCalls": "**Kanały, czaty wideo w grupach i tajne czaty** są dostępne tylko w aplikacji Telegram.",
   "telegram.link.pointEncryption": "**Te czaty nie są szyfrowane end-to-end.** Telegram przechowuje je na swoich serwerach. Serwery Zuny ich nie otrzymują.",
   "telegram.link.pointMonitors": "**Telegram monitoruje konta łączące się przez inne aplikacje** i czasem omyłkowo je ogranicza. Najbezpieczniej połączyć konto używane od dłuższego czasu.",
-  "telegram.link.pointNotifications": "**Telegram wysyła powiadomienia przez Apple.** Apple może odczytać nazwy i treść, bo Telegram nie szyfruje powiadomień dla aplikacji takich jak Zuna. Jeśli masz obie aplikacje, dostaniesz podwójne powiadomienia. Możesz wyłączyć je dla jednej aplikacji w ustawieniach iOS.",
+  "telegram.link.pointNotificationsEncrypted": "**Telegram wysyła powiadomienia przez Apple, zaszyfrowane dla tego telefonu.** Apple nie może odczytać nazw ani treści. Jeśli masz obie aplikacje, dostaniesz podwójne powiadomienia. Możesz wyłączyć je dla jednej aplikacji w ustawieniach iOS.",
   "telegram.link.pointSees": "**Telegram zobaczy**, że używasz Zuny, oraz pozna adres IP i system urządzenia i godziny Twojej aktywności.",
   "telegram.link.qrHint": "Kod odświeża się co około 30 sekund. Zeskanuj go, aby kontynuować. Nie trzeba wpisywać ani odbierać kodu SMS.",
   "telegram.link.qrLabel": "Kod QR do połączenia Telegrama",

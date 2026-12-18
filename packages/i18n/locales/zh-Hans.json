@@ -2799,7 +2799,7 @@
   "telegram.link.pointChannelsGroupCalls": "**频道、群组视频聊天和私密聊天**仅在 Telegram 应用中可用。",
   "telegram.link.pointEncryption": "**这些聊天未采用端到端加密。** Telegram 将它们存放在自己的服务器上，Zuna 服务器不会收到这些内容。",
   "telegram.link.pointMonitors": "**Telegram 会监控使用第三方应用的账号**，有时会误限制这些账号。关联已使用一段时间的账号更稳妥。",
-  "telegram.link.pointNotifications": "**Telegram 通过 Apple 发送通知。** Telegram 不会为 Zuna 等应用加密通知，因此 Apple 可以读取名称和消息文字。如果此手机上装有两款应用，每条消息都会收到两次通知。你可以在 iOS 设置中关闭其中一款的通知。",
+  "telegram.link.pointNotificationsEncrypted": "**Telegram 通过 Apple 发送为此手机加密的通知。** Apple 无法读取名称和消息文字。如果此手机上装有两款应用，每条消息都会收到两次通知。你可以在 iOS 设置中关闭其中一款的通知。",
   "telegram.link.pointSees": "**Telegram 会知道**你正在使用 Zuna，并看到此设备的 IP 地址、操作系统，以及你何时在线。",
   "telegram.link.qrHint": "二维码约每 30 秒刷新一次。扫描即可继续，无需输入验证码或接收短信。",
   "telegram.link.qrLabel": "关联 Telegram 的二维码",

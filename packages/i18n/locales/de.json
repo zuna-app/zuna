@@ -2881,7 +2881,7 @@
   "telegram.link.pointChannelsGroupCalls": "**Kanäle, Video-Chats in Gruppen und geheime Chats** gibt es nur in der Telegram-App.",
   "telegram.link.pointEncryption": "**Diese Chats sind nicht Ende-zu-Ende-verschlüsselt.** Telegram speichert sie auf seinen Servern. Zunas Server erhalten sie nie.",
   "telegram.link.pointMonitors": "**Telegram überwacht Konten, die andere Apps nutzen,** und schränkt sie manchmal versehentlich ein. Verknüpfe am besten ein Konto, das du schon länger nutzt.",
-  "telegram.link.pointNotifications": "**Telegram sendet Mitteilungen über Apple.** Apple kann Namen und Texte lesen, weil Telegram Mitteilungen für Apps wie Zuna nicht verschlüsselt. Sind beide Apps installiert, erhältst du jede Mitteilung doppelt. In den iOS-Einstellungen kannst du sie für eine App ausschalten.",
+  "telegram.link.pointNotificationsEncrypted": "**Telegram sendet Mitteilungen über Apple, verschlüsselt für dieses Telefon.** Apple kann Namen und Texte nicht lesen. Sind beide Apps installiert, erhältst du jede Mitteilung doppelt. In den iOS-Einstellungen kannst du sie für eine App ausschalten.",
   "telegram.link.pointSees": "**Telegram sieht**, dass du Zuna nutzt, welche IP-Adresse und welches Betriebssystem dein Gerät hat und wann du online bist.",
   "telegram.link.qrHint": "Der Code wird etwa alle 30 Sekunden erneuert. Scanne ihn, um fortzufahren. Du brauchst keinen Code einzugeben oder per SMS zu empfangen.",
   "telegram.link.qrLabel": "QR-Code für Telegram",

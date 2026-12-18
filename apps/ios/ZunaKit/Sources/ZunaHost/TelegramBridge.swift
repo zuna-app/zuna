@@ -74,6 +74,10 @@ public final class TelegramBridge: @unchecked Sendable {
         /// Whether the app's push token is for Apple's sandbox, as a development build's is, which
         /// Telegram has to know to push to it.
         public var pushSandbox = false
+        /// Where the keys Telegram's pushes are encrypted with go, for the notification extension to
+        /// open them by (`TelegramPushCrypto`), each time the push token is registered; none once
+        /// the account is erased.
+        public var pushKeys: @Sendable (_ keys: [TelegramPushCrypto.Key]) -> Void = { _ in }
         /// The share extension's broker (docs/IOS_TELEGRAM_SHARE_PLAN.md). TDLib starts only once the
         /// extension says it holds the core's lock (`takeBack`), from Send until sent, as TDLib's
         /// database is under that lock, which the app holds from its start. It registers nothing
@@ -443,6 +447,9 @@ public final class TelegramBridge: @unchecked Sendable {
     /// The app's push token from Apple, given to Telegram once the account is signed in and again
     /// each time TDLib starts, as Telegram asks, so that its messages are pushed to this phone
     /// while the app is closed (docs/TELEGRAM_PLAN.md, Notifications). Signing out takes it back.
+    /// It's given encrypted, as the VoIP token is, which Zuna's patch to TDLib allows: Telegram then
+    /// sends every push as an alert, which the notification extension opens with the keys TDLib
+    /// hands over once it's registered, and Apple reads none of them.
     public func setPushToken(_ token: String?) {
         queue.async { [self] in
             guard token != pushToken else { return }
@@ -531,7 +538,7 @@ public final class TelegramBridge: @unchecked Sendable {
         guard let token = pushToken, !token.isEmpty, let client = run.client else { return }
         client.send(Self.encode([
             "@type": "registerDevice",
-            "device_token": ["@type": "deviceTokenApplePush", "device_token": token, "is_app_sandbox": configuration.pushSandbox],
+            "device_token": ["@type": "deviceTokenApplePush", "device_token": token, "is_app_sandbox": configuration.pushSandbox, "encrypt": true],
             "other_user_ids": [Int](),
             "@extra": "zuna:push",
         ]))
@@ -682,6 +689,19 @@ public final class TelegramBridge: @unchecked Sendable {
                 logger.warning("Telegram didn't take the push token: \(value["message"] as? String ?? "", privacy: .public)")
             } else {
                 logger.info("Telegram took the push token")
+                // The keys its pushes are now encrypted with, for the notification extension.
+                run.client?.send(Self.encode(["@type": "getPushEncryptionKeys", "@extra": "zuna:push-keys"]))
+            }
+            return
+        case "zuna:push-keys":
+            let keys = (value["keys"] as? [[String: Any]] ?? []).compactMap { key -> TelegramPushCrypto.Key? in
+                guard let id = Int64("\(key["id"] ?? "")"), let raw = (key["key"] as? String).flatMap({ Data(base64Encoded: $0) }) else { return nil }
+                return TelegramPushCrypto.Key(id: id, key: raw)
+            }
+            if value["@type"] as? String == "pushEncryptionKeys", !keys.isEmpty {
+                configuration.pushKeys(keys)
+            } else {
+                logger.warning("TDLib gave no keys for Telegram's pushes: \(value["message"] as? String ?? "", privacy: .public)")
             }
             return
         case "zuna:voip":
@@ -799,8 +819,10 @@ public final class TelegramBridge: @unchecked Sendable {
         try url.setResourceValues(values)
     }
 
+    /// The database's key, and with it the keys the account's pushes are encrypted with.
     private func eraseKey() {
         try? FileManager.default.removeItem(at: keyFile)
+        configuration.pushKeys([])
     }
 
     /// TDLib's folder: its database, its files and the marks its starts left. Only with no client.

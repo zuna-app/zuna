@@ -170,9 +170,11 @@ extension CoreController {
             guard let server = model?.servers.values.first(where: { $0.entry.url == command.path }) else { return "no-server" }
             return String(await clearRead(serverId: server.entry.id))
         case "telegramPush":
-            // A push of Telegram's, its JSON in `path`, handed over as iOS hands a silent one; says how many notifications it cleared.
+            // A push of Telegram's, its JSON in `path`, cleared from as the extension does; says how many notifications it cleared.
+            // An encrypted one is opened with the key in `channel`, in base64url, as TDLib makes it, in place of the app's.
+            let keys = command.channel.flatMap(TelegramPushCrypto.base64url).flatMap { TelegramPushCrypto.Key(id: TelegramPushCrypto.Key.id(of: $0), key: $0) }.map { [$0] }
             guard let path = command.path, let info = (try? JSONSerialization.jsonObject(with: Data(path.utf8))) as? [AnyHashable: Any],
-                  let push = TelegramPush(info) else { return "not-telegram" }
+                  let push = TelegramPush(info, keys: keys) else { return "not-telegram" }
             return String(await TelegramPush.clear(push))
         case "clearNotifications":
             // So a test sees only its own notifications.
@@ -219,7 +221,7 @@ struct ControlCommand {
     let account: Int?
     /// A server's address, a file's path or a push's JSON, as the command has it.
     let path: String?
-    /// A conversation's key or a voice channel's ID.
+    /// A conversation's key, a voice channel's ID or a key for Telegram's pushes.
     let channel: String?
     let on: Bool?
     let caller: String?

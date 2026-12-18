@@ -39,7 +39,7 @@ export function Privacy() {
             aren't end-to-end encrypted: Telegram keeps them under <a href="https://telegram.org/privacy">its privacy policy</a>, and sees your IP address and
             when you're online. The project's servers and yours never see them. A call you make or take on it goes through Telegram's relays, which see your IP
             address, or your proxy's, and who called whom and when, as in Telegram's own apps; the other person never sees your address. On an iPhone, Telegram
-            rings one through Apple's push service, encrypted so that Apple can't read who's calling.
+            notifies of messages and rings for calls through Apple's push service, encrypted so that Apple can't read them.
           </li>
         </ul>
 

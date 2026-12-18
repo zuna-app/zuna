@@ -96,7 +96,7 @@ struct LinkTelegramView: View {
                 point(t("telegram.link.pointEncryption"))
                 point(t("telegram.link.pointSees"))
                 point(t("telegram.link.pointMonitors"))
-                point(t("telegram.link.pointNotifications"))
+                point(t("telegram.link.pointNotificationsEncrypted"))
                 point(t("telegram.link.pointChannelsGroupCalls"))
             }
             .frame(maxWidth: .infinity, alignment: .leading)

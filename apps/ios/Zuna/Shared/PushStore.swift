@@ -2,11 +2,13 @@ import CryptoKit
 import Foundation
 import Security
 import UserNotifications
+import ZunaHost
 import ZunaModels
 
 /// What the app and its notification extension share about pushes: each
-/// server's registration and what the badge is made of, in the Keychain, and
-/// in the App Group the notification settings.
+/// server's registration, what the badge is made of and the keys a linked
+/// Telegram account's pushes are encrypted with, in the Keychain, and in the
+/// App Group the notification settings.
 enum PushStore {
     /// One server's registration: the app's ID for it is what a push names,
     /// and the key is what the push is sealed with.
@@ -102,6 +104,48 @@ enum PushStore {
         SecItemDelete(item as CFDictionary)
     }
     #endif
+
+    // MARK: Telegram's keys
+
+    /// The keys a linked Telegram account's pushes are encrypted with (`TelegramPushCrypto`), which the
+    /// app keeps as TDLib hands them over and the notification extension opens those pushes with. None
+    /// when none are kept, or they can't be read, as before the phone is first unlocked, when a push of
+    /// Telegram's can say only that something came.
+    static func telegramKeys() -> [TelegramPushCrypto.Key] {
+        var query = telegramKeysItem
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return [] }
+        return (try? JSONDecoder().decode([TelegramPushCrypto.Key].self, from: data)) ?? []
+    }
+
+    /// Keeps the keys TDLib gave, in place of those before; none forgets them, as the account goes.
+    static func keepTelegramKeys(_ keys: [TelegramPushCrypto.Key]) {
+        guard !keys.isEmpty, let data = try? JSONEncoder().encode(keys) else {
+            SecItemDelete(telegramKeysItem as CFDictionary)
+            return
+        }
+        if SecItemUpdate(telegramKeysItem as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+            var added = telegramKeysItem
+            added[kSecValueData as String] = data
+            added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(added as CFDictionary, nil)
+        }
+    }
+
+    /// In the Keychain as the registrations are, and for the same reasons: whoever holds them reads
+    /// the account's pushes.
+    private static var telegramKeysItem: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "chat.zuna.telegram-push-keys",
+            kSecAttrAccount as String: "keys",
+            kSecAttrAccessGroup as String: DeviceKeyStore.accessGroup,
+            kSecAttrSynchronizable as String: false,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+    }
 
     private static func random(_ count: Int) -> Data {
         Data(SymmetricKey(size: SymmetricKeySize(bitCount: count * 8)).withUnsafeBytes { Array($0) })

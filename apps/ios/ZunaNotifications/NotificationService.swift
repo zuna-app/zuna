@@ -30,15 +30,18 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             finish(request.content)
             return
         }
-        // Telegram's own, for an account linked on this phone (docs/TELEGRAM_PLAN.md): worded here
-        // from the push alone, as nothing on the phone can fetch the message.
+        // Telegram's own, for an account linked on this phone (docs/TELEGRAM_PLAN.md): opened with the
+        // keys TDLib gave the app and worded here from the push alone, as nothing on the phone can
+        // fetch the message.
         if let telegram = TelegramPush(request.content.userInfo) {
-            if telegram.kind != .quiet, telegram.groupId == nil || telegram.key.isEmpty {
+            if telegram.unreadable {
+                logger.notice("A Telegram push no key here opens, as before the phone is first unlocked")
+            } else if telegram.kind != .quiet, telegram.groupId == nil || telegram.key.isEmpty {
                 // Then it has no picture, or a tap can't open its chat: the names of what it carries, never what they hold.
                 let shape = Self.shape(request.content.userInfo)
-                logger.warning("A Telegram push names \(telegram.key.isEmpty ? "no kind" : "no chat", privacy: .public); it carries \(shape, privacy: .public)")
-            } else if telegram.kind == .message {
-                logger.notice("A Telegram push, its kind named in \(telegram.keyFrom, privacy: .public)")
+                logger.warning("A Telegram push names \(telegram.key.isEmpty ? "no kind" : "no chat for \(telegram.key)", privacy: .public), read from \(telegram.keyFrom, privacy: .public); it carries \(shape, privacy: .public)")
+            } else {
+                logger.notice("A Telegram push, \(telegram.key.isEmpty ? "of no kind" : telegram.key, privacy: .public), its kind named in \(telegram.keyFrom, privacy: .public)")
             }
             nonisolated(unsafe) let content = mutable
             Task {
@@ -152,6 +155,18 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     /// nothing here either, and a chat read or messages deleted elsewhere take their notifications
     /// with them.
     private static func telegram(_ push: TelegramPush, _ content: UNMutableNotificationContent, settings: NotificationSettings) async -> UNNotificationContent {
+        // All it can say is that something came, which may be a chat read elsewhere: shown, but
+        // counted nowhere and without a sound, and kept as Telegram sent it, so that the app,
+        // reading it later with the keys, can open its chat from it and take it away once the chat
+        // is read.
+        if push.unreadable {
+            let worded = push.content(base: content, settings: settings)
+            worded.badge = nil
+            worded.sound = nil
+            worded.userInfo.removeValue(forKey: "serverId")
+            worded.userInfo.removeValue(forKey: "telegramPush")
+            return worded
+        }
         guard push.kind == .message else {
             content.sound = nil
             content.badge = nil

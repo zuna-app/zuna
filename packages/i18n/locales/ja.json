@@ -2799,7 +2799,7 @@
   "telegram.link.pointChannelsGroupCalls": "**チャンネル、グループのビデオチャット、シークレットチャット**は Telegram アプリでのみ利用できます。",
   "telegram.link.pointEncryption": "**これらのチャットはエンドツーエンドで暗号化されません。** チャットは Telegram のサーバーに保存され、Zuna のサーバーには届きません。",
   "telegram.link.pointMonitors": "**Telegram は他のアプリを使うアカウントを監視しています。** 誤って利用制限をかける場合もあります。長く使っているアカウントを連携する方が安全です。",
-  "telegram.link.pointNotifications": "**Telegram は Apple 経由で通知を送ります。** Zuna などのアプリ向けの通知は暗号化されないため、Apple は名前やメッセージの内容を読むことができます。両方のアプリを入れている場合は通知が重複します。iOS の設定で片方の通知をオフにできます。",
+  "telegram.link.pointNotificationsEncrypted": "**Telegram は Apple 経由で、この端末向けに暗号化した通知を送ります。** Apple は名前やメッセージの内容を読めません。両方のアプリを入れている場合は通知が重複します。iOS の設定で片方の通知をオフにできます。",
   "telegram.link.pointSees": "**Telegram には**、Zuna を使っていること、端末の IP アドレスと OS、オンラインになる時刻が伝わります。",
   "telegram.link.qrHint": "コードは約30秒ごとに更新されます。続けるには読み取ってください。コードの入力や SMS の受信は不要です。",
   "telegram.link.qrLabel": "Telegram 連携用 QR コード",
