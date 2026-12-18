@@ -92,10 +92,13 @@ export abstract class SessionRoles extends SessionChanges {
   /**
    * Whether someone sees a channel by their role, as the server says. Someone this device hasn't
    * been told of yet counts as seeing it: the server's word is what decides, and its roster is it.
+   * So does everyone, until this device has the roles and what the channel says of them, as one
+   * just signed in doesn't: knowing none of it isn't knowing that only the owner and admins see it,
+   * and taking everyone else out of the channel's tree would only have them come straight back.
    */
   protected sees(userId: string, channelId: string): boolean {
     const user = this.users.get(userId);
-    if (!user || user.bot) return true;
+    if (!user || user.bot || !this.rolesRead || !this.channels.has(channelId)) return true;
     return this.mayIn(userId, channelId).has("channel.view");
   }
 

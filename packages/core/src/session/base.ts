@@ -204,6 +204,8 @@ export abstract class SessionBase {
   /** Every role's ID in its place, the highest first, and what each may do, as the server says. */
   protected roleOrder: string[] = ["owner", "admin", "member"];
   protected rolePermissions = new Map<string, Permission[]>();
+  /** Whether this device has had the roles from the server, now or before. A device just signed in hasn't. */
+  protected rolesRead = false;
   /** Channels' and sounds' details this device signs again, by what the server listed, so it does each once. */
   protected signingAgain = new Set<string>();
   /** Channels' and sounds' details whose signer this device looked up again, as they may be an admin now. */

@@ -125,7 +125,9 @@ export abstract class SessionLocal extends SessionBase {
     this.rules.add(this.db.all<{ seq: number; data: Uint8Array }>("SELECT seq, data FROM rules_log").flatMap((row) => parseRulesEntry(this.openJson<unknown>("rules", String(row.seq), row.data)) ?? []));
     this.rules.head = this.getKv<number>("rules_head") ?? 0;
     // Roles first, as who may sign a channel's or a sound's details is by them.
-    this.applyRoles(this.getKv<ApiRole[]>("roles") ?? [], false);
+    const roles = this.getKv<ApiRole[]>("roles");
+    this.rolesRead = !!roles?.length;
+    this.applyRoles(roles ?? [], false);
     if (this.channelsOn) this.applyChannels(this.getKv<ApiChannel[]>("channels") ?? [], false);
     if (this.channelsOn || this.callsOn) this.applySounds(this.getKv<ApiSound[]>("sounds") ?? [], false);
   }

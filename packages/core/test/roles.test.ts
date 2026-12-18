@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Api, decode } from "../src/api";
 import { openRoleDetails, sealRoleDetails } from "../src/roles";
 import type { CoreEvent, MessageView, Permission } from "../src/types";
-import { loadCrypto, TestApp, TestServer, waitFor } from "./helpers";
+import { loadCrypto, sleep, TestApp, TestServer, waitFor } from "./helpers";
 
 let server: TestServer;
 let alice: TestApp;
@@ -23,6 +23,56 @@ const joined = (app: TestApp, id: string) => !!app.session.getChannels().find((i
 const sees = (app: TestApp, id: string) => app.session.getChannels().some((item) => item.id === id);
 const roleOf = (app: TestApp, userId: string) => app.session.getUsers().find((user) => user.id === userId)?.role;
 const memberMay = (): Permission[] => alice.session.getRoles().find((role) => role.id === "member")!.permissions;
+const warnings = (app: TestApp) => app.events.filter((event) => event.type === "security");
+const tree = (app: TestApp, id: string) => (app.session as unknown as { treeUsers(group: string): string[] }).treeUsers(id);
+
+/** Holds every app's requests to one of the server's paths until let go, as a slow network might. */
+function holding(path: string): () => void {
+  const real = globalThis.fetch;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.pathname === path) await gate;
+    return real(input, init);
+  }) as typeof fetch;
+  return () => {
+    globalThis.fetch = real;
+    release();
+  };
+}
+
+/**
+ * Signs alice in on a new device while the server's answers to `path` are held back, and lets them
+ * go once it has held a channel's keys and looked at who's in it, as someone coming back into it has it do.
+ */
+async function newDeviceWithout(path: string, channelId: string): Promise<TestApp> {
+  const device = await new TestApp("alice-new").open();
+  const release = holding(path);
+  try {
+    const signingIn = device.login(server.url, "alice");
+    const session = () =>
+      device.session as unknown as {
+        hasMlsGroup(id: string): boolean;
+        rolesRead: boolean;
+        api: Api;
+        applyGroup(group: Awaited<ReturnType<Api["group"]>>): void;
+        withLock<T>(id: string, run: () => Promise<T>): Promise<T>;
+        reconcile(id: string): Promise<void>;
+      };
+    await waitFor(() => !!device.serverId && session().hasMlsGroup(channelId), "the new device to come into the channel", 15_000);
+    // With everything but what's held back, which comes right after the roles at the start.
+    if (path !== "/api/roles") await waitFor(() => session().rolesRead, "the new device to have the roles", 15_000);
+    session().applyGroup(await session().api.group(channelId));
+    await session().withLock(channelId, () => session().reconcile(channelId));
+    await sleep(3_000);
+    release();
+    await signingIn;
+  } finally {
+    release();
+  }
+  return device;
+}
 
 beforeAll(async () => {
   loadCrypto();
@@ -176,5 +226,35 @@ describe("a channel for some roles", () => {
     await alice.session.setServerRole(bob.userId, "member");
     await alice.session.deleteChannel(id);
     await alice.session.deleteRole(exempt);
+  });
+
+  it("takes nobody out by their role on a device that hasn't read the roles yet", async () => {
+    const id = await alice.session.createChannel({ type: "text", name: "lobby" });
+    await waitFor(() => joined(bob, id) && joined(carol, id), "bob and carol to come in", 15_000);
+    const before = [alice, bob, carol].map((app) => warnings(app).length);
+    // Until then, what roles hold is nothing it knows, which isn't that nobody but the owner and admins sees a channel.
+    const device = await newDeviceWithout("/api/roles", id);
+    await sleep(3_000);
+    expect([alice, bob, carol].map((app, i) => warnings(app).slice(before[i]))).toEqual([[], [], []]);
+    expect(tree(device, id)).toEqual(expect.arrayContaining([alice.userId, bob.userId, carol.userId]));
+    device.client.stop();
+    await alice.session.deleteChannel(id);
+  });
+
+  it("takes nobody out by what a channel says of their role, on a device that hasn't read the channels yet", async () => {
+    // A role that sees no channel but the one that says it does.
+    const guests = await alice.session.createRole({ name: "Guests", permissions: memberMay().filter((name) => name !== "channel.view") });
+    const id = await alice.session.createChannel({ type: "text", name: "guest-room", permissions: { [guests]: { allowed: ["channel.view"], refused: [] } } });
+    await alice.session.setServerRole(carol.userId, guests);
+    await waitFor(() => joined(carol, id) && joined(bob, id), "carol, a guest, and bob to come in", 15_000);
+    const before = [alice, bob, carol].map((app) => warnings(app).length);
+    const device = await newDeviceWithout("/api/channels", id);
+    await sleep(3_000);
+    expect([alice, bob, carol].map((app, i) => warnings(app).slice(before[i]))).toEqual([[], [], []]);
+    expect(tree(device, id)).toEqual(expect.arrayContaining([alice.userId, bob.userId, carol.userId]));
+    device.client.stop();
+    await alice.session.setServerRole(carol.userId, "member");
+    await alice.session.deleteChannel(id);
+    await alice.session.deleteRole(guests);
   });
 });

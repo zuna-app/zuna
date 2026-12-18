@@ -106,7 +106,7 @@ A channel keeps, for each role it says anything of, what's allowed and what's re
 
 - **A read-only channel** refuses Member `messages.send`. A staff channel refuses Member `channel.view`, which the apps call restricted, and its roles keep it.
 - **Who sees a channel is judged now, by the server,** not by the log: the list of channels, joining, who's in its voice channel, its key packages and its history.
-- **Whoever stops seeing a channel is taken out,** off its roster and out of its voice channel, as their role, their role's permissions, the channel's or the role's deletion changes it (`settleChannels`). Members' apps then take their devices out of its MLS group (`sees`, `applyGroup`), and they get nothing said there from then on, but keep what they had.
+- **Whoever stops seeing a channel is taken out,** off its roster and out of its voice channel, as their role, their role's permissions, the channel's or the role's deletion changes it (`settleChannels`). Members' apps then take their devices out of its MLS group (`sees`, `applyGroup`), and they get nothing said there from then on, but keep what they had. A device that hasn't had the roles from the server yet, or the channel's permissions, as one just signed in hasn't, takes nobody out by them: until then the server's list is the roster.
 - **Whoever comes to see one** is listed it, and their app joins it, and reads its part of the log.
 - **A channel's details** are taken only from a device that still stands, of someone whose role holds `channels.manage` now; a sound's by `sounds.manage`, and a role's by the owner's or an admin's (`maySignShared`).
 

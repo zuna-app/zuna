@@ -56,7 +56,9 @@ export abstract class SessionServer extends SessionChannels {
   }
 
   protected async syncRoles(): Promise<void> {
-    this.applyRoles(await this.api.roles());
+    const roles = await this.api.roles();
+    this.rolesRead = true;
+    this.applyRoles(roles);
   }
 
   /** The server's roles in their order, with what each may do. One of its own whose name couldn't be read or checked is shown without it. */
