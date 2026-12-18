@@ -4,16 +4,18 @@ name: TDLib
 # as release.yml's jobs build it, and saves it on main, where those jobs and ci.yml's find it by
 # its stamp (.github/actions/tdlib): a tag's run reads main's caches, never another tag's, so a
 # release can't save one for the next. Without it each release builds TDLib again, which took
-# the iPhone's job 75 of its 106 minutes on 2026-11-14. Runs when the script changes, and by
-# hand: gh workflow run tdlib.yml. A build already saved under its stamp isn't made again, so a
-# change to the script that changes nothing built costs a lookup. A run that started finishes,
-# and of the pushes that came meanwhile only the newest runs after it.
+# the iPhone's job 75 of its 106 minutes on 2026-11-14. Runs when the script or the iPhone's
+# patch to TDLib changes, and by hand: gh workflow run tdlib.yml. A build already saved under
+# its stamp isn't made again, so a change to the script that changes nothing built costs a
+# lookup. A run that started finishes, and of the pushes that came meanwhile only the newest
+# runs after it.
 # It checks nothing: CI is still ci.yml.
 on:
   push:
     branches: [main]
     paths:
       - scripts/tdlib.mjs
+      - apps/ios/patches/tdlib.patch
       - .github/actions/tdlib/**
       - .github/workflows/tdlib.yml
   workflow_dispatch:

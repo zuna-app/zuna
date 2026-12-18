@@ -20,7 +20,10 @@
 //                              each built again only when it changes, as an archive builds
 //                              `iphoneos` alone. For the app's own deployment target, with typed
 //                              allocation, stack variables set to zero and libc++'s checks
-//                              (`HARDENING_C`). zlib is the system's.
+//                              (`HARDENING_C`). zlib is the system's. With Zuna's patch
+//                              (apps/ios/patches/tdlib.patch), which lets an ordinary push be
+//                              encrypted, as a call's is, and gives the app the keys for the
+//                              notification extension to read them by, where TDLib can't run.
 //   node scripts/tdlib.mjs [--ios] --stamp
 //                              says what a build here is stamped with, building nothing: what CI
 //                              finds its saved build by (.github/actions/tdlib), so that a change
@@ -86,6 +89,14 @@ export const tdlibDir = join(nativeAppDeps, "tdlib");
 
 /** Where the iPhone app finds TDLib (apps/ios/telegram.yml): one folder for each SDK. */
 export const iosDeps = resolve(import.meta.dirname, "..", "apps", "ios", ".deps");
+
+/**
+ * Zuna's patch to the iPhone's TDLib: `encrypt` on `deviceTokenApplePush`, as on the VoIP token,
+ * and `getPushEncryptionKeys`, which hands the app the keys. Telegram then sends every push as an
+ * alert, a chat read elsewhere included, which only reaches the notification extension that way,
+ * and Apple reads none of them (docs/TELEGRAM_PLAN.md, Notifications).
+ */
+const IOS_PATCH = resolve(import.meta.dirname, "..", "apps", "ios", "patches", "tdlib.patch");
 
 /**
  * The iOS TDLib is built for: the app's own deployment target, read from apps/ios/project.yml so
@@ -472,6 +483,7 @@ function iosStamp(sdk) {
     minimum: IOS_TELEGRAM_MINIMUM,
     slices: IOS_SLICES.filter((slice) => slice.sdk === sdk),
     pins: Object.values(IOS_PINS).map((pin) => pin.sha256),
+    patch: sha256(IOS_PATCH),
   });
 }
 
@@ -534,8 +546,18 @@ export async function ensureTdlibIos(depsDir = iosDeps, sdks = IOS_SDKS) {
 
   const gperf = buildGperf(archives.gperf, unpacked, built, cmake, null, parallel);
 
-  // TDLib's generated sources, written into its source by a build for this Mac.
+  // TDLib's generated sources, written into its source by a build for this Mac, patched first, as
+  // the patch changes its API. git apply works outside a repository, as a plain patch. Inside one,
+  // as .deps is, it would take the patch's paths from the repository's top and skip them without
+  // a word, so it's kept from looking past TDLib's folder for one.
   const tdlibSource = unpack(archives.tdlib, join(unpacked, "tdlib"));
+  const gitEnvironment = { ...environment, GIT_CEILING_DIRECTORIES: resolve(unpacked) };
+  delete gitEnvironment.GIT_DIR;
+  delete gitEnvironment.GIT_WORK_TREE;
+  runIn(tdlibSource, gitEnvironment, "git", ["-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", IOS_PATCH]);
+  if (!readFileSync(join(tdlibSource, "td", "generate", "scheme", "td_api.tl"), "utf8").includes("getPushEncryptionKeys")) {
+    throw new Error(`${IOS_PATCH} didn't reach TDLib`);
+  }
   mkdirSync(join(built, "tdlib-generate"), { recursive: true });
   cmake(join(built, "tdlib-generate"), [...cmakeCommon(null), "-DTD_GENERATE_SOURCE_FILES=ON", `-DGPERF_EXECUTABLE=${gperf}`, tdlibSource]);
   cmake(join(built, "tdlib-generate"), ["--build", ".", "--parallel", parallel]);

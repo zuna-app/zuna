@@ -1,0 +1,87 @@
+--- a/td/generate/scheme/td_api.tl
++++ b/td/generate/scheme/td_api.tl
+@@ -9158,7 +9158,8 @@
+ deviceTokenFirebaseCloudMessaging token:string encrypt:Bool = DeviceToken;
+ 
+ //@description A token for Apple Push Notification service @device_token Device token; may be empty to deregister a device @is_app_sandbox True, if App Sandbox is enabled
+-deviceTokenApplePush device_token:string is_app_sandbox:Bool = DeviceToken;
++//@encrypt True, if push notifications must be additionally encrypted
++deviceTokenApplePush device_token:string is_app_sandbox:Bool encrypt:Bool = DeviceToken;
+ 
+ //@description A token for Apple Push Notification service VoIP notifications
+ //@device_token Device token; may be empty to deregister a device
+@@ -9203,6 +9204,12 @@
+ //@description Contains a globally unique push receiver identifier, which can be used to identify which account has received a push notification
+ //@id The globally unique identifier of push notification subscription
+ pushReceiverId id:int64 = PushReceiverId;
++
++//@description A key push notifications are encrypted with @id The key's identifier, which an encrypted push notification starts with @key The key
++pushEncryptionKey id:int64 key:bytes = PushEncryptionKey;
++
++//@description Contains the keys push notifications are encrypted with @keys The keys
++pushEncryptionKeys keys:vector<pushEncryptionKey> = PushEncryptionKeys;
+ 
+ 
+ //@class BackgroundFill @description Describes a fill of a background
+@@ -17024,6 +17031,9 @@
+ //@payload JSON-encoded push notification payload
+ getPushReceiverId payload:string = PushReceiverId;
+ 
++//@description Returns the keys push notifications for the current user are encrypted with, for decrypting them where TDLib can't run, as in an app extension
++getPushEncryptionKeys = PushEncryptionKeys;
++
+ 
+ //@description Returns t.me URLs recently visited by a newly registered user @referrer Google Play referrer to identify the user
+ getRecentlyVisitedTMeUrls referrer:string = TMeUrls;
+--- a/td/telegram/DeviceTokenManager.cpp
++++ b/td/telegram/DeviceTokenManager.cpp
+@@ -145,6 +145,7 @@
+       token = std::move(device_token->device_token_);
+       token_type = TokenType::Apns;
+       is_app_sandbox = device_token->is_app_sandbox_;
++      encrypt = device_token->encrypt_;
+       break;
+     }
+     case td_api::deviceTokenFirebaseCloudMessaging::ID: {
+--- a/td/telegram/Requests.h
++++ b/td/telegram/Requests.h
+@@ -2253,6 +2253,8 @@
+   void on_request(uint64 id, const td_api::getPhoneNumberInfoSync &request);
+ 
+   void on_request(uint64 id, const td_api::getPushReceiverId &request);
++
++  void on_request(uint64 id, const td_api::getPushEncryptionKeys &request);
+ 
+   void on_request(uint64 id, const td_api::getChatFolderDefaultIconName &request);
+ 
+--- a/td/telegram/Requests.cpp
++++ b/td/telegram/Requests.cpp
+@@ -9995,6 +9995,17 @@
+   UNREACHABLE();
+ }
+ 
++void Requests::on_request(uint64 id, const td_api::getPushEncryptionKeys &request) {
++  CHECK_IS_USER();
++  auto result = td_api::make_object<td_api::pushEncryptionKeys>();
++  for (auto &key : td_->device_token_manager_.get_actor_unsafe()->get_encryption_keys()) {
++    if (!key.second.empty()) {
++      result->keys_.push_back(td_api::make_object<td_api::pushEncryptionKey>(key.first, key.second.str()));
++    }
++  }
++  send_closure(td_actor_, &Td::send_result, id, std::move(result));
++}
++
+ void Requests::on_request(uint64 id, const td_api::getChatFolderDefaultIconName &request) {
+   UNREACHABLE();
+ }
+--- a/td/telegram/cli.cpp
++++ b/td/telegram/cli.cpp
+@@ -3334,7 +3334,7 @@
+       send_request(td_api::make_object<td_api::getPushReceiverId>(args));
+     } else if (op == "rda") {
+       send_request(td_api::make_object<td_api::registerDevice>(
+-          td_api::make_object<td_api::deviceTokenApplePush>(args, true), as_user_ids("")));
++          td_api::make_object<td_api::deviceTokenApplePush>(args, true, false), as_user_ids("")));
+     } else if (op == "rdb") {
+       send_request(td_api::make_object<td_api::registerDevice>(
+           td_api::make_object<td_api::deviceTokenBlackBerryPush>(args), as_user_ids("")));
