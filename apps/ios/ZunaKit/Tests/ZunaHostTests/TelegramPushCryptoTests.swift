@@ -1,3 +1,5 @@
+import CommonCrypto
+import CryptoKit
 import XCTest
 @testable import ZunaHost
 
@@ -58,6 +60,59 @@ final class TelegramPushCryptoTests: XCTestCase {
         XCTAssertEqual((message["custom"] as? [String: Any])?["msg_id"] as? String, "590047")
         let read = try XCTUnwrap(TelegramPushCrypto.open(push(1), keys: [key]))
         XCTAssertEqual((read["custom"] as? [String: Any])?["max_id"] as? String, "1359")
+    }
+
+    /// As Telegram sends an iPhone a message and a chat read elsewhere, laid out as Telegram's own
+    /// app reads them (its NotificationService): a message has no kind, only its server's alert
+    /// and the chat and message beside `aps`, and only the quiet kinds are named.
+    func testPushesInTheShapeTelegramSendsAnIPhoneOpen() throws {
+        let key = try key()
+        let message: [String: Any] = [
+            "aps": ["alert": ["title": "Anna", "body": "Lunch at 1?"], "category": "r"],
+            "from_id": "5151", "msg_id": "12", "silent": "0",
+        ]
+        let read: [String: Any] = ["loc-key": "READ_HISTORY", "loc-args": [String](), "from_id": "5151", "max_id": "12"]
+        for (index, fields) in [message, read].enumerated() {
+            let json = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+            let sealed = Self.seal(json, key: key, padding: 12 + index * 100)
+            XCTAssertEqual(TelegramPushCrypto.open(sealed, keys: [key]), json)
+            let opened = try XCTUnwrap(TelegramPushCrypto.open(["aps": ["alert": "You have a new message"], "p": sealed], keys: [key]))
+            XCTAssertEqual(opened["from_id"] as? String, "5151")
+        }
+    }
+
+    /// Encrypts as Telegram's server does, for TDLib to decrypt (`decrypt_push`): its length, the
+    /// JSON and at least 12 bytes of padding, under a message key from all of it.
+    static func seal(_ json: Data, key: TelegramPushCrypto.Key, padding: Int = 12) -> String {
+        var plain = withUnsafeBytes(of: UInt32(json.count).littleEndian) { Data($0) } + json
+        plain += Data(repeating: 0x5A, count: padding + (16 - (plain.count + padding) % 16) % 16)
+        let auth = [UInt8](key.key)
+        let x = 8
+        let messageKey = Data([UInt8](SHA256.hash(data: Data(auth[88 + x..<88 + x + 32]) + plain))[8..<24])
+        let a = [UInt8](SHA256.hash(data: messageKey + Data(auth[x..<x + 36])))
+        let b = [UInt8](SHA256.hash(data: Data(auth[40 + x..<40 + x + 36]) + messageKey))
+        let aesKey = Array(a[0..<8] + b[8..<24] + a[24..<32])
+        let iv = Array(b[0..<8] + a[8..<24] + b[24..<32])
+        var cryptor: CCCryptorRef?
+        CCCryptorCreate(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode), aesKey, 32, nil, &cryptor)
+        defer { CCCryptorRelease(cryptor) }
+        var previousCipher = Array(iv[0..<16])
+        var previousPlain = Array(iv[16..<32])
+        var encrypted = [UInt8]()
+        let bytes = [UInt8](plain)
+        for start in stride(from: 0, to: bytes.count, by: 16) {
+            let block = Array(bytes[start..<start + 16])
+            var mixed = (0..<16).map { block[$0] ^ previousCipher[$0] }
+            var out = [UInt8](repeating: 0, count: 16)
+            var moved = 0
+            CCCryptorUpdate(cryptor, &mixed, 16, &out, 16, &moved)
+            let cipher = (0..<16).map { out[$0] ^ previousPlain[$0] }
+            encrypted += cipher
+            previousCipher = cipher
+            previousPlain = block
+        }
+        let packet = withUnsafeBytes(of: key.id.littleEndian) { Data($0) } + messageKey + Data(encrypted)
+        return packet.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
     func testAPushNoKeyHereOpensGivesNothing() throws {

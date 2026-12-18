@@ -34,14 +34,17 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         // keys TDLib gave the app and worded here from the push alone, as nothing on the phone can
         // fetch the message.
         if let telegram = TelegramPush(request.content.userInfo) {
+            // The names of what it carries, opened if it can be, never what they hold.
+            let shape = telegram.openedShape ?? TelegramPush.shape(request.content.userInfo)
             if telegram.unreadable {
                 logger.notice("A Telegram push no key here opens, as before the phone is first unlocked")
-            } else if telegram.kind != .quiet, telegram.groupId == nil || telegram.key.isEmpty {
-                // Then it has no picture, or a tap can't open its chat: the names of what it carries, never what they hold.
-                let shape = Self.shape(request.content.userInfo)
+            } else if telegram.kind != .quiet, telegram.groupId == nil || (telegram.key.isEmpty && telegram.openedShape == nil) {
+                // Then it has no picture, or a tap can't open its chat.
                 logger.warning("A Telegram push names \(telegram.key.isEmpty ? "no kind" : "no chat for \(telegram.key)", privacy: .public), read from \(telegram.keyFrom, privacy: .public); it carries \(shape, privacy: .public)")
+            } else if telegram.kind == .quiet, telegram.key.isEmpty {
+                logger.warning("A Telegram push with nothing to show; it carries \(shape, privacy: .public)")
             } else {
-                logger.notice("A Telegram push, \(telegram.key.isEmpty ? "of no kind" : telegram.key, privacy: .public), its kind named in \(telegram.keyFrom, privacy: .public)")
+                logger.notice("A Telegram push, \(telegram.key.isEmpty ? "a message worded by Telegram" : telegram.key, privacy: .public), its kind named in \(telegram.keyFrom, privacy: .public)")
             }
             nonisolated(unsafe) let content = mutable
             Task {
@@ -82,7 +85,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         }
         if opened == nil, request.content.userInfo["zuna"] == nil {
             // Neither a server's nor one of Telegram's that it knows: what it carries, by name alone.
-            logger.warning("A push that isn't a server's names no kind of Telegram's; it carries \(Self.shape(request.content.userInfo), privacy: .public)")
+            logger.warning("A push that isn't a server's names no kind of Telegram's; it carries \(TelegramPush.shape(request.content.userInfo), privacy: .public)")
         }
         if opened == nil, !PushStore.registrations().isEmpty {
             // Not sealed for a server this device is on, such as one it left, which can push until its handle
@@ -186,15 +189,6 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         if let chatId = push.groupId, let messageId = push.messageIds.first { TelegramPush.remember(groupId: chatId, messageId: messageId) }
         guard let chatId = push.groupId, let name = push.name else { return worded }
         return await MessageNotification.telegram(worded, chatId: chatId, name: name, conversationKey: push.conversationKey, settings: settings)
-    }
-
-    /// The names in a push, two levels down, as `aps{alert{body,title},sound},custom{msg_id}`: never what they hold.
-    private static func shape(_ fields: [AnyHashable: Any], depth: Int = 0) -> String {
-        fields.map { name, value in
-            let named = String(describing: name).prefix(32)
-            guard depth < 2, let inner = value as? [AnyHashable: Any] else { return String(named) }
-            return "\(named){\(shape(inner, depth: depth + 1))}"
-        }.sorted().joined(separator: ",")
     }
 
     override func serviceExtensionTimeWillExpire() {

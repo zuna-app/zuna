@@ -171,11 +171,12 @@ extension CoreController {
             return String(await clearRead(serverId: server.entry.id))
         case "telegramPush":
             // A push of Telegram's, its JSON in `path`, cleared from as the extension does; says how many notifications it cleared.
-            // An encrypted one is opened with the key in `channel`, in base64url, as TDLib makes it, in place of the app's.
+            // An encrypted one, and those iOS showed as they came, are opened with the key in `channel`, in base64url, as TDLib
+            // makes it, in place of the app's.
             let keys = command.channel.flatMap(TelegramPushCrypto.base64url).flatMap { TelegramPushCrypto.Key(id: TelegramPushCrypto.Key.id(of: $0), key: $0) }.map { [$0] }
             guard let path = command.path, let info = (try? JSONSerialization.jsonObject(with: Data(path.utf8))) as? [AnyHashable: Any],
                   let push = TelegramPush(info, keys: keys) else { return "not-telegram" }
-            return String(await TelegramPush.clear(push))
+            return String(await TelegramPush.clear(push, keys: keys))
         case "clearNotifications":
             // So a test sees only its own notifications.
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()

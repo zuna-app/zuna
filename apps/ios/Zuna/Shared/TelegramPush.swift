@@ -34,8 +34,9 @@ struct TelegramPush {
     let key: String
     /// What its sentence names: who, which group, what they wrote.
     let args: [String]
-    /// The alert's title and text, as Telegram's server wrote them.
+    /// The alert's title, subtitle and text, as Telegram's server wrote them.
     let alertTitle: String?
+    let alertSubtitle: String?
     let alertBody: String?
     /// Where the kind was found, for the log: in what `p` held, beside `aps`, in the alert, under
     /// `data`, or nowhere.
@@ -52,17 +53,22 @@ struct TelegramPush {
     /// Encrypted to a key none here opens, as before the phone is first unlocked, when the keys can't
     /// be read: it says only that something came, which may be a chat read elsewhere.
     let unreadable: Bool
+    /// The names of the fields `p` held, never what they hold, for the log.
+    let openedShape: String?
 
     /// `keys` are those `p` may be encrypted with: the ones the app keeps, unless given.
     init?(_ userInfo: [AnyHashable: Any], keys: [TelegramPushCrypto.Key]? = nil) {
         // A server's push is sealed for this device under `zuna`: never Telegram's.
         guard userInfo["zuna"] == nil else { return nil }
         // Encrypted, as the app registers its token (`TelegramBridge.setPushToken`): what it's about
-        // is in `p`, and its alert only says, in English, that a message came.
+        // is in `p`, laid out as an unencrypted push is, and its alert only says, in English, that a
+        // message came.
         let sealed = userInfo["p"] is String
         let opened = sealed ? TelegramPushCrypto.open(userInfo, keys: keys ?? PushStore.telegramKeys()) : nil
         unreadable = sealed && opened == nil
-        let userInfo: [AnyHashable: Any] = opened.map { Dictionary(uniqueKeysWithValues: $0.map { (AnyHashable($0.key), $0.value) }) } ?? userInfo
+        let fields = opened.map { Dictionary(uniqueKeysWithValues: $0.map { (AnyHashable($0.key), $0.value) }) }
+        openedShape = fields.map { Self.shape($0) }
+        let userInfo = fields ?? userInfo
         let data = userInfo["data"] as? [AnyHashable: Any] ?? [:]
         let aps = userInfo["aps"] as? [AnyHashable: Any]
         let alert = aps?["alert"] as? [AnyHashable: Any]
@@ -81,13 +87,16 @@ struct TelegramPush {
             (value as? String).map { String($0.prefix(1024)) }.flatMap { $0.isEmpty ? nil : $0 }
         }
         alertTitle = unreadable ? nil : text(alert?["title"])
+        alertSubtitle = unreadable ? nil : text(alert?["subtitle"])
         alertBody = unreadable ? nil : text(alert?["body"]) ?? text(aps?["alert"])
         let custom = userInfo["custom"] as? [AnyHashable: Any] ?? data["custom"] as? [AnyHashable: Any] ?? [:]
         let found = look("loc-key")
         if opened != nil, found == nil || found?.value as? String == "" {
-            // With no kind: a chat read elsewhere, if it says how far, as Telegram's own test of
-            // TDLib's decryption has one; otherwise nothing to show.
-            key = custom["max_id"] != nil ? "READ_HISTORY" : ""
+            // With no kind. A message, as Telegram's own app reads one: its server's alert, with the
+            // chat and the message beside `aps` (seen on a phone on 2026-12-18), as only the quiet
+            // kinds are named. Or, empty, as in Telegram's own test of TDLib's decryption, a chat read
+            // elsewhere if it says how far; and with neither, nothing to show.
+            key = custom["max_id"] != nil || userInfo["max_id"] != nil ? "READ_HISTORY" : ""
             keyFrom = "encrypted"
         } else if let found {
             guard let key = found.value as? String, (1...64).contains(key.count),
@@ -143,10 +152,20 @@ struct TelegramPush {
         case "READ_HISTORY": kind = .read
         case "MESSAGE_DELETED": kind = .deleted
         case "MESSAGE_MUTED", "DC_UPDATE", "GEO_LIVE_PENDING", "SESSION_REVOKE", "READ_REACTION", "READ_STORIES", "STORY_DELETED": kind = .quiet
-        // Opened, and naming nothing to show.
-        case "" where opened != nil: kind = .quiet
+        // Opened, and with nothing to show.
+        case "" where opened != nil && alertTitle == nil && alertBody == nil: kind = .quiet
         default: kind = .message
         }
+    }
+
+    /// The names in a push, two levels down, as `aps{alert{body,title},sound},custom{msg_id}`: never
+    /// what they hold, for the log.
+    static func shape(_ fields: [AnyHashable: Any], depth: Int = 0) -> String {
+        fields.map { name, value in
+            let named = String(describing: name).prefix(32)
+            guard depth < 2, let inner = value as? [AnyHashable: Any] else { return String(named) }
+            return "\(named){\(shape(inner, depth: depth + 1))}"
+        }.sorted().joined(separator: ",")
     }
 
     /// Whether it's from a group or a channel, rather than a person.
@@ -190,6 +209,8 @@ struct TelegramPush {
         switch settings.preview {
         case .full:
             content.title = title
+            // As Telegram's own app shows its server's alert, where the words aren't the app's.
+            if sentence == nil, let alertSubtitle { content.subtitle = alertSubtitle }
             content.body = text
         case .sender:
             content.title = title
@@ -217,14 +238,14 @@ struct TelegramPush {
     /// read to, as one that came after it is still unread, and the deleted messages'. Each was
     /// counted in the badge, which goes down with them. The extension does it for the push that
     /// says so, which Telegram sends as an alert, as it sends every push encrypted. Returns how
-    /// many went.
+    /// many went. A push iOS showed as it came is opened with `keys`, the app's unless given.
     @discardableResult
-    static func clear(_ push: TelegramPush) async -> Int {
+    static func clear(_ push: TelegramPush, keys given: [TelegramPushCrypto.Key]? = nil) async -> Int {
         guard push.kind == .read || push.kind == .deleted, let groupId = push.groupId else { return 0 }
         let ids = Set(push.messageIds.compactMap { Int64($0) })
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
-        let keys = keys(for: delivered)
+        let keys = given ?? keys(for: delivered)
         let stale = delivered.filter { notification in
             let info = notification.request.content.userInfo
             let messageId: String?
